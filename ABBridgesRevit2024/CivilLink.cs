@@ -32,6 +32,7 @@ using ComboBox = System.Windows.Forms.ComboBox;
 using Panel = System.Windows.Forms.Panel;
 using Control = System.Windows.Forms.Control;
 using ProgressBar = System.Windows.Forms.ProgressBar;
+using Rectangle = System.Drawing.Rectangle;
 
 namespace ABBridgesRevit
 {
