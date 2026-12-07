@@ -30,40 +30,67 @@ namespace ABBridges
     // link mode: the Civil 3D window comes up while picking in the drawing, and goes back down (minimized) after
     internal sealed class CivilFront : IDisposable
     {
-        private readonly IntPtr _h;
-        private CivilFront(IntPtr h) { _h = h; }
+        private readonly IntPtr _h, _form, _oldOwner;
+        private CivilFront(IntPtr h, IntPtr form, IntPtr oldOwner) { _h = h; _form = form; _oldOwner = oldOwner; }
 
-        public static IDisposable Show(bool link)
+        // form: the AB Bridges dialog (owned by Revit). While picking it is owned by Civil 3D, so when it hides
+        // Windows gives the focus to Civil 3D and not to Revit.
+        public static IDisposable Show(bool link, System.Windows.Forms.Form form = null)
         {
-            if (!link) return new CivilFront(IntPtr.Zero);
-            IntPtr h = IntPtr.Zero;
+            if (!link) return new CivilFront(IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            IntPtr h = IntPtr.Zero, f = IntPtr.Zero, old = IntPtr.Zero;
             try
             {
                 h = AcApp.MainWindow.Handle;
-                // after the dialog is hidden Windows gives the focus to its owner (Revit): take it back for Civil 3D
-                IntPtr fg = GetForegroundWindow();
-                uint fgThread = GetWindowThreadProcessId(fg, out _), me = GetCurrentThreadId();
-                bool attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
-                ShowWindow(h, IsIconic(h) ? 9 : 5);
-                BringWindowToTop(h);
-                SetForegroundWindow(h);
-                if (attached) AttachThreadInput(me, fgThread, false);
+                Front(h);
+                if (form != null && form.IsHandleCreated)
+                {
+                    f = form.Handle;
+                    old = GetWindowLongPtr(f, -8);
+                    SetWindowLongPtr(f, -8, h);
+                    form.Activate();                  // the editor needs the dialog active when the pick starts
+                    SetForegroundWindow(f);
+                }
             }
             catch { }
-            return new CivilFront(h);
+            return new CivilFront(h, f, old);
         }
 
+        // again after the dialog is hidden
+        public static void Refront(bool link)
+        {
+            if (!link) return;
+            try { System.Windows.Forms.Application.DoEvents(); System.Threading.Thread.Sleep(120); Front(AcApp.MainWindow.Handle); } catch { }
+        }
+
+        private static void Front(IntPtr h)
+        {
+            IntPtr fg = GetForegroundWindow();
+            uint fgThread = GetWindowThreadProcessId(fg, out _), me = GetCurrentThreadId();
+            bool attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+            ShowWindow(h, IsIconic(h) ? 9 : 5);
+            BringWindowToTop(h);
+            SetForegroundWindow(h);
+            if (attached) AttachThreadInput(me, fgThread, false);
+        }
+
+        public void Dispose()
+        {
+            try { if (_form != IntPtr.Zero) SetWindowLongPtr(_form, -8, _oldOwner); } catch { }
+            try { if (_h != IntPtr.Zero) ShowWindow(_h, 6); } catch { }
+            try { if (_form != IntPtr.Zero) SetForegroundWindow(_form); } catch { }
+        }
+
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
         [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint a, uint b, bool attach);
         [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr h);
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
-
-        public void Dispose() { if (_h != IntPtr.Zero) try { ShowWindow(_h, 6); } catch { } }
-
-        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
-        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
+        [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] private static extern IntPtr GetWindowLongPtr(IntPtr h, int index);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")] private static extern IntPtr SetWindowLongPtr(IntPtr h, int index, IntPtr value);
     }
 
     public class LinkCommands

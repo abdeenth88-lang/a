@@ -151,9 +151,10 @@ namespace ABBridges
         private void PickBasePoint()
         {
             Point3d? wp = null;
+            using (CivilFront.Show(true, this))
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
-            using (CivilFront.Show(true))
             {
+                CivilFront.Refront(true);
                 PromptPointResult r = _ed.GetPoint("\nAB Bridges: pick the base point (Revit 0,0,0): ");
                 ui.End();
                 if (r.Status == PromptStatus.OK) wp = r.Value.TransformBy(_ed.CurrentUserCoordinateSystem);
