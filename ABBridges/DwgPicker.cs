@@ -177,7 +177,7 @@ namespace ABBridges
                             {
                                 if (tr.GetObject(bid, OpenMode.ForWrite) is Curve c)
                                 {
-                                    PointF[] p = Sample(c, 400);
+                                    PointF[] p = Sample(c, 1500);
                                     if (p.Length >= 2) it.Loops.Add(p);
                                     c.Erase();
                                 }
@@ -189,9 +189,8 @@ namespace ABBridges
                         try
                         {
                             Extents3d e = s.GeometricExtents;
-                            it.Loops.Add(new[] { new PointF((float)e.MinPoint.X, (float)e.MinPoint.Y), new PointF((float)e.MaxPoint.X, (float)e.MinPoint.Y),
-                                                 new PointF((float)e.MaxPoint.X, (float)e.MaxPoint.Y), new PointF((float)e.MinPoint.X, (float)e.MaxPoint.Y),
-                                                 new PointF((float)e.MinPoint.X, (float)e.MinPoint.Y) });
+                            it.Loops.Add(new[] { W(e.MinPoint.X, e.MinPoint.Y), W(e.MaxPoint.X, e.MinPoint.Y), W(e.MaxPoint.X, e.MaxPoint.Y),
+                                                 W(e.MinPoint.X, e.MaxPoint.Y), W(e.MinPoint.X, e.MinPoint.Y) });
                         }
                         catch { continue; }
                     }
@@ -230,33 +229,39 @@ namespace ABBridges
             return c;
         }
 
-        private static PointF[] Sample(Curve c, int max)
+        // coordinates kept relative to the first point read (Dubai coordinates are ~2,800 km: a float would lose ~0.25 m)
+        private double _x0, _y0; private bool _hasOrigin;
+
+        private PointF W(double x, double y)
         {
-            double len = c.GetDistanceAtParameter(c.EndParam);
-            if (!(len > 1e-6)) return new PointF[0];
-            int n = Math.Max(2, Math.Min(max, (int)(len / 1.0)));
-            var res = new List<PointF>();
-            for (int i = 0; i <= n; i++)
-            {
-                Point3d q = c.GetPointAtDist(len * i / n);
-                res.Add(new PointF((float)q.X, (float)q.Y));
-            }
-            return res.ToArray();
+            if (!_hasOrigin) { _x0 = x; _y0 = y; _hasOrigin = true; }
+            return new PointF((float)(x - _x0), (float)(y - _y0));
         }
 
-        private static PointF[] Sample(Curve c)
+        private PointF[] Sample(Curve c, int max = 2000)
         {
-            if (c is Line ln) return new[] { new PointF((float)ln.StartPoint.X, (float)ln.StartPoint.Y), new PointF((float)ln.EndPoint.X, (float)ln.EndPoint.Y) };
+            var res = new List<PointF>();
+            if (c is Line ln) { res.Add(W(ln.StartPoint.X, ln.StartPoint.Y)); res.Add(W(ln.EndPoint.X, ln.EndPoint.Y)); return res.ToArray(); }
+            if (c is Polyline pl)
+            {
+                // the real vertices; arcs (bulges) in small pieces
+                int nv = pl.NumberOfVertices, segs = pl.Closed ? nv : nv - 1;
+                for (int i = 0; i < segs; i++)
+                {
+                    Point2d a = pl.GetPoint2dAt(i);
+                    if (i == 0) res.Add(W(a.X, a.Y));
+                    double bulge = pl.GetBulgeAt(i);
+                    if (Math.Abs(bulge) < 1e-9) { Point2d b = pl.GetPoint2dAt((i + 1) % nv); res.Add(W(b.X, b.Y)); continue; }
+                    double d0 = pl.GetDistanceAtParameter(i), d1 = pl.GetDistanceAtParameter(i + 1 > pl.EndParam ? pl.EndParam : i + 1);
+                    int n = Math.Max(8, Math.Min(64, (int)((d1 - d0) / 0.5)));
+                    for (int k = 1; k <= n; k++) { Point3d q = pl.GetPointAtDist(d0 + (d1 - d0) * k / n); res.Add(W(q.X, q.Y)); }
+                }
+                return res.ToArray();
+            }
             double len = c.GetDistanceAtParameter(c.EndParam);
             if (!(len > 1e-6)) return new PointF[0];
-            int n = Math.Max(2, Math.Min(80, (int)(len / 2.0)));
-            if (c is Polyline pl && pl.NumberOfVertices <= 2 && !pl.HasBulges) n = 1;
-            var res = new List<PointF>();
-            for (int i = 0; i <= n; i++)
-            {
-                Point3d q = c.GetPointAtDist(len * i / n);
-                res.Add(new PointF((float)q.X, (float)q.Y));
-            }
+            int m = Math.Max(16, Math.Min(max, (int)(len / 0.5)));
+            for (int i = 0; i <= m; i++) { Point3d q = c.GetPointAtDist(len * i / m); res.Add(W(q.X, q.Y)); }
             return res.ToArray();
         }
 

@@ -975,7 +975,9 @@ namespace ABBridges
             {
                 // the bridge turned to lie along the page: x from the first axis towards the last one, y across;
                 // only the first axis - 5 m .. the last axis + 5 m is shown
-                Func<Point3d, PointF> R = p => new PointF((float)p.X, (float)p.Y);
+                // relative to the first point drawn (Dubai coordinates are too big for a float: lines would look broken)
+                Point3d? org = null;
+                Func<Point3d, PointF> R = p => { if (org == null) org = p; return new PointF((float)(p.X - org.Value.X), (float)(p.Y - org.Value.Y)); };
                 var ax = _axes.OrderBy(a => a.Station).ToList();
                 if (ax.Count >= 2)
                 {
