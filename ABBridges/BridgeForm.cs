@@ -264,7 +264,7 @@ namespace ABBridges
             {
                 if (_filling) return;
                 BridgeSettings.ReverseAlignment = _cbReverse.Checked;
-                ShowAlignmentArrows();
+                if (!LinkMode) ShowAlignmentArrows();
                 RefreshAxes();
                 RefreshSetupPlan();
             };
@@ -966,6 +966,43 @@ namespace ABBridges
             return pts;
         }
 
+        // arrows along the alignment in the direction used (follows Reverse at once), START at its beginning
+        private void DrawDirection(List<PointF> pts)
+        {
+            if (pts.Count < 2) return;
+            float x0 = _planSetup.ClipX0 ?? float.MinValue, x1 = _planSetup.ClipX1 ?? float.MaxValue;
+            var shown = new List<int>();
+            for (int i = 0; i + 1 < pts.Count; i++) if (pts[i].X >= x0 && pts[i].X <= x1) shown.Add(i);
+            if (shown.Count == 0) return;
+            double total = 0;
+            for (int k = 0; k + 1 < shown.Count; k++) { PointF a = pts[shown[k]], b = pts[shown[k] + 1]; total += Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y)); }
+            if (total < 1e-6) return;
+            float size = (float)Math.Max(0.6, total / 70.0);
+            double step = total / 7.0, next = step / 2, run = 0;
+            foreach (int i in shown)
+            {
+                PointF a = pts[i], b = pts[i + 1];
+                double l = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+                if (l < 1e-9) continue;
+                while (run + l >= next)
+                {
+                    double t = (next - run) / l;
+                    float px = (float)(a.X + (b.X - a.X) * t), py = (float)(a.Y + (b.Y - a.Y) * t);
+                    float ux = (float)((b.X - a.X) / l), uy = (float)((b.Y - a.Y) / l);
+                    _planSetup.Poly(new[]
+                    {
+                        new PointF(px + ux * size, py + uy * size),
+                        new PointF(px - ux * size * 0.7f - uy * size * 0.6f, py - uy * size * 0.7f + ux * size * 0.6f),
+                        new PointF(px - ux * size * 0.7f + uy * size * 0.6f, py - uy * size * 0.7f - ux * size * 0.6f)
+                    }, Theme.Alignment);
+                    next += step;
+                }
+                run += l;
+            }
+            _planSetup.Text(pts[shown[0]], "START", Theme.Alignment, 8f, 0, -16, true);
+            _planSetup.Text(pts[shown[shown.Count - 1] + 1], "▶ " + (BridgeSettings.ReverseAlignment ? "reversed" : "direction"), Theme.Alignment, 8f, 0, -16);
+        }
+
         private void RefreshSetupPlan()
         {
             if (_planSetup == null) return;
@@ -1015,11 +1052,7 @@ namespace ABBridges
                             List<PointF> pts = sample(al, 1000);
                             if (BridgeSettings.ReverseAlignment) pts.Reverse();
                             _planSetup.Line(pts, Theme.Alignment, 1.4f, true);
-                            // the direction arrow at the right end of the shown part
-                            PointF tip = _planSetup.ClipX1.HasValue
-                                ? pts.Where(q => q.X <= _planSetup.ClipX1.Value - 1).OrderByDescending(q => q.X).DefaultIfEmpty(pts.Last()).First()
-                                : pts.Last();
-                            _planSetup.Text(tip, "direction ▶", Theme.Alignment, 8f, -30, -18);
+                            DrawDirection(pts);
                         }
                     }
                     foreach (AxisInfo a in _axes)
