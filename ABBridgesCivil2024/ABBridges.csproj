@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    AB Bridges - Civil 3D 2024 add-in (.NET Framework 4.8). Close Civil 3D, double-click "Run me.bat".
+    Installs to %APPDATA%\Autodesk\ApplicationPlugins\ABBridges2024.bundle (loaded by Civil 3D 2024 only).
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>ABBridges</AssemblyName>
+    <RootNamespace>ABBridges</RootNamespace>
+    <Version>2.0.0</Version>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <Civil3DPath>C:\Program Files\Autodesk\AutoCAD 2024</Civil3DPath>
+    <NoWarn>$(NoWarn);MSB3277;CA1416</NoWarn>
+    <BundleDir>$(APPDATA)\Autodesk\ApplicationPlugins\ABBridges2024.bundle</BundleDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="accoremgd"><HintPath>$(Civil3DPath)\accoremgd.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="acdbmgd"><HintPath>$(Civil3DPath)\acdbmgd.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="acmgd"><HintPath>$(Civil3DPath)\acmgd.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="AdWindows"><HintPath>$(Civil3DPath)\AdWindows.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="AeccDbMgd"><HintPath>$(Civil3DPath)\C3D\AeccDbMgd.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="AecBaseMgd"><HintPath>$(Civil3DPath)\ACA\AecBaseMgd.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\icon_F.png" />
+    <EmbeddedResource Include="Resources\icon_PL.png" />
+    <EmbeddedResource Include="Resources\icon_BP.png" />
+    <EmbeddedResource Include="AB_logo_256.png" />
+    <EmbeddedResource Include="AB.ico" />
+    <None Update="PackageContents.xml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="DeployBundle" AfterTargets="Build">
+    <Copy SourceFiles="PackageContents.xml" DestinationFolder="$(BundleDir)" ContinueOnError="true" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(BundleDir)\Contents" ContinueOnError="true" />
+    <Message Importance="high" Text="AB Bridges installed to $(BundleDir)" />
+  </Target>
+
+</Project>

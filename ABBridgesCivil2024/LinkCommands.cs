@@ -1,0 +1,300 @@
+// AB Bridges - Civil 3D side of the Revit link (Revit: tab AB Bridges > Civil Link).
+// Revit writes a request file and sends one of these commands to Civil 3D; Civil answers with a result file and
+// brings Revit back to the front.
+//   ABLINK_PICK <job> : the pick asked in the request (alignment, design, ngl, edges, axes, centerline, roads)
+//   ABLINK_RUN  <job> : the picks of a saved bridge are put back, the AB Bridges dialog opens; after Generate Excel
+//                       the Excel path goes back to Revit
+// Files: %TEMP%\ABBridges\link\<job>.req (from Revit) and <job>.res (to Revit), lines "key=value", lists with "|".
+
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using Autodesk.AutoCAD.DatabaseServices;
+using Autodesk.AutoCAD.EditorInput;
+using Autodesk.AutoCAD.Geometry;
+using Autodesk.AutoCAD.Runtime;
+using AcApp = Autodesk.AutoCAD.ApplicationServices.Application;
+using AcCoreApp = Autodesk.AutoCAD.ApplicationServices.Core.Application;
+using AcDocument = Autodesk.AutoCAD.ApplicationServices.Document;
+using CivSurface = Autodesk.Civil.DatabaseServices.Surface;
+
+[assembly: CommandClass(typeof(ABBridges.LinkCommands))]
+
+namespace ABBridges
+{
+    public class LinkCommands
+    {
+        internal static string LastExcel;          // set by Generate Excel (BridgeForm)
+
+        private static string Dir => Path.Combine(Path.GetTempPath(), "ABBridges", "link");
+
+        [CommandMethod("ABLINK_PICK", CommandFlags.Modal)]
+        public void Pick()
+        {
+            AcDocument doc = AcCoreApp.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            Editor ed = doc.Editor;
+            string job = AskJob(ed);
+            if (job == null) return;
+            Dictionary<string, string> req = Load(Path.Combine(Dir, job + ".req"));
+            string what = Get(req, "what");
+            var res = new Dictionary<string, string> { ["what"] = what, ["ok"] = "0" };
+            try
+            {
+                BridgeSettings.ResetIfOtherDrawing(doc.Database);
+                Database db = doc.Database;
+                switch (what)
+                {
+                    case "alignment":
+                    {
+                        ObjectId id = PickCurve(ed, "\nAB Bridges (Revit): select the alignment (polyline): ");
+                        if (id.IsNull) { res["message"] = "Nothing picked."; break; }
+                        if (id != BridgeSettings.AlignmentId) BridgeSettings.ReverseAlignment = false;
+                        BridgeSettings.AlignmentId = id;
+                        Done(res, db, new List<ObjectId> { id });
+                        break;
+                    }
+                    case "centerline":
+                    {
+                        ObjectId id = PickCurve(ed, "\nAB Bridges (Revit): select the bridge centerline (polyline): ");
+                        if (id.IsNull) { res["message"] = "Nothing picked."; break; }
+                        BridgeSettings.CenterlineId = id;
+                        Done(res, db, new List<ObjectId> { id });
+                        break;
+                    }
+                    case "design":
+                    case "ngl":
+                    case "roads":
+                    {
+                        string t = what == "design" ? "the design surface(s)" : what == "ngl" ? "the NGL surface(s)" : "the road surfaces under the bridge";
+                        List<ObjectId> ids = PickSurfaces(ed, db, $"\nAB Bridges (Revit): select {t}: ");
+                        if (ids.Count == 0) { res["message"] = "No surface picked (select the surface itself: its border or triangles)."; break; }
+                        if (what == "design") BridgeSettings.DesignIds = ids;
+                        else if (what == "ngl") BridgeSettings.NglIds = ids;
+                        else BridgeSettings.UnderIds = ids;
+                        Done(res, db, ids);
+                        break;
+                    }
+                    case "axes":
+                    {
+                        List<ObjectId> ids = PickMany(ed, "\nAB Bridges (Revit): select ALL bearing axes of this bridge (lines / polylines): ", "LINE,LWPOLYLINE,POLYLINE");
+                        if (ids.Count == 0) { res["message"] = "No axis picked."; break; }
+                        BridgeSettings.AxisIds = ids;
+                        Done(res, db, ids);
+                        break;
+                    }
+                    case "edges":
+                    {
+                        if (!BridgeSettings.Valid(BridgeSettings.AlignmentId)) { res["message"] = "Pick the alignment first, then the edges."; break; }
+                        List<ObjectId> ids = PickMany(ed, "\nAB Bridges (Revit): select the two bridge edges (all their pieces): ", "LINE,ARC,LWPOLYLINE,POLYLINE,SPLINE");
+                        if (ids.Count == 0) { res["message"] = "No edge picked."; break; }
+                        var left = new List<ObjectId>(); var right = new List<ObjectId>();
+                        using (Transaction tr = db.TransactionManager.StartOpenCloseTransaction())
+                        using (var cl = new CenterLine(Geo.LoadAlignment(tr), BridgeSettings.StartStation))
+                        {
+                            foreach (ObjectId id in ids)
+                                using (Curve c = Geo.LoadFlat(tr, id))
+                                {
+                                    Point3d mid = c.GetPointAtDist(c.GetDistanceAtParameter(c.EndParam) / 2.0);
+                                    double st = cl.StationAt(mid);
+                                    double side = (mid - cl.PointAt(st)).DotProduct(cl.RightNormalAt(st));
+                                    (side < 0 ? left : right).Add(id);
+                                }
+                            tr.Commit();
+                        }
+                        if (left.Count == 0 || right.Count == 0) { res["message"] = "Both edges are needed: the picked pieces are all on one side of the alignment."; break; }
+                        BridgeSettings.LeftIds = left; BridgeSettings.RightIds = right;
+                        res["ok"] = "1";
+                        res["left"] = string.Join("|", left.Select(H));
+                        res["right"] = string.Join("|", right.Select(H));
+                        res["names"] = $"{left.Count} left + {right.Count} right piece(s)";
+                        break;
+                    }
+                    default:
+                        res["message"] = "Unknown pick: " + what;
+                        break;
+                }
+            }
+            catch (System.Exception ex) { res["ok"] = "0"; res["message"] = ex.Message; }
+            res["dwg"] = doc.Database.Filename ?? "";
+            Answer(job, res);
+        }
+
+        [CommandMethod("ABLINK_RUN", CommandFlags.Modal)]
+        public void Run()
+        {
+            AcDocument doc = AcCoreApp.DocumentManager.MdiActiveDocument;
+            if (doc == null) return;
+            Editor ed = doc.Editor;
+            string job = AskJob(ed);
+            if (job == null) return;
+            Dictionary<string, string> req = Load(Path.Combine(Dir, job + ".req"));
+            var res = new Dictionary<string, string> { ["what"] = "run", ["ok"] = "0" };
+            try
+            {
+                Database db = doc.Database;
+                BridgeSettings.ResetIfOtherDrawing(db);
+                // the picks of the saved bridge (handles) go back into the AB Bridges setup
+                ObjectId One(string k) => Ids(db, Get(req, k)).FirstOrDefault();
+                if (req.ContainsKey("alignment")) { ObjectId a = One("alignment"); if (!a.IsNull) BridgeSettings.AlignmentId = a; }
+                if (req.ContainsKey("centerline")) BridgeSettings.CenterlineId = One("centerline");
+                if (req.ContainsKey("design")) BridgeSettings.DesignIds = Ids(db, Get(req, "design"));
+                if (req.ContainsKey("ngl")) BridgeSettings.NglIds = Ids(db, Get(req, "ngl"));
+                if (req.ContainsKey("roads")) BridgeSettings.UnderIds = Ids(db, Get(req, "roads"));
+                if (req.ContainsKey("left")) BridgeSettings.LeftIds = Ids(db, Get(req, "left"));
+                if (req.ContainsKey("right")) BridgeSettings.RightIds = Ids(db, Get(req, "right"));
+                if (req.ContainsKey("axes")) BridgeSettings.AxisIds = Ids(db, Get(req, "axes"));
+                if (!string.IsNullOrWhiteSpace(Get(req, "name"))) BridgeSettings.BridgeName = Get(req, "name");
+
+                LastExcel = null;
+                // the same AB Bridges dialog, over Revit (Civil 3D stays minimized); picks are made in a plan in the dialog
+                long.TryParse(Get(req, "owner"), out long owner);
+                BridgeForm.LinkMode = true;
+                try
+                {
+                    using (var form = new BridgeForm(doc))
+                    {
+                        form.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
+                        form.Shown += (s, e) => { form.TopMost = true; form.Activate(); form.TopMost = false; };
+                        if (owner != 0) AcApp.ShowModalDialog(new Owner(new IntPtr(owner)), form, false);
+                        else AcApp.ShowModalDialog(form);
+                    }
+                }
+                finally { BridgeForm.LinkMode = false; }
+                // what is set now goes back to Revit (saved with the bridge there)
+                Action<string, IEnumerable<ObjectId>> put = (k, ids) => res[k] = string.Join("|", ids.Where(BridgeSettings.Valid).Select(H));
+                put("alignment", new[] { BridgeSettings.AlignmentId });
+                put("centerline", new[] { BridgeSettings.CenterlineId });
+                put("design", BridgeSettings.DesignIds); put("ngl", BridgeSettings.NglIds); put("roads", BridgeSettings.UnderIds);
+                put("left", BridgeSettings.LeftIds); put("right", BridgeSettings.RightIds); put("axes", BridgeSettings.AxisIds);
+                res["name"] = BridgeSettings.BridgeName ?? "";
+                res["ok"] = "1";
+                if (!string.IsNullOrEmpty(LastExcel) && File.Exists(LastExcel)) res["excel"] = LastExcel;
+            }
+            catch (System.Exception ex) { res["ok"] = "0"; res["message"] = ex.Message; }
+            res["dwg"] = doc.Database.Filename ?? "";
+            Answer(job, res);
+        }
+
+        // ---------------------------------------------------------------- picks
+        private static ObjectId PickCurve(Editor ed, string prompt)
+        {
+            var peo = new PromptEntityOptions(prompt);
+            peo.SetRejectMessage("\nSelect a polyline, line or arc.");
+            peo.AddAllowedClass(typeof(Curve), false);
+            PromptEntityResult r = ed.GetEntity(peo);
+            return r.Status == PromptStatus.OK ? r.ObjectId : ObjectId.Null;
+        }
+
+        private static List<ObjectId> PickMany(Editor ed, string prompt, string types)
+        {
+            var pso = new PromptSelectionOptions { MessageForAdding = prompt };
+            var filter = new SelectionFilter(new[] { new TypedValue((int)DxfCode.Start, types) });
+            PromptSelectionResult r = ed.GetSelection(pso, filter);
+            return r.Status == PromptStatus.OK ? r.Value.GetObjectIds().ToList() : new List<ObjectId>();
+        }
+
+        private static List<ObjectId> PickSurfaces(Editor ed, Database db, string prompt)
+        {
+            var res = new List<ObjectId>();
+            PromptSelectionResult r = ed.GetSelection(new PromptSelectionOptions { MessageForAdding = prompt });
+            if (r.Status != PromptStatus.OK) return res;
+            using (Transaction tr = db.TransactionManager.StartOpenCloseTransaction())
+            {
+                foreach (ObjectId id in r.Value.GetObjectIds())
+                    if (tr.GetObject(id, OpenMode.ForRead) is CivSurface && !res.Contains(id)) res.Add(id);
+                tr.Commit();
+            }
+            return res;
+        }
+
+        private static void Done(Dictionary<string, string> res, Database db, List<ObjectId> ids)
+        {
+            res["ok"] = "1";
+            res["handles"] = string.Join("|", ids.Select(H));
+            var names = new List<string>();
+            using (Transaction tr = db.TransactionManager.StartOpenCloseTransaction())
+            {
+                foreach (ObjectId id in ids)
+                {
+                    DBObject o = tr.GetObject(id, OpenMode.ForRead);
+                    names.Add(o is CivSurface s ? s.Name : o is Entity e ? $"{e.GetType().Name} ({e.Layer})" : o.GetType().Name);
+                }
+                tr.Commit();
+            }
+            res["names"] = ids.Count == 1 ? names[0] : $"{ids.Count}: " + string.Join(", ", names.Distinct().Take(4));
+        }
+
+        // ---------------------------------------------------------------- files
+        private static string AskJob(Editor ed)
+        {
+            var o = new PromptStringOptions("\nAB Bridges link job: ") { AllowSpaces = false };
+            PromptResult r = ed.GetString(o);
+            return r.Status == PromptStatus.OK && !string.IsNullOrWhiteSpace(r.StringResult) ? r.StringResult.Trim() : null;
+        }
+
+        private static string H(ObjectId id) => id.Handle.ToString();
+
+        private static List<ObjectId> Ids(Database db, string handles)
+        {
+            var res = new List<ObjectId>();
+            foreach (string h in (handles ?? "").Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                try
+                {
+                    ObjectId id = db.GetObjectId(false, new Handle(Convert.ToInt64(h.Trim(), 16)), 0);
+                    if (BridgeSettings.Valid(id)) res.Add(id);
+                }
+                catch { }
+            }
+            return res;
+        }
+
+        private static string Get(Dictionary<string, string> d, string k) => d.TryGetValue(k, out string v) ? v : "";
+
+        private static Dictionary<string, string> Load(string path)
+        {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            try
+            {
+                foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
+                {
+                    int i = line.IndexOf('=');
+                    if (i > 0) d[line.Substring(0, i).Trim()] = line.Substring(i + 1).Replace("\\n", "\n");
+                }
+            }
+            catch { }
+            return d;
+        }
+
+        private static void Answer(string job, Dictionary<string, string> res)
+        {
+            try
+            {
+                Directory.CreateDirectory(Dir);
+                string tmp = Path.Combine(Dir, job + ".tmp"), dst = Path.Combine(Dir, job + ".res");
+                File.WriteAllLines(tmp, res.Select(kv => kv.Key + "=" + (kv.Value ?? "").Replace("\r", " ").Replace("\n", "\\n")), Encoding.UTF8);
+                if (File.Exists(dst)) File.Delete(dst);
+                File.Move(tmp, dst);
+            }
+            catch { }
+            // back to Revit
+            try
+            {
+                Process rv = Process.GetProcessesByName("Revit").FirstOrDefault(p => p.MainWindowHandle != IntPtr.Zero);
+                if (rv != null) { ShowWindow(rv.MainWindowHandle, 9); SetForegroundWindow(rv.MainWindowHandle); }
+            }
+            catch { }
+        }
+
+        private sealed class Owner : System.Windows.Forms.IWin32Window { public Owner(IntPtr h) { Handle = h; } public IntPtr Handle { get; } }
+
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
+    }
+}
