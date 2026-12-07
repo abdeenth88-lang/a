@@ -122,6 +122,7 @@ namespace ABBridgesRevit
     internal sealed class BridgeRec
     {
         public string Name = "", Dwg = "", Folder = "", Excel = "";
+        public bool OpenExcel;
         public Dictionary<string, string> Handles = new Dictionary<string, string>();   // what -> "h1|h2"
         public List<string> Families = new List<string>();
 
@@ -133,7 +134,7 @@ namespace ABBridgesRevit
 
         public string Pack()
         {
-            var parts = new List<string> { "name=" + Clean(Name), "dwg=" + Clean(Dwg), "folder=" + Clean(Folder), "excel=" + Clean(Excel), "fams=" + string.Join("|", Families.Select(Clean)) };
+            var parts = new List<string> { "name=" + Clean(Name), "dwg=" + Clean(Dwg), "folder=" + Clean(Folder), "excel=" + Clean(Excel), "openx=" + (OpenExcel ? "1" : "0"), "fams=" + string.Join("|", Families.Select(Clean)) };
             foreach (var kv in Handles) parts.Add("h." + kv.Key + "=" + Clean(kv.Value));
             return string.Join(Sep.ToString(), parts);
         }
@@ -150,6 +151,7 @@ namespace ABBridgesRevit
                 else if (k == "dwg") r.Dwg = v;
                 else if (k == "folder") r.Folder = v;
                 else if (k == "excel") r.Excel = v;
+                else if (k == "openx") r.OpenExcel = v == "1";
                 else if (k == "fams") r.Families = v.Split(new[] { '|' }, StringSplitOptions.None).ToList();
                 else if (k.StartsWith("h.")) r.Handles[k.Substring(2)] = v;
             }
@@ -236,7 +238,8 @@ namespace ABBridgesRevit
     {
         public static string Dir
         {
-            get { string d = Path.Combine(Path.GetTempPath(), "ABBridges", "link"); Directory.CreateDirectory(d); return d; }
+            // %LOCALAPPDATA%\ABBridges\link: the same folder for Revit and Civil 3D (TEMP can differ between programs)
+            get { string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ABBridges", "link"); Directory.CreateDirectory(d); return d; }
         }
 
         [DllImport("ole32.dll")] private static extern int CLSIDFromProgID([MarshalAs(UnmanagedType.LPWStr)] string progId, out Guid clsid);
@@ -288,12 +291,37 @@ namespace ABBridgesRevit
             catch (Exception ex) { fail("Could not reach Civil 3D: " + ex.Message); }
         }
 
+        // the drawings open in Civil 3D now (for the list of page 1); empty when Civil 3D is not running
+        public static List<string> OpenDrawings()
+        {
+            var res = new List<string>();
+            var th = new Thread(() =>
+            {
+                try
+                {
+                    dynamic acad = Running();
+                    if (acad == null) return;
+                    dynamic docs = acad.Documents;
+                    int n = (int)docs.Count;
+                    for (int i = 0; i < n; i++)
+                    {
+                        try { string full = (string)docs.Item(i).FullName; if (!string.IsNullOrEmpty(full)) lock (res) res.Add(full); } catch { }
+                    }
+                }
+                catch { }
+            }) { IsBackground = true };
+            th.SetApartmentState(ApartmentState.STA);
+            th.Start();
+            th.Join(8000);
+            lock (res) return new List<string>(res);
+        }
+
         // writes the request, sends the command, waits (dialog with Cancel) for the answer. null = cancelled / failed.
         public static Dictionary<string, string> Ask(IWin32Window owner, string job, string dwg, string command, Dictionary<string, string> req, string waitText, Func<string, string> answerNeed = null)
         {
             string reqPath = Path.Combine(Dir, job + ".req"), resPath = Path.Combine(Dir, job + ".res");
             try { req["owner"] = Process.GetCurrentProcess().MainWindowHandle.ToInt64().ToString(); } catch { }
-            File.WriteAllLines(reqPath, req.Select(kv => kv.Key + "=" + (kv.Value ?? "").Replace("\r", " ").Replace("\n", "\\n")), Encoding.UTF8);
+            File.WriteAllLines(reqPath, req.Select(kv => kv.Key + "=" + (kv.Value ?? "").Replace("\r", " ").Replace("\n", "  ")), Encoding.UTF8);
 
             string error = null;
             var th = new Thread(() => Send(dwg, command + " " + job + " ", e => error = e)) { IsBackground = true };
@@ -318,7 +346,7 @@ namespace ABBridgesRevit
             foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
             {
                 int i = line.IndexOf('=');
-                if (i > 0) d[line.Substring(0, i).Trim()] = line.Substring(i + 1).Replace("\\n", "\n");
+                if (i > 0) d[line.Substring(0, i).Trim()] = line.Substring(i + 1);
             }
             return d;
         }
@@ -424,7 +452,8 @@ namespace ABBridgesRevit
     {
         private readonly Document _doc;
         private readonly ComboBox _cbName;
-        private readonly TextBox _tbDwg, _tbFolder;
+        private readonly ComboBox _tbDwg;
+        private readonly TextBox _tbFolder;
         private readonly Label _lbExcel, _lbInfo;
 
         public BridgePageForm(Document doc)
@@ -447,7 +476,18 @@ namespace ABBridgesRevit
             y += 40;
 
             Controls.Add(LinkTheme.Lbl("Civil DWG", 16, y));
-            _tbDwg = new TextBox { Location = new Point(130, y), Size = new Size(420, 26), Font = LinkTheme.Body };
+            _tbDwg = new ComboBox { Location = new Point(130, y), Size = new Size(420, 26), Font = LinkTheme.Body, DropDownStyle = ComboBoxStyle.DropDown };
+            _tbDwg.DropDown += (s, e) =>
+            {
+                Cursor = Cursors.WaitCursor;
+                string cur = _tbDwg.Text;
+                _tbDwg.Items.Clear();
+                foreach (string d in Civil.OpenDrawings()) _tbDwg.Items.Add(d);
+                if (_tbDwg.Items.Count == 0) _tbDwg.Items.Add("(no drawing open in Civil 3D - start Civil 3D or Browse…)");
+                _tbDwg.Text = cur;
+                Cursor = Cursors.Default;
+            };
+            _tbDwg.SelectionChangeCommitted += (s, e) => BeginInvoke((Action)(() => { if (_tbDwg.Text.StartsWith("(")) _tbDwg.Text = ""; }));
             Controls.Add(_tbDwg);
             var bd = new LinkButton("Browse…", 558, y - 1, 104);
             bd.Click += (s, e) => { using (var d = new OpenFileDialog { Filter = "Civil 3D drawing (*.dwg)|*.dwg" }) { try { if (File.Exists(_tbDwg.Text)) d.InitialDirectory = Path.GetDirectoryName(_tbDwg.Text); } catch { } if (d.ShowDialog(this) == DialogResult.OK) _tbDwg.Text = d.FileName; } };
@@ -470,12 +510,10 @@ namespace ABBridgesRevit
             Controls.Add(_lbInfo);
 
             var foot = new Panel { Dock = DockStyle.Bottom, Height = 46, BackColor = Color.White };
-            var openX = new LinkButton("Open Excel", 14, 9, 110);
-            openX.Click += (s, e) => OpenExcel(this, BridgeStore.ExcelOf(BridgeStore.Get(_doc, _cbName.Text.Trim())));
             var next = new LinkButton("Next  ›", 0, 9, 120, LinkLook.Primary) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
             next.Click += (s, e) => Next();
             var close = new LinkButton("Close", 0, 9, 90) { Anchor = AnchorStyles.Top | AnchorStyles.Right, DialogResult = DialogResult.Cancel };
-            foot.Controls.AddRange(new Control[] { openX, next, close });
+            foot.Controls.AddRange(new Control[] { next, close });
             foot.Layout += (s, e) => { close.Left = foot.Width - 102; next.Left = close.Left - 128; };
             Controls.Add(foot);
             CancelButton = close;
@@ -543,7 +581,7 @@ namespace ABBridgesRevit
             string famFile = Path.Combine(Civil.Dir, job + ".fam");
             LinkFamilies.WriteNames(famFile, doc);
 
-            var req = new Dictionary<string, string> { ["name"] = rec.Name, ["folder"] = rec.Folder, ["famfile"] = famFile, ["fams"] = string.Join("|", rec.Families) };
+            var req = new Dictionary<string, string> { ["name"] = rec.Name, ["folder"] = rec.Folder, ["famfile"] = famFile, ["fams"] = string.Join("|", rec.Families), ["openx"] = rec.OpenExcel ? "1" : "0" };
             foreach (string k in new[] { "alignment", "design", "ngl", "axes", "centerline", "roads", "left", "right" })
                 if (rec.Handles.TryGetValue(k, out string h) && h != "") req[k] = h;
             Dictionary<string, string> res = Civil.Ask(owner, job, rec.Dwg, "ABLINK_RUN", req,
@@ -557,6 +595,7 @@ namespace ABBridgesRevit
                 rec.Handles[k] = Civil.Get(res, k);
             string excel = Civil.Get(res, "excel");
             string report = "";
+            if (excel != "") rec.OpenExcel = Civil.Get(res, "open") == "1";
             if (excel != "")
             {
                 rec.Excel = excel;
@@ -590,8 +629,11 @@ namespace ABBridgesRevit
             BridgeStore.Save(doc, rec);
             BridgeStore.Use(doc, rec);
             if (excel != "")
+            {
+                if (rec.OpenExcel) try { Process.Start(new ProcessStartInfo(excel) { UseShellExecute = true }); } catch { }
                 MessageBox.Show(owner, "The Excel of \"" + rec.Name + "\" is ready:\n" + excel + report +
                                        "\n\nCreate Deck, Substructure and Tendon read it when you choose \"" + rec.Name + "\".", "AB Bridges");
+            }
             return true;
         }
     }

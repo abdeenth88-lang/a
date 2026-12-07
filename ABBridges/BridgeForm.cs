@@ -52,6 +52,7 @@ namespace ABBridges
         internal static bool LinkMode;
         internal static string LinkFolder = "";
         internal static string LinkJob = "", LinkDir = "";
+        internal static bool LinkOpenExcel;
         internal static List<LinkFam> LinkFams = new List<LinkFam>();
         internal static List<string> LinkPrev = new List<string>();
         internal static List<KeyValuePair<string, List<string>>> LinkChosen;   // set by Generate Excel
@@ -304,9 +305,13 @@ namespace ABBridges
             y = 22;
             _lbAxes = PickRow(g3, ref y, "Axes...", PickAxes, () => { BridgeSettings.AxisIds = new List<ObjectId>(); RefreshAxes(); });
             // base point = Revit (0,0,0): written into the Excel (sheet Super Structure, Q2) by Generate Excel
-            var lbp = Lbl("Base point (Revit 0,0,0)", 10, y, 300); lbp.Font = Theme.Bold; lbp.ForeColor = Theme.Navy; g3.Controls.Add(lbp);
-            y += 22;
-            _tbBpE = BpBox(g3, "E", 10, y); _tbBpN = BpBox(g3, "N", 125, y); _tbBpZ = BpBox(g3, "Z", 240, y);
+            // (opened from Revit: on the last page, Parameters, before Generate Excel)
+            if (!LinkMode)
+            {
+                var lbp = Lbl("Base point (Revit 0,0,0)", 10, y, 300); lbp.Font = Theme.Bold; lbp.ForeColor = Theme.Navy; g3.Controls.Add(lbp);
+                y += 22;
+                _tbBpE = BpBox(g3, "E", 10, y); _tbBpN = BpBox(g3, "N", 125, y); _tbBpZ = BpBox(g3, "Z", 240, y);
+            }
 
             cols.Controls.Add(g1, 0, 0); cols.Controls.Add(g2, 1, 0); cols.Controls.Add(g3, 2, 0);
             p.Controls.Add(_planSetup);
@@ -548,6 +553,7 @@ namespace ABBridges
 
         private void LoadBasePoint()
         {
+            if (_tbBpE == null) return;
             BasePt? bp = BasePointStore.Load(_db);
             _tbBpE.Text = bp.HasValue ? bp.Value.E.ToString("0.000", CI) : "";
             _tbBpN.Text = bp.HasValue ? bp.Value.N.ToString("0.000", CI) : "";
@@ -556,6 +562,7 @@ namespace ABBridges
 
         private void SaveBasePoint()
         {
+            if (_tbBpE == null) return;
             if (_tbBpE.Text.Trim() == "" && _tbBpN.Text.Trim() == "" && _tbBpZ.Text.Trim() == "") return;
             if (!TryNum(_tbBpE.Text, out double e) || !TryNum(_tbBpN.Text, out double n) || !TryNum(_tbBpZ.Text, out double z))
             { SetMessage("Base point: type E, N and Z as numbers.", true); return; }
@@ -774,16 +781,20 @@ namespace ABBridges
                 List<ObjectId> res;
                 try { res = DwgPicker.ChooseSurfaces(this, _doc, title, hint, cur.Where(Valid), which == 0 ? Theme.Edge : which == 1 ? Theme.Axis : Theme.Joint, PickContext()); }
                 catch (Exception ex) { SetMessage("Could not read the surfaces: " + ex.Message, true); return; }
-                if (res == null) return;
-                if (which == 0) BridgeSettings.DesignIds = res;
-                else if (which == 1) BridgeSettings.NglIds = res;
-                else BridgeSettings.UnderIds = res;
-                UpdateStatusLabels();
-                SetMessage($"{res.Count} surface(s) selected.", false);
-                return;
+                if (res == null) { if (!DwgPicker.WantCivil) return; }      // "Pick in Civil 3D": the normal pick below
+                else
+                {
+                    if (which == 0) BridgeSettings.DesignIds = res;
+                    else if (which == 1) BridgeSettings.NglIds = res;
+                    else BridgeSettings.UnderIds = res;
+                    UpdateStatusLabels();
+                    SetMessage($"{res.Count} surface(s) selected.", false);
+                    return;
+                }
             }
             var picked = new List<ObjectId>();
             int other = 0;
+            using (CivilFront.Show(LinkMode))
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
             {
                 var pso = new PromptSelectionOptions { MessageForAdding = prompt };
@@ -821,10 +832,14 @@ namespace ABBridges
             {
                 List<ObjectId> r = LinkPick("Centerline", "Click the bridge centerline in the plan (used for the span lengths).", "LINE,ARC,LWPOLYLINE,POLYLINE,SPLINE", false,
                                             new[] { BridgeSettings.CenterlineId }, Theme.CenterLine);
-                if (r != null && r.Count > 0) store(r[0]);
-                UpdateStatusLabels(); RefreshAxes(); RefreshSetupPlan();
-                return;
+                if (!(r == null && DwgPicker.WantCivil))
+                {
+                    if (r != null && r.Count > 0) store(r[0]);
+                    UpdateStatusLabels(); RefreshAxes(); RefreshSetupPlan();
+                    return;
+                }
             }
+            using (CivilFront.Show(LinkMode))
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
             {
                 var peo = new PromptEntityOptions(prompt);
@@ -850,7 +865,8 @@ namespace ABBridges
                                             new[] { BridgeSettings.AlignmentId }, Theme.Alignment);
                 if (r != null && r.Count > 0) picked = r[0];
             }
-            else
+            if (!LinkMode || DwgPicker.WantCivil)
+            using (CivilFront.Show(LinkMode))
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
             {
                 var peo = new PromptEntityOptions("\nSelect the alignment (polyline): ");
@@ -906,7 +922,8 @@ namespace ABBridges
                                              BridgeSettings.LeftIds.Concat(BridgeSettings.RightIds), Theme.Edge);
                 if (lp != null) edgeIds = lp.ToArray();
             }
-            else
+            if (!LinkMode || DwgPicker.WantCivil)
+            using (CivilFront.Show(LinkMode))
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
             {
                 var pso = new PromptSelectionOptions { MessageForAdding = "\nSelect the two bridge edges (all their pieces): " };
@@ -1295,10 +1312,14 @@ namespace ABBridges
             {
                 List<ObjectId> r = LinkPick("Axes", "Click ALL bearing axes of this bridge (lines / polylines), or tick their layer.", "LINE,LWPOLYLINE,POLYLINE", true,
                                             BridgeSettings.AxisIds, Theme.Axis);
-                if (r != null) BridgeSettings.AxisIds = r;
-                UpdateStatusLabels(); RefreshAxes(); RefreshSetupPlan();
-                return;
+                if (!(r == null && DwgPicker.WantCivil))
+                {
+                    if (r != null) BridgeSettings.AxisIds = r;
+                    UpdateStatusLabels(); RefreshAxes(); RefreshSetupPlan();
+                    return;
+                }
             }
+            using (CivilFront.Show(LinkMode))
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
             {
                 var pso = new PromptSelectionOptions { MessageForAdding = "\nSelect ALL bearing axes of this bridge (lines / polylines): " };
@@ -1465,7 +1486,7 @@ namespace ABBridges
 
         private void DoNext()
         {
-            if (_tabs.SelectedTab == LastPage) { if (LinkMode) LinkChosen = ParamsChosen(); DoRun(); return; }
+            if (_tabs.SelectedTab == LastPage) { if (LinkMode) { SaveBasePoint(); LinkChosen = ParamsChosen(); LinkOpenExcel = _cbOpenX != null && _cbOpenX.Checked; } DoRun(); return; }
             _tabs.SelectedIndex = _tabs.SelectedIndex + 1;
         }
 

@@ -36,11 +36,13 @@ namespace ABBridges
         private bool _filling;
 
         public List<ObjectId> Selected => _sel.ToList();
+        public static bool WantCivil;     // "Pick in Civil 3D" pressed: the caller picks in the drawing (Civil window shown)
 
         // types: DXF names, e.g. "LINE,ARC,LWPOLYLINE,POLYLINE,SPLINE"
         public static List<ObjectId> Choose(IWin32Window owner, Database db, string title, string hint, string types, bool multi,
                                             IEnumerable<ObjectId> current, Color color, Dictionary<ObjectId, Color> context)
         {
+            WantCivil = false;
             using (var f = new DwgPicker(db, title, hint, types, multi, current, color, context))
             {
                 if (f._items.Count == 0)
@@ -56,6 +58,7 @@ namespace ABBridges
         public static List<ObjectId> ChooseSurfaces(IWin32Window owner, Autodesk.AutoCAD.ApplicationServices.Document doc, string title, string hint,
                                                     IEnumerable<ObjectId> current, Color color, Dictionary<ObjectId, Color> context)
         {
+            WantCivil = false;
             using (var f = new DwgPicker(doc, title, hint, current, color, context))
             {
                 if (f._items.Count == 0)
@@ -106,8 +109,10 @@ namespace ABBridges
             var cancel = new NiceButton { Text = "Cancel", Width = 100, Dock = DockStyle.Right };
             var clear = new NiceButton { Text = "Clear", Width = 90, Dock = DockStyle.Left };
             var all = new NiceButton { Text = "Zoom all", Width = 100, Dock = DockStyle.Left };
+            var inCivil = new NiceButton { Text = "Pick in Civil 3D", Look = Look.Accent, Width = 140, Dock = DockStyle.Left };
+            inCivil.Click += (s, e) => { WantCivil = true; DialogResult = DialogResult.Cancel; Close(); };
             _count.Dock = DockStyle.Fill; _count.TextAlign = ContentAlignment.MiddleCenter; _count.ForeColor = Theme.Navy; _count.Font = Theme.Bold;
-            bottom.Controls.Add(_count); bottom.Controls.Add(all); bottom.Controls.Add(clear);
+            bottom.Controls.Add(_count); bottom.Controls.Add(all); bottom.Controls.Add(new Panel { Width = 8, Dock = DockStyle.Left }); bottom.Controls.Add(inCivil); bottom.Controls.Add(new Panel { Width = 8, Dock = DockStyle.Left }); bottom.Controls.Add(clear);
             bottom.Controls.Add(new Panel { Width = 8, Dock = DockStyle.Right }); bottom.Controls.Add(ok);
             bottom.Controls.Add(new Panel { Width = 8, Dock = DockStyle.Right }); bottom.Controls.Add(cancel);
             ok.Click += (s, e) =>

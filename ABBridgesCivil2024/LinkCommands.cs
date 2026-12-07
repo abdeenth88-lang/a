@@ -27,11 +27,32 @@ using CivSurface = Autodesk.Civil.DatabaseServices.Surface;
 
 namespace ABBridges
 {
+    // link mode: the Civil 3D window comes up while picking in the drawing, and goes back down (minimized) after
+    internal sealed class CivilFront : IDisposable
+    {
+        private readonly IntPtr _h;
+        private CivilFront(IntPtr h) { _h = h; }
+
+        public static IDisposable Show(bool link)
+        {
+            if (!link) return new CivilFront(IntPtr.Zero);
+            IntPtr h = IntPtr.Zero;
+            try { h = AcApp.MainWindow.Handle; ShowWindow(h, 9); SetForegroundWindow(h); } catch { }
+            return new CivilFront(h);
+        }
+
+        public void Dispose() { if (_h != IntPtr.Zero) try { ShowWindow(_h, 6); } catch { } }
+
+        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
+        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
+    }
+
     public class LinkCommands
     {
         internal static string LastExcel;          // set by Generate Excel (BridgeForm)
 
-        private static string Dir => Path.Combine(Path.GetTempPath(), "ABBridges", "link");
+        // %LOCALAPPDATA%\ABBridges\link (the same for Revit and Civil 3D; TEMP can differ between programs)
+        private static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ABBridges", "link");
 
         [CommandMethod("ABLINK_PICK", CommandFlags.Modal)]
         public void Pick()
@@ -135,6 +156,14 @@ namespace ABBridges
             if (job == null) return;
             Dictionary<string, string> req = Load(Path.Combine(Dir, job + ".req"));
             var res = new Dictionary<string, string> { ["what"] = "run", ["ok"] = "0" };
+            if (req.Count == 0)
+            {
+                System.Windows.Forms.MessageBox.Show("AB Bridges: the request from Revit was not found:\n" + Path.Combine(Dir, job + ".req") +
+                                                     "\n\nInstall the same AB Bridges version in Revit and Civil 3D.", "AB Bridges");
+                res["message"] = "Civil 3D did not find the request file (different AB Bridges versions in Revit and Civil 3D?).";
+                Answer(job, res);
+                return;
+            }
             try
             {
                 Database db = doc.Database;
@@ -161,6 +190,7 @@ namespace ABBridges
                 BridgeForm.LinkPrev = Get(req, "fams").Split(new[] { '|' }, StringSplitOptions.None).ToList();
                 if (BridgeForm.LinkPrev.Count == 1 && BridgeForm.LinkPrev[0] == "") BridgeForm.LinkPrev.Clear();
                 BridgeForm.LinkChosen = null;
+                BridgeForm.LinkOpenExcel = Get(req, "openx") == "1";
                 try
                 {
                     using (var form = new BridgeForm(doc))
@@ -183,6 +213,7 @@ namespace ABBridges
                 if (!string.IsNullOrEmpty(LastExcel) && File.Exists(LastExcel))
                 {
                     res["excel"] = LastExcel;
+                    res["open"] = BridgeForm.LinkOpenExcel ? "1" : "0";
                     List<KeyValuePair<string, List<string>>> ch = BridgeForm.LinkChosen;
                     if (ch != null)
                     {
@@ -309,7 +340,7 @@ namespace ABBridges
                 foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
                 {
                     int i = line.IndexOf('=');
-                    if (i > 0) d[line.Substring(0, i).Trim()] = line.Substring(i + 1).Replace("\\n", "\n");
+                    if (i > 0) d[line.Substring(0, i).Trim()] = line.Substring(i + 1);
                 }
             }
             catch { }
@@ -322,7 +353,7 @@ namespace ABBridges
             {
                 Directory.CreateDirectory(Dir);
                 string tmp = Path.Combine(Dir, job + ".tmp"), dst = Path.Combine(Dir, job + ".res");
-                File.WriteAllLines(tmp, res.Select(kv => kv.Key + "=" + (kv.Value ?? "").Replace("\r", " ").Replace("\n", "\\n")), Encoding.UTF8);
+                File.WriteAllLines(tmp, res.Select(kv => kv.Key + "=" + (kv.Value ?? "").Replace("\r", " ").Replace("\n", "  ")), Encoding.UTF8);
                 if (File.Exists(dst)) File.Delete(dst);
                 File.Move(tmp, dst);
             }

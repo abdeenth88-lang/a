@@ -10,6 +10,10 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Windows.Forms;
+using Autodesk.AutoCAD.DatabaseServices;
+using Autodesk.AutoCAD.EditorInput;
+using Autodesk.AutoCAD.Geometry;
+using Font = System.Drawing.Font;
 
 namespace ABBridges
 {
@@ -30,6 +34,7 @@ namespace ABBridges
         private readonly List<ParRow> _parRows = new List<ParRow>();
         private readonly Dictionary<string, HashSet<string>> _parSel = new Dictionary<string, HashSet<string>>();
         private Panel _parList;
+        private CheckBox _cbOpenX;
 
         private void BuildParams()
         {
@@ -49,7 +54,17 @@ namespace ABBridges
             if (LinkFams.Count == 0) none.Text = "No editable families are loaded in the Revit project - load them there, then open this dialog again.";
             bar.Controls.Add(none);
             card.Controls.Add(_parList); card.Controls.Add(bar); card.Controls.Add(hint);
+
+            // base point (Revit 0,0,0) and "open the Excel", just before Generate Excel
+            var end = new GroupBox { Text = "Base point (Revit 0,0,0)  ->  sheet Super Structure", Dock = DockStyle.Bottom, Height = 104, Font = Theme.Bold, ForeColor = Theme.Navy, BackColor = Color.White, Padding = new Padding(10) };
+            _tbBpE = BpBox(end, "E", 12, 30); _tbBpN = BpBox(end, "N", 132, 30); _tbBpZ = BpBox(end, "Z", 252, 30);
+            var pick = Btn("Pick in Civil 3D", 372, 28, (s, e) => PickBasePoint(), 150, Look.Accent);
+            end.Controls.Add(pick);
+            end.Controls.Add(new Label { Text = "Type E / N / Z, or pick the point in the drawing (Z is taken from the design surface when it is there; type it if not).", Location = new Point(12, 62), AutoSize = true, Font = Theme.Body, ForeColor = Color.DimGray });
+            _cbOpenX = new CheckBox { Text = "Open the Excel when it is done", Dock = DockStyle.Bottom, Height = 30, Font = Theme.Body, ForeColor = Color.Black, Checked = LinkOpenExcel, Padding = new Padding(4, 0, 0, 0) };
             p.Controls.Add(card);
+            p.Controls.Add(end);
+            p.Controls.Add(_cbOpenX);
 
             foreach (LinkFam f in LinkFams) if (f.Loaded) _parSel[f.Name] = new HashSet<string>(f.Pars.Where(x => x.On).Select(x => x.Name));
             int n = Math.Max(3, LinkPrev.Count);
@@ -130,6 +145,40 @@ namespace ABBridges
                 for (int i = 0; i < f.Pars.Count; i++) if (list.GetItemChecked(i)) set.Add(f.Pars[i].Name);
             }
             foreach (ParRow x in _parRows) ParLabel(x);
+        }
+
+        // base point picked in the drawing (Civil window comes up for the pick); Z from the design surface(s) when found
+        private void PickBasePoint()
+        {
+            Point3d? wp = null;
+            using (CivilFront.Show(true))
+            using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
+            {
+                PromptPointResult r = _ed.GetPoint("\nAB Bridges: pick the base point (Revit 0,0,0): ");
+                ui.End();
+                if (r.Status == PromptStatus.OK) wp = r.Value.TransformBy(_ed.CurrentUserCoordinateSystem);
+            }
+            Activate();
+            if (!wp.HasValue) return;
+            double? z = null;
+            try
+            {
+                using (Transaction tr = _db.TransactionManager.StartOpenCloseTransaction())
+                {
+                    foreach (ObjectId id in BridgeSettings.DesignIds.Where(Valid))
+                    {
+                        try { if (tr.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Surface s) { z = s.FindElevationAtXY(wp.Value.X, wp.Value.Y); break; } }
+                        catch { }
+                    }
+                    tr.Commit();
+                }
+            }
+            catch { }
+            _tbBpE.Text = wp.Value.X.ToString("0.000", CI);
+            _tbBpN.Text = wp.Value.Y.ToString("0.000", CI);
+            if (z.HasValue) _tbBpZ.Text = z.Value.ToString("0.000", CI);
+            else { _tbBpZ.Text = ""; _tbBpZ.Focus(); }
+            if (z.HasValue) SaveBasePoint(); else SetMessage("The point is outside the design surface: type its Z.", true);
         }
 
         // asks Revit (waiting there) for the parameters of this family: <job>.need -> <job>.pars
