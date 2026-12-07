@@ -1800,6 +1800,7 @@ namespace ABBridges
                     AxisSections = axisSections
                 };
                 Report.Write(path, data);
+                LinkCommands.LastExcel = path;         // the Revit link (ABLINK_RUN) sends it back to Revit
 
                 int bad = sections.Count(s => !s.HasEdges);
                 SetMessage($"Saved: {path}" + (bad > 0 ? $"  -  {bad} stations without edges" : "") +

@@ -45,6 +45,7 @@ namespace ABBridgesRevit
             UIApplication uiapp = data.Application;
             Document doc = uiapp.ActiveUIDocument?.Document;
             if (doc == null) { message = "Open a project first."; return Result.Failed; }
+            if (!BridgeChooser.Ask(doc)) return Result.Cancelled;
             var families = new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>()
                 .Where(f => f.IsEditable && !f.IsInPlace).ToList();
 

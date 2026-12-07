@@ -34,6 +34,22 @@ namespace ABBridgesRevit
                         ToolTip = "AB Bridges for Revit 2025 - created by " + Brand.Author + " (" + Brand.Email + ").",
                         LargeImage = Icon("AB_logo_256.png", 32), Image = Icon("AB_logo_256.png", 16)
                     });
+                RibbonPanel civil = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Civil Link") ?? app.CreateRibbonPanel(Tab, "Civil Link");
+                civil.AddItem(new PushButtonData("AB_CivilSetup", "Civil 3D\nSetup", asm, typeof(CivilSetupCommand).FullName)
+                {
+                    ToolTip = "Saved bridges: the Civil DWG, every pick (Pick in Civil 3D), the Excel and the families (Read parameters). Civil 3D must be running with AB Bridges loaded.",
+                    LargeImage = Icon("icon_BP.png", 32), Image = Icon("icon_BP.png", 16)
+                });
+                civil.AddItem(new PushButtonData("AB_RunInCivil", "Run in\nCivil 3D", asm, typeof(RunInCivilCommand).FullName)
+                {
+                    ToolTip = "Choose a saved bridge: the AB Bridges dialog opens in Civil 3D with its picks; after Generate Excel the Excel comes back to Revit.",
+                    LargeImage = Icon("icon_CD.png", 32), Image = Icon("icon_CD.png", 16)
+                });
+                civil.AddItem(new PushButtonData("AB_OpenExcel", "Open\nExcel", asm, typeof(OpenExcelCommand).FullName)
+                {
+                    ToolTip = "Opens the Excel of a saved bridge.",
+                    LargeImage = Icon("icon_RF.png", 32), Image = Icon("icon_RF.png", 16)
+                });
                 RibbonPanel create = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Create") ?? app.CreateRibbonPanel(Tab, "Create");
                 RibbonPanel link = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Revit Link") ?? app.CreateRibbonPanel(Tab, "Revit Link");
                 RibbonPanel tendon = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Tendon Profile") ?? app.CreateRibbonPanel(Tab, "Tendon Profile");
@@ -72,12 +88,6 @@ namespace ABBridgesRevit
                     Image = Icon("icon_SS.png", 16)
                 });
 
-                link.AddItem(new PushButtonData("AB_ReadFamilyParams", "Read Family\nParameters", asm, typeof(ReadFamilyParamsCommand).FullName)
-                {
-                    ToolTip = "Reads the families (names and all parameters) and writes them into the Parameters sheet of the AB Bridges Excel.",
-                    LargeImage = Icon("icon_RF.png", 32),
-                    Image = Icon("icon_RF.png", 16)
-                });
                 link.AddItem(new PushButtonData("AB_ImportBasePoint", "Import\nBase Point", asm, typeof(ImportBasePointCommand).FullName)
                 {
                     ToolTip = "Reads the base point from the bridge Excel (Export Base Point in Civil) and puts the internal origin, the survey point and the project base point on it (angle to true north 0). Use it in the bridge file.",

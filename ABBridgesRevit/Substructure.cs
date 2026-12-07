@@ -27,6 +27,7 @@ namespace ABBridgesRevit
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
             // back from "Show in Revit": return to the view the user was in, then the dialog opens again
+            bool back = s_prevView != null;
             try
             {
                 UIDocument ud = data.Application.ActiveUIDocument;
@@ -38,6 +39,7 @@ namespace ABBridgesRevit
                 s_prevView = null;
             }
             catch { }
+            try { if (!back && data.Application.ActiveUIDocument?.Document is Document bd && !BridgeChooser.Ask(bd)) return Result.Cancelled; } catch { }
             try { return Run(data); }
             catch (Exception ex)
             {

@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    AB Bridges for Revit 2024 (.NET Framework 4.8) - same code as the Revit 2025 version.
+    Build (Revit closed):  Build.bat   (or: dotnet build -c Release)
+    The Revit 2024 API comes from NuGet (Nice3point.Revit.Api 2024), so Revit does not have to be in a fixed folder.
+    Installs to %APPDATA%\Autodesk\Revit\Addins\2024 (ABBridges.addin + ABBridges folder).
+  -->
+
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>ABBridgesRevit</AssemblyName>
+    <RootNamespace>ABBridgesRevit</RootNamespace>
+    <Version>1.0.0</Version>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <RevitVersion>2024</RevitVersion>
+    <NoWarn>$(NoWarn);MSB3277;CA1416;NU1701</NoWarn>
+    <AddinDir>$(APPDATA)\Autodesk\Revit\Addins\$(RevitVersion)</AddinDir>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="2024.*" ExcludeAssets="runtime" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="2024.*" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Microsoft.CSharp" />
+    <Reference Include="System.IO.Compression" />
+    <Reference Include="System.IO.Compression.FileSystem" />
+    <Reference Include="System.Net.Http" />
+    <Reference Include="System.Xml.Linq" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\icon_RF.png" />
+    <EmbeddedResource Include="Resources\icon_CD.png" />
+    <EmbeddedResource Include="Resources\icon_SS.png" />
+    <EmbeddedResource Include="Resources\icon_BP.png" />
+    <EmbeddedResource Include="Resources\icon_PD.png" />
+    <EmbeddedResource Include="AB_logo_256.png" />
+    <EmbeddedResource Include="AB.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FamilyFiles Include="Families\*.rfa" />
+  </ItemGroup>
+
+  <!-- install for Revit 2024 (close Revit before building) -->
+  <Target Name="DeployAddin" AfterTargets="Build">
+    <Copy SourceFiles="ABBridges.addin" DestinationFolder="$(AddinDir)" ContinueOnError="true" />
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(AddinDir)\ABBridges" ContinueOnError="true" />
+    <Copy SourceFiles="@(FamilyFiles)" DestinationFolder="$(AddinDir)\ABBridges\Families" ContinueOnError="true" />
+    <Message Importance="high" Text="AB Bridges for Revit 2024 installed to $(AddinDir)" />
+  </Target>
+
+</Project>

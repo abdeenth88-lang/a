@@ -976,6 +976,7 @@ namespace ABBridgesRevit
         public UI.Result Execute(UI.ExternalCommandData data, ref string message, ElementSet elements)
         {
             Document doc = data.Application.ActiveUIDocument.Document;
+            if (!BridgeChooser.Ask(doc)) return UI.Result.Cancelled;
             try
             {
                 Dictionary<string, string> map = AbStore.Load(doc);
@@ -1010,7 +1011,12 @@ namespace ABBridgesRevit
     [Transaction(TransactionMode.Manual)]
     public class CreateTendonCommand : UI.IExternalCommand
     {
-        public UI.Result Execute(UI.ExternalCommandData data, ref string message, ElementSet elements) => TendonRun.Run(data, false);
+        public UI.Result Execute(UI.ExternalCommandData data, ref string message, ElementSet elements)
+        {
+            Document doc = data.Application.ActiveUIDocument?.Document;
+            if (doc != null && !BridgeChooser.Ask(doc)) return UI.Result.Cancelled;
+            return TendonRun.Run(data, false);
+        }
     }
 
     [Transaction(TransactionMode.Manual)]
