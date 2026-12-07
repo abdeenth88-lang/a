@@ -6,7 +6,9 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Linq;
+using System.Text;
 using System.Windows.Forms;
 
 namespace ABBridges
@@ -17,6 +19,7 @@ namespace ABBridges
     {
         public string Name; public int Adaptive = -1;
         public List<LinkPar> Pars = new List<LinkPar>();
+        public bool Loaded;            // parameters come from Revit only when "Parameters" is pressed
         public override string ToString() => Adaptive > 0 ? Name : Name + "   (not adaptive)";
     }
 
@@ -48,7 +51,7 @@ namespace ABBridges
             card.Controls.Add(_parList); card.Controls.Add(bar); card.Controls.Add(hint);
             p.Controls.Add(card);
 
-            foreach (LinkFam f in LinkFams) _parSel[f.Name] = new HashSet<string>(f.Pars.Where(x => x.On).Select(x => x.Name));
+            foreach (LinkFam f in LinkFams) if (f.Loaded) _parSel[f.Name] = new HashSet<string>(f.Pars.Where(x => x.On).Select(x => x.Name));
             int n = Math.Max(3, LinkPrev.Count);
             for (int i = 0; i < n; i++) AddParRow(i < LinkPrev.Count ? LinkPrev[i] : null);
             LayParRows();
@@ -94,14 +97,15 @@ namespace ABBridges
         {
             LinkFam f = FamOf(r);
             r.Params.Enabled = f != null;
-            r.Params.Text = f == null ? "Parameters" : $"Parameters ({(_parSel.TryGetValue(f.Name, out var set) ? set.Count : 0)})";
+            r.Params.Text = f == null ? "Parameters" : _parSel.TryGetValue(f.Name, out var set) ? $"Parameters ({set.Count})" : "Parameters…";
         }
 
         private void EditPars(ParRow r)
         {
             LinkFam f = FamOf(r);
             if (f == null) return;
-            if (!_parSel.TryGetValue(f.Name, out HashSet<string> set)) _parSel[f.Name] = set = new HashSet<string>();
+            if (!f.Loaded && !LoadPars(f)) return;
+            if (!_parSel.TryGetValue(f.Name, out HashSet<string> set)) _parSel[f.Name] = set = new HashSet<string>(f.Pars.Where(x => x.On).Select(x => x.Name));
             using (var dlg = new Form
             {
                 Text = "AB Bridges - parameters of " + f.Name, FormBorderStyle = FormBorderStyle.Sizable, MinimizeBox = false, MaximizeBox = false,
@@ -128,13 +132,54 @@ namespace ABBridges
             foreach (ParRow x in _parRows) ParLabel(x);
         }
 
+        // asks Revit (waiting there) for the parameters of this family: <job>.need -> <job>.pars
+        private bool LoadPars(LinkFam f)
+        {
+            string need = Path.Combine(LinkDir, LinkJob + ".need"), pars = Path.Combine(LinkDir, LinkJob + ".pars");
+            try
+            {
+                if (File.Exists(pars)) File.Delete(pars);
+                File.WriteAllText(need + ".tmp", f.Name, Encoding.UTF8);
+                if (File.Exists(need)) File.Delete(need);
+                File.Move(need + ".tmp", need);
+            }
+            catch (Exception ex) { SetMessage("Could not ask Revit: " + ex.Message, true); return false; }
+            Cursor = Cursors.WaitCursor;
+            SetMessage("Reading the parameters of " + f.Name + " in Revit …", false);
+            DateTime end = DateTime.Now.AddSeconds(180);
+            try
+            {
+                while (!File.Exists(pars))
+                {
+                    if (DateTime.Now > end) { SetMessage("Revit did not answer (is the Revit window busy?).", true); return false; }
+                    System.Windows.Forms.Application.DoEvents();
+                    System.Threading.Thread.Sleep(100);
+                }
+                System.Threading.Thread.Sleep(100);
+                f.Pars.Clear();
+                foreach (string line in File.ReadAllLines(pars, Encoding.UTF8))
+                {
+                    string[] p = line.Split('\t');
+                    if (p.Length >= 4 && p[0] == "P") f.Pars.Add(new LinkPar { Name = p[1], Header = p[2], On = p[3] == "1" });
+                }
+                try { File.Delete(pars); } catch { }
+                f.Loaded = true;
+                SetMessage(f.Pars.Count + " parameters of " + f.Name + ".", false);
+                return true;
+            }
+            catch (Exception ex) { SetMessage("Could not read the answer of Revit: " + ex.Message, true); return false; }
+            finally { Cursor = Cursors.Default; }
+        }
+
         private List<KeyValuePair<string, List<string>>> ParamsChosen()
         {
             var res = new List<KeyValuePair<string, List<string>>>();
             foreach (ParRow r in _parRows)
             {
                 LinkFam f = FamOf(r);
-                res.Add(new KeyValuePair<string, List<string>>(f?.Name ?? "", f == null ? new List<string>() : f.Pars.Where(x => _parSel[f.Name].Contains(x.Name)).Select(x => x.Name).ToList()));
+                if (f == null) res.Add(new KeyValuePair<string, List<string>>("", new List<string>()));
+                else if (!f.Loaded || !_parSel.ContainsKey(f.Name)) res.Add(new KeyValuePair<string, List<string>>(f.Name, new List<string> { "*" }));   // Revit uses the saved / default choice
+                else res.Add(new KeyValuePair<string, List<string>>(f.Name, f.Pars.Where(x => _parSel[f.Name].Contains(x.Name)).Select(x => x.Name).ToList()));
             }
             return res;
         }

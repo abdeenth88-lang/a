@@ -156,6 +156,7 @@ namespace ABBridges
                 long.TryParse(Get(req, "owner"), out long owner);
                 BridgeForm.LinkMode = true;
                 BridgeForm.LinkFolder = Get(req, "folder");
+                BridgeForm.LinkJob = job; BridgeForm.LinkDir = Dir;
                 BridgeForm.LinkFams = ReadFams(Get(req, "famfile"));
                 BridgeForm.LinkPrev = Get(req, "fams").Split(new[] { '|' }, StringSplitOptions.None).ToList();
                 if (BridgeForm.LinkPrev.Count == 1 && BridgeForm.LinkPrev[0] == "") BridgeForm.LinkPrev.Clear();
@@ -217,7 +218,7 @@ namespace ABBridges
                         res.Add(cur);
                     }
                     else if (p[0] == "P" && p.Length >= 4 && cur != null)
-                        cur.Pars.Add(new LinkPar { Name = p[1], Header = p[2], On = p[3] == "1" });
+                    { cur.Pars.Add(new LinkPar { Name = p[1], Header = p[2], On = p[3] == "1" }); cur.Loaded = true; }
                 }
             }
             catch { }

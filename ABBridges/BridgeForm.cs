@@ -51,6 +51,7 @@ namespace ABBridges
         // The bridge name and the Excel folder come from Revit (page 1 there); the last page is Parameters (Revit families).
         internal static bool LinkMode;
         internal static string LinkFolder = "";
+        internal static string LinkJob = "", LinkDir = "";
         internal static List<LinkFam> LinkFams = new List<LinkFam>();
         internal static List<string> LinkPrev = new List<string>();
         internal static List<KeyValuePair<string, List<string>>> LinkChosen;   // set by Generate Excel

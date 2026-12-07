@@ -289,7 +289,7 @@ namespace ABBridgesRevit
         }
 
         // writes the request, sends the command, waits (dialog with Cancel) for the answer. null = cancelled / failed.
-        public static Dictionary<string, string> Ask(IWin32Window owner, string job, string dwg, string command, Dictionary<string, string> req, string waitText)
+        public static Dictionary<string, string> Ask(IWin32Window owner, string job, string dwg, string command, Dictionary<string, string> req, string waitText, Func<string, string> answerNeed = null)
         {
             string reqPath = Path.Combine(Dir, job + ".req"), resPath = Path.Combine(Dir, job + ".res");
             try { req["owner"] = Process.GetCurrentProcess().MainWindowHandle.ToInt64().ToString(); } catch { }
@@ -300,7 +300,7 @@ namespace ABBridgesRevit
             th.SetApartmentState(ApartmentState.STA);
             th.Start();
 
-            using (var w = new WaitForm(waitText, resPath, () => error))
+            using (var w = new WaitForm(waitText, resPath, () => error, Path.Combine(Dir, job + ".need"), Path.Combine(Dir, job + ".pars"), answerNeed))
             {
                 DialogResult dr = w.ShowDialog(owner);
                 try { File.Delete(reqPath); } catch { }
@@ -331,7 +331,8 @@ namespace ABBridgesRevit
         public string Error;
         private readonly System.Windows.Forms.Timer _timer;
 
-        public WaitForm(string text, string resPath, Func<string> error)
+        // needPath: Civil asks for the parameters of one family (Parameters page) -> answered into parsPath while waiting
+        public WaitForm(string text, string resPath, Func<string> error, string needPath = null, string parsPath = null, Func<string, string> answerNeed = null)
         {
             Text = "AB Bridges - Civil 3D";
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false;
@@ -347,67 +348,75 @@ namespace ABBridgesRevit
             {
                 string err = error();
                 if (err != null) { _timer.Stop(); Error = err; DialogResult = DialogResult.Abort; Close(); return; }
-                if (File.Exists(resPath)) { _timer.Stop(); DialogResult = DialogResult.OK; Close(); }
+                if (File.Exists(resPath)) { _timer.Stop(); DialogResult = DialogResult.OK; Close(); return; }
+                if (answerNeed != null && needPath != null && File.Exists(needPath))
+                {
+                    _timer.Stop();
+                    try
+                    {
+                        string fam = File.ReadAllText(needPath, Encoding.UTF8).Trim();
+                        File.Delete(needPath);
+                        string content = answerNeed(fam) ?? "";
+                        string tmp = parsPath + ".tmp";
+                        File.WriteAllText(tmp, content, Encoding.UTF8);
+                        if (File.Exists(parsPath)) File.Delete(parsPath);
+                        File.Move(tmp, parsPath);
+                    }
+                    catch { }
+                    _timer.Start();
+                }
             };
             Shown += (s, e) => _timer.Start();
             FormClosed += (s, e) => _timer.Stop();
         }
     }
 
-    // ================================================================ families of the project (read once per session)
+    // ================================================================ families of the project: names at once, parameters only when asked
     internal static class LinkFamilies
     {
         private static readonly Dictionary<string, FamInfo> Cache = new Dictionary<string, FamInfo>();
 
         private static string Key(Document doc, string fam) => doc.PathName + "|" + doc.Title + "|" + fam;
 
-        public static List<FamInfo> ReadAll(Document doc, IWin32Window owner)
+        // the parameters of one family (opened once per session)
+        public static FamInfo Read(Document doc, string name)
         {
-            var fams = ReadParams.Fams(doc);
-            var res = new List<FamInfo>();
-            Form prog = null; ProgressBar bar = null; Label lb = null;
-            try
-            {
-                if (fams.Any(f => !Cache.ContainsKey(Key(doc, f.Name))))
-                {
-                    prog = LinkTheme.NewForm("reading families", "Parameters", 440, 90);
-                    lb = new Label { Location = new Point(14, BrandHeader.Height0 + 12), Size = new Size(412, 20), Font = LinkTheme.Body };
-                    bar = new ProgressBar { Location = new Point(14, BrandHeader.Height0 + 40), Size = new Size(412, 18), Maximum = Math.Max(1, fams.Count) };
-                    prog.Controls.Add(lb); prog.Controls.Add(bar);
-                    prog.Show(owner); System.Windows.Forms.Application.DoEvents();
-                }
-                for (int i = 0; i < fams.Count; i++)
-                {
-                    FamItem it = fams[i];
-                    string k = Key(doc, it.Name);
-                    if (!Cache.TryGetValue(k, out FamInfo info))
-                    {
-                        if (lb != null) { lb.Text = $"Reading the families of the project ({i + 1} / {fams.Count}):  {it.Name}"; bar.Value = i; System.Windows.Forms.Application.DoEvents(); }
-                        try { info = FamilyReader.Read(doc, (Family)it.Family); } catch { info = new FamInfo { Name = it.Name }; }
-                        Cache[k] = info;
-                    }
-                    res.Add(info);
-                }
-            }
-            finally { prog?.Close(); prog?.Dispose(); }
-            return res;
+            string k = Key(doc, name);
+            if (Cache.TryGetValue(k, out FamInfo info)) return info;
+            Family fam = new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>().FirstOrDefault(f => f.Name == name);
+            if (fam == null) return null;
+            try { info = FamilyReader.Read(doc, fam); } catch { info = new FamInfo { Name = name }; }
+            Cache[k] = info;
+            return info;
         }
 
-        public static FamInfo Get(Document doc, string name) => Cache.TryGetValue(Key(doc, name), out FamInfo f) ? f : null;
+        // "P<tab>name<tab>header<tab>1|0" for the Parameters page of the Civil dialog
+        public static string ParsText(Document doc, string name)
+        {
+            FamInfo f = Read(doc, name);
+            if (f == null) return "";
+            var sb = new StringBuilder();
+            var on = new HashSet<string>(ParamSelection.Get(f));
+            foreach (FamParam p in f.Choosable)
+                sb.Append("P\t").Append(C(p.Name)).Append('\t').Append(C(p.Header)).Append('\t').Append(on.Contains(p.Name) ? "1" : "0").Append('\n');
+            return sb.ToString();
+        }
 
-        public static void WriteFile(string path, List<FamInfo> fams)
+        // only the names (fast): "F<tab>name<tab>adaptive points"
+        public static void WriteNames(string path, Document doc)
         {
             var sb = new StringBuilder();
-            string C(string s) => (s ?? "").Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
-            foreach (FamInfo f in fams)
-            {
-                sb.Append("F\t").Append(C(f.Name)).Append('\t').Append(f.AdaptivePoints).Append('\n');
-                var on = new HashSet<string>(ParamSelection.Get(f));
-                foreach (FamParam p in f.Choosable)
-                    sb.Append("P\t").Append(C(p.Name)).Append('\t').Append(C(p.Header)).Append('\t').Append(on.Contains(p.Name) ? "1" : "0").Append('\n');
-            }
+            if (!doc.IsFamilyDocument)
+                foreach (Family f in new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>().Where(f => f.IsEditable && !f.IsInPlace).OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    int pts = -1;
+                    try { pts = AdaptiveComponentFamilyUtils.IsAdaptiveComponentFamily(f) ? AdaptiveComponentFamilyUtils.GetNumberOfAdaptivePoints(f) : -1; } catch { }
+                    sb.Append("F\t").Append(C(f.Name)).Append('\t').Append(pts).Append('\n');
+                }
             File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
         }
+
+        private static string C(string s) => (s ?? "").Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
     }
 
     // ================================================================ page 1: Bridge (Revit)
@@ -531,15 +540,15 @@ namespace ABBridgesRevit
         public static bool Run(IWin32Window owner, Document doc, BridgeRec rec)
         {
             string job = "J" + DateTime.Now.ToString("yyyyMMddHHmmssfff");
-            List<FamInfo> fams = doc.IsFamilyDocument ? new List<FamInfo>() : LinkFamilies.ReadAll(doc, owner);
             string famFile = Path.Combine(Civil.Dir, job + ".fam");
-            LinkFamilies.WriteFile(famFile, fams);
+            LinkFamilies.WriteNames(famFile, doc);
 
             var req = new Dictionary<string, string> { ["name"] = rec.Name, ["folder"] = rec.Folder, ["famfile"] = famFile, ["fams"] = string.Join("|", rec.Families) };
             foreach (string k in new[] { "alignment", "design", "ngl", "axes", "centerline", "roads", "left", "right" })
                 if (rec.Handles.TryGetValue(k, out string h) && h != "") req[k] = h;
             Dictionary<string, string> res = Civil.Ask(owner, job, rec.Dwg, "ABLINK_RUN", req,
-                "The AB Bridges dialog of \"" + rec.Name + "\" is open (Civil 3D stays minimized). Generate Excel on the last page, or close it, to come back.");
+                "The AB Bridges dialog of \"" + rec.Name + "\" is open (Civil 3D stays minimized). Generate Excel on the last page, or close it, to come back.",
+                fam => LinkFamilies.ParsText(doc, fam));
             try { File.Delete(famFile); } catch { }
             if (res == null) return false;
             if (Civil.Get(res, "ok") != "1") { MessageBox.Show(owner, "Civil 3D: " + Civil.Get(res, "message"), "AB Bridges"); return false; }
@@ -561,10 +570,12 @@ namespace ABBridgesRevit
                         string fam = Civil.Get(res, "fam" + i);
                         names.Add(fam);
                         if (fam == "") continue;
-                        var pars = Civil.Get(res, "par" + i).Split(new[] { '\u001e' }, StringSplitOptions.RemoveEmptyEntries).ToList();
-                        FamInfo info = LinkFamilies.Get(doc, fam);
+                        string ptxt = Civil.Get(res, "par" + i);
+                        FamInfo info = LinkFamilies.Read(doc, fam);
                         if (info == null) continue;
-                        ParamSelection.Set(fam, pars);
+                        List<string> pars;
+                        if (ptxt == "*") pars = ParamSelection.Get(info);          // parameters not opened: the saved / default choice
+                        else { pars = ptxt.Split(new[] { '\u001e' }, StringSplitOptions.RemoveEmptyEntries).ToList(); ParamSelection.Set(fam, pars); }
                         fills.Add(new GroupFill { Number = i, Family = info.WithSelection(pars) });
                     }
                     rec.Families = names;
