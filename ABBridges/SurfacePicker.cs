@@ -76,6 +76,8 @@ namespace ABBridges
             AcceptButton = ok;
             CancelButton = cancel;
             Controls.AddRange(new Control[] { lb, _list, ok, cancel, none });
+            BackColor = Theme.Page;
+            DarkMode.Apply(this);
         }
     }
 }

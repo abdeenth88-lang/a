@@ -70,6 +70,9 @@ namespace ABBridgesRevit
             f.Controls.Add(new BrandHeader(page));
             SetIcon(f);
             f.ResumeLayout();
+            // dark mode (the same choice as in Civil 3D): now and when shown (controls added later)
+            DarkMode.Apply(f);
+            f.Shown += (s, e) => DarkMode.Apply(f);
         }
 
         // window icon (embedded AB.ico)
@@ -100,11 +103,13 @@ namespace ABBridgesRevit
             var sub = new Label { Text = page, ForeColor = Brand.Navy, BackColor = Color.White, Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true,
                                   Padding = new Padding(9, 5, 9, 5), Location = new Point(150, 9) };
             var by = new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(143, 163, 189), Font = new Font("Segoe UI", 8.5f), AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right };
-            Controls.AddRange(new Control[] { pic, title, sub, by });
+            var dark = new DarkSwitch { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            Controls.AddRange(new Control[] { pic, title, sub, by, dark });
             Layout += (s, e) =>
             {
                 sub.Left = title.Right + 18;
-                by.Location = new Point(Width - by.PreferredWidth - 12, (Height - by.PreferredHeight) / 2);
+                dark.Location = new Point(Width - dark.Width - 10, (Height - dark.Height) / 2);
+                by.Location = new Point(dark.Left - by.PreferredWidth - 10, (Height - by.PreferredHeight) / 2);
             };
         }
     }

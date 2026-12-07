@@ -83,6 +83,7 @@ namespace ABBridges
             BuildUi();
             LoadSettings();
             RefreshAxes();
+            DarkMode.Apply(this);
         }
 
         // ================================================================ UI
@@ -134,6 +135,7 @@ namespace ABBridges
             _tabs.SelectedIndexChanged += (s, e) =>
             {
                 UpdateButtons(); _nav.SetActive(_tabs.SelectedIndex); SnapLater();
+                if (DarkMode.Dark) DarkMode.Apply(_tabs.SelectedTab);
                 if (_tabs.SelectedTab == _tpSetup) RefreshSetupPlan();          // the span lengths typed on the other pages
             };
 
@@ -254,14 +256,16 @@ namespace ABBridges
             var p = _tpSetup;
             _planSetup = new PlanView { Dock = DockStyle.Fill, Title = "Plan of the selected objects" };
 
-            var cols = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 218, ColumnCount = 3, RowCount = 1, Padding = new Padding(0, 8, 0, 0) };
-            for (int i = 0; i < 3; i++) cols.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
+            // two cards under the plan: Line work | Surfaces; one line per item: colour dot, name, status, Pick / List / ✕
+            var cols = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = LinkMode ? 236 : 266, ColumnCount = 2, RowCount = 1, Padding = new Padding(0, 8, 0, 0) };
+            cols.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+            cols.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
 
-            // column 1: alignment, CL, edges
-            GroupBox g1 = Card("Alignment, CL and Edges");
-            int y = 22;
-            _lbAlign = PickRow(g1, ref y, "Alignment...", PickAlignment, () => BridgeSettings.AlignmentId = ObjectId.Null);
-            _cbReverse = new CheckBox { Text = "Reverse direction", Location = new Point(10, y - 4), AutoSize = true, Font = Theme.Body, ForeColor = Color.Black };
+            // ---- Line work
+            GroupBox g1 = Card("Line work");
+            TableLayoutPanel t1 = RowTable(g1);
+            _lbAlign = AddPickRow(t1, () => Theme.Alignment, "Alignment", PickAlignment, () => BridgeSettings.AlignmentId = ObjectId.Null);
+            _cbReverse = new CheckBox { Text = "Reverse", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Ink, Margin = new Padding(0, 4, 14, 0) };
             _cbReverse.CheckedChanged += (s, e) =>
             {
                 if (_filling) return;
@@ -270,26 +274,36 @@ namespace ABBridges
                 RefreshAxes();
                 RefreshSetupPlan();
             };
-            g1.Controls.Add(_cbReverse);
-            var ls = Lbl("Start station", 150, y - 2, 80); ls.Font = Theme.Body; ls.ForeColor = Color.Black; ls.AutoSize = true; g1.Controls.Add(ls);
-            _tbStartSta = Txt(150 + ls.PreferredWidth + 6, y - 5, 90); _tbStartSta.Font = Theme.Body;
+            var ls = new Label { Text = "Start station", AutoSize = true, Font = Theme.Body, ForeColor = Color.DimGray, Margin = new Padding(0, 6, 4, 0) };
+            _tbStartSta = new TextBox { Width = 90, Font = Theme.Body, Margin = new Padding(0, 2, 0, 0) };
             _tbStartSta.Leave += (s, e) => { RefreshAxes(); RefreshSetupPlan(); };
-            g1.Controls.Add(_tbStartSta);
-            y += 28;
-            _lbCenter = PickRow(g1, ref y, "Centerline...", () => PickCurve(id => BridgeSettings.CenterlineId = id, "\nSelect the bridge centerline (used for the span lengths): "),
-                                () => BridgeSettings.CenterlineId = ObjectId.Null);
-            _lbEdges = PickRow(g1, ref y, "Edges...", PickEdges, () => { BridgeSettings.LeftIds = new List<ObjectId>(); BridgeSettings.RightIds = new List<ObjectId>(); });
+            AddSubRow(t1, _cbReverse, ls, _tbStartSta);
+            _lbEdges = AddPickRow(t1, () => Theme.Edge, "Edges", PickEdges, () => { BridgeSettings.LeftIds = new List<ObjectId>(); BridgeSettings.RightIds = new List<ObjectId>(); });
             _lbLeft = _lbEdges; _lbRight = new Label();
+            _lbAxes = AddPickRow(t1, () => Theme.Axis, "Axes", PickAxes, () => { BridgeSettings.AxisIds = new List<ObjectId>(); RefreshAxes(); });
+            _lbCenter = AddPickRow(t1, () => Theme.CenterLine, "Centerline", () => PickCurve(id => BridgeSettings.CenterlineId = id, "\nSelect the bridge centerline (used for the span lengths): "),
+                                   () => BridgeSettings.CenterlineId = ObjectId.Null);
+            // base point = Revit (0,0,0) (opened from Revit: on the last page, Parameters)
+            if (!LinkMode)
+            {
+                var bp = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0), BackColor = Color.Transparent };
+                bp.Controls.Add(new Label { Text = "Base point", AutoSize = true, Font = Theme.Body, ForeColor = Color.DimGray, Margin = new Padding(0, 6, 8, 0) });
+                _tbBpE = BpField(bp, "E"); _tbBpN = BpField(bp, "N"); _tbBpZ = BpField(bp, "Z");
+                AddSubRow(t1, bp);
+            }
 
-            // column 2: surfaces
+            // ---- Surfaces
             GroupBox g2 = Card("Surfaces");
-            y = 22;
-            _lbDesign = PickRow(g2, ref y, "Design...", () => PickSurfaces(0), () => BridgeSettings.DesignIds = new List<ObjectId>(), () => ListSurfaces(0));
-            _lbNgl = PickRow(g2, ref y, "NGL...", () => PickSurfaces(1), () => BridgeSettings.NglIds = new List<ObjectId>(), () => ListSurfaces(1));
-            _lbUnder = PickRow(g2, ref y, "Roads below...", () => PickSurfaces(2), () => BridgeSettings.UnderIds = new List<ObjectId>(), () => ListSurfaces(2));
+            TableLayoutPanel t2 = RowTable(g2);
+            _lbDesign = AddPickRow(t2, () => Theme.Internal, "Design", () => PickSurfaces(0), () => BridgeSettings.DesignIds = new List<ObjectId>(), () => ListSurfaces(0));
+            _lbNgl = AddPickRow(t2, () => Theme.Axis, "NGL", () => PickSurfaces(1), () => BridgeSettings.NglIds = new List<ObjectId>(), () => ListSurfaces(1));
+            _lbUnder = AddPickRow(t2, () => Theme.Corbel, "Roads below", () => PickSurfaces(2), () => BridgeSettings.UnderIds = new List<ObjectId>(), () => ListSurfaces(2));
+            _cbFeature = new CheckBox { Text = "Draw feature lines", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Ink, Margin = new Padding(0, 4, 14, 0) };
+            _cbReplace = new CheckBox { Text = "Replace previous run", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Ink, Margin = new Padding(0, 4, 0, 0) };
+            AddSubRow(t2, _cbFeature, _cbReplace);
 
-            // top left, over the plan: the bridge name (= the Excel name) and the output options
-            var top = new Panel { Dock = DockStyle.Top, Height = 60, BackColor = Theme.Page };
+            // top, over the plan: the bridge name (= the Excel name); opened from Revit the name comes from Revit
+            var top = new Panel { Dock = DockStyle.Top, Height = 34, BackColor = Theme.Page };
             var ln = new Label { Text = "Name", AutoSize = true, Location = new Point(2, 9), Font = Theme.Bold, ForeColor = Theme.Navy };
             top.Controls.Add(ln);
             _tbName = Txt(ln.PreferredWidth + 10, 5, 280); _tbName.Font = Theme.Body;
@@ -298,26 +312,60 @@ namespace ABBridges
             _lbFile = new Label { Location = new Point(_tbName.Right + 12, 9), Size = new Size(620, 20), ForeColor = Color.DimGray, Font = Theme.Body, AutoEllipsis = true };
             top.Controls.Add(_lbFile);
             if (LinkMode) { ln.Visible = false; _tbName.Visible = false; _lbFile.Left = 2; _lbFile.Width = 900; }
-            _cbFeature = Chk("Draw feature lines", 2, 35); _cbFeature.Font = Theme.Body; _cbFeature.ForeColor = Color.Black; top.Controls.Add(_cbFeature);
-            _cbReplace = Chk("Replace previous run", 160, 35); _cbReplace.Font = Theme.Body; _cbReplace.ForeColor = Color.Black; top.Controls.Add(_cbReplace);
 
-            // column 3: axes
-            GroupBox g3 = Card("Axes");
-            y = 22;
-            _lbAxes = PickRow(g3, ref y, "Axes...", PickAxes, () => { BridgeSettings.AxisIds = new List<ObjectId>(); RefreshAxes(); });
-            // base point = Revit (0,0,0): written into the Excel (sheet Super Structure, Q2) by Generate Excel
-            // (opened from Revit: on the last page, Parameters, before Generate Excel)
-            if (!LinkMode)
-            {
-                var lbp = Lbl("Base point (Revit 0,0,0)", 10, y, 300); lbp.Font = Theme.Bold; lbp.ForeColor = Theme.Navy; g3.Controls.Add(lbp);
-                y += 22;
-                _tbBpE = BpBox(g3, "E", 10, y); _tbBpN = BpBox(g3, "N", 125, y); _tbBpZ = BpBox(g3, "Z", 240, y);
-            }
-
-            cols.Controls.Add(g1, 0, 0); cols.Controls.Add(g2, 1, 0); cols.Controls.Add(g3, 2, 0);
+            cols.Controls.Add(g1, 0, 0); cols.Controls.Add(g2, 1, 0);
             p.Controls.Add(_planSetup);
             AddSplit(p, cols, "setup");
             p.Controls.Add(top);
+        }
+
+        // the table of pick lines inside a card: dot | name | status | buttons
+        private static TableLayoutPanel RowTable(GroupBox g)
+        {
+            var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, AutoScroll = true, BackColor = Color.White, Padding = new Padding(2, 4, 2, 0) };
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 16));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            g.Controls.Add(t);
+            return t;
+        }
+
+        private Label AddPickRow(TableLayoutPanel t, Func<Color> dot, string name, Action pick, Action clear, Action list = null)
+        {
+            int r = t.RowCount++;
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+            var d = new Panel { Size = new Size(10, 10), Margin = new Padding(2, 12, 0, 0), BackColor = Color.Transparent };
+            d.Paint += (s, e) => { e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias; using (var b = new SolidBrush(dot())) e.Graphics.FillEllipse(b, 0, 0, 9, 9); };
+            var nm = new Label { Text = name, AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Bold, ForeColor = Theme.Ink };
+            Label st = new Label { Text = "not selected", AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, ForeColor = Theme.Bad, AutoEllipsis = true };
+            var bs = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 3, 0, 0), BackColor = Color.Transparent };
+            bs.Controls.Add(Btn("Pick", 0, 0, (s, e) => pick(), 62, Look.Primary));
+            if (list != null) bs.Controls.Add(Btn("List", 0, 0, (s, e) => list(), 52));
+            var x = Btn("✕", 0, 0, (s, e) => { clear(); UpdateStatusLabels(); RefreshSetupPlan(); }, 32, Look.Danger);
+            bs.Controls.Add(x);
+            foreach (Control c in bs.Controls) c.Margin = new Padding(3, 0, 0, 0);
+            t.Controls.Add(d, 0, r); t.Controls.Add(nm, 1, r); t.Controls.Add(st, 2, r); t.Controls.Add(bs, 3, r);
+            return st;
+        }
+
+        private static void AddSubRow(TableLayoutPanel t, params Control[] items)
+        {
+            int r = t.RowCount++;
+            t.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+            var f = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = new Padding(0), BackColor = Color.Transparent };
+            f.Controls.AddRange(items);
+            t.Controls.Add(f, 1, r);
+            t.SetColumnSpan(f, 3);
+        }
+
+        private TextBox BpField(FlowLayoutPanel parent, string name)
+        {
+            parent.Controls.Add(new Label { Text = name, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Ink, Margin = new Padding(4, 6, 2, 0) });
+            var t = new TextBox { Width = 92, Font = Theme.Body, Margin = new Padding(0, 2, 0, 0) };
+            t.Leave += (s, e) => SaveBasePoint();
+            parent.Controls.Add(t);
+            return t;
         }
 
         // ---------------------------------------------------------------- Internal Diaphragm tab
@@ -539,13 +587,13 @@ namespace ABBridges
             new Label { Text = text, Location = new Point(x, y), Size = new Size(w, h) };
 
         private static Label Status(int x, int y, int w) =>
-            new Label { Text = "not selected", Location = new Point(x, y + 5), Size = new Size(w, 18), ForeColor = Color.Firebrick, AutoEllipsis = true };
+            new Label { Text = "not selected", Location = new Point(x, y + 5), Size = new Size(w, 18), ForeColor = Theme.Bad, AutoEllipsis = true };
 
         private TextBox _tbBpE, _tbBpN, _tbBpZ;
 
         private TextBox BpBox(Control parent, string name, int x, int y)
         {
-            var l = Lbl(name, x, y + 3, 14); l.Font = Theme.Body; l.ForeColor = Color.Black; parent.Controls.Add(l);
+            var l = Lbl(name, x, y + 3, 14); l.Font = Theme.Body; l.ForeColor = Theme.Ink; parent.Controls.Add(l);
             TextBox t = Txt(x + 16, y, 92); t.Font = Theme.Body;
             t.Leave += (s, e) => SaveBasePoint();
             parent.Controls.Add(t);
@@ -633,7 +681,7 @@ namespace ABBridges
         private void SetMessage(string text, bool warning)
         {
             _lbStatus.Text = text;
-            _lbStatus.ForeColor = warning ? Color.DarkOrange : Color.ForestGreen;
+            _lbStatus.ForeColor = warning ? Color.DarkOrange : Theme.Ok;
             var tip = new ToolTip();
             tip.SetToolTip(_lbStatus, text);
         }
@@ -681,17 +729,17 @@ namespace ABBridges
             SetStatus(_lbCenter, BridgeSettings.CenterlineId, "optional - not selected (span length from the edges)", false);
             int nl = BridgeSettings.LeftIds.Count(Valid), nr = BridgeSettings.RightIds.Count(Valid);
             _lbEdges.Text = nl == 0 || nr == 0 ? "not selected (pick both edges)" : $"✔ left {nl} piece(s), right {nr} piece(s)";
-            _lbEdges.ForeColor = nl == 0 || nr == 0 ? Color.Firebrick : Color.ForestGreen;
+            _lbEdges.ForeColor = nl == 0 || nr == 0 ? Theme.Bad : Theme.Ok;
             int n = BridgeSettings.AxisIds.Count(Valid);
             _lbAxes.Text = n == 0 ? "not selected" : $"✔ {n} axes selected";
-            _lbAxes.ForeColor = n == 0 ? Color.Firebrick : Color.ForestGreen;
+            _lbAxes.ForeColor = n == 0 ? Theme.Bad : Theme.Ok;
         }
 
         private static void SetCount(Label lb, List<ObjectId> ids, string what)
         {
             int n = ids.Count(Valid);
             lb.Text = n == 0 ? "not selected" : $"✔ {n} {what}{(n > 1 ? "s" : "")} selected";
-            lb.ForeColor = n == 0 ? Color.Firebrick : Color.ForestGreen;
+            lb.ForeColor = n == 0 ? Theme.Bad : Theme.Ok;
         }
 
         private void SetSurfaceStatus(Label lb, List<ObjectId> ids, string empty, bool required)
@@ -710,11 +758,11 @@ namespace ABBridges
             if (names.Count == 0)
             {
                 lb.Text = empty;
-                lb.ForeColor = required ? Color.Firebrick : Color.DimGray;
+                lb.ForeColor = required ? Theme.Bad : Color.DimGray;
                 return;
             }
             lb.Text = "✔ " + string.Join(", ", names);
-            lb.ForeColor = Color.ForestGreen;
+            lb.ForeColor = Theme.Ok;
         }
 
         private void SetStatus(Label lb, ObjectId id, string empty, bool required)
@@ -722,7 +770,7 @@ namespace ABBridges
             if (!Valid(id))
             {
                 lb.Text = empty;
-                lb.ForeColor = required ? Color.Firebrick : Color.DimGray;
+                lb.ForeColor = required ? Theme.Bad : Color.DimGray;
                 return;
             }
             string name = "selected";
@@ -737,7 +785,7 @@ namespace ABBridges
             }
             catch { }
             lb.Text = "✔ " + name;
-            lb.ForeColor = Color.ForestGreen;
+            lb.ForeColor = Theme.Ok;
         }
 
         private string SafeName()
@@ -1201,7 +1249,7 @@ namespace ABBridges
                     {
                         int n = secs.Count(x => x.Span == sp.Index && x.Kind == SectionKind.Division);
                         if (sp.After == null || sp.Before == null) continue;
-                        pv.Text(new PointF((float)((sp.After.Station + sp.Before.Station) / 2), 0), n + " div", Color.Black, 9f, 0, -8, true);
+                        pv.Text(new PointF((float)((sp.After.Station + sp.Before.Station) / 2), 0), n + " div", Theme.Ink, 9f, 0, -8, true);
                     }
                 pv.Invalidate();
             }
@@ -1245,7 +1293,7 @@ namespace ABBridges
                     Set("Spacing", on ? (L / (v.Count + 1)).ToString("0.000", CI) : "—");
                     Set("At", on ? at : "");
                     r.Cells["Length"].Style.BackColor = v.UserLength.HasValue ? Color.FromArgb(255, 245, 200) : Color.Empty;
-                    foreach (string c in new[] { "Count", "Gap", "Spacing", "At" }) r.Cells[c].Style.ForeColor = v.Enabled ? Color.Empty : Color.Gray;
+                    foreach (string c in new[] { "Count", "Gap", "Spacing", "At" }) r.Cells[c].Style.ForeColor = v.Enabled ? Color.Empty : Theme.Muted;
                 }
             }
             catch (Exception ex) { SetMessage("Internal diaphragms: " + ex.Message, true); }
@@ -1407,7 +1455,7 @@ namespace ABBridges
                 {
                     r.Cells[c].ReadOnly = true;
                     r.Cells[c].Style.BackColor = SystemColors.Control;
-                    r.Cells[c].Style.ForeColor = Color.Gray;
+                    r.Cells[c].Style.ForeColor = Theme.Muted;
                 }
             }
             _filling = false;
@@ -1557,7 +1605,7 @@ namespace ABBridges
             r.Cells["CJ3"].Value = ok ? Fmt.Chainage(c3) : "";
             _filling = was;
             r.Cells["Length"].Style.BackColor = cj.UserLength.HasValue ? Color.FromArgb(255, 245, 200) : Color.Empty;
-            Color fc = cj.Enabled ? Color.FromArgb(91, 33, 182) : Color.Gray;
+            Color fc = cj.Enabled ? Color.FromArgb(91, 33, 182) : Theme.Muted;
             foreach (string c in new[] { "CJ1", "CJ2", "CJ3" }) r.Cells[c].Style.ForeColor = fc;
         }
 

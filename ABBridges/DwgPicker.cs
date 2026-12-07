@@ -131,6 +131,7 @@ namespace ABBridges
             SyncLayers();
             Changed();
             Shown += (s, e) => { if (_sel.Count > 0) _canvas.ZoomTo(_sel); else _canvas.ZoomAll(); };
+            DarkMode.Apply(this);
         }
 
         private sealed class LayerRow
@@ -334,7 +335,7 @@ namespace ABBridges
             {
                 _f = f;
                 SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-                BackColor = Color.White; Cursor = Cursors.Cross;
+                BackColor = Theme.PlanBg; Cursor = Cursors.Cross;
             }
 
             public void ZoomAll() => Fit(_f._items.Select(i => i.Box));
@@ -358,9 +359,10 @@ namespace ABBridges
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.Clear(Color.White);
+                if (BackColor != Theme.PlanBg) BackColor = Theme.PlanBg;
+                g.Clear(Theme.PlanBg);
                 var view = RectangleF.FromLTRB(World(new Point(0, Height)).X, World(new Point(0, Height)).Y, World(new Point(Width, 0)).X, World(new Point(Width, 0)).Y);
-                using (var grey = new Pen(Color.FromArgb(185, 190, 198), 1f))
+                using (var grey = new Pen(DarkMode.Dark ? Color.FromArgb(88, 100, 116) : Color.FromArgb(185, 190, 198), 1f))
                     foreach (Item it in _f._items)
                         if (it.Box.IntersectsWith(view) || it.Box.Width == 0 || it.Box.Height == 0)
                             if (!_f._sel.Contains(it.Id) && !_f._context.ContainsKey(it.Id)) Draw(g, grey, it);

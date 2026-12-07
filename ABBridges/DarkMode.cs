@@ -1,0 +1,184 @@
+// AB Bridges - dark mode for every AB Bridges window (Civil 3D and Revit share the choice).
+// The choice is kept in %LOCALAPPDATA%\ABBridges\theme.txt until it is changed again (toggle at the top right).
+// Apply(form) swaps the colours of the standard controls (light <-> dark pairs); the custom drawn controls read Dark.
+
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Windows.Forms;
+
+namespace ABBridges
+{
+    internal static class DarkMode
+    {
+        private static bool? _dark;
+        private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ABBridges", "theme.txt");
+
+        public static bool Dark
+        {
+            get
+            {
+                if (_dark == null)
+                {
+                    try { _dark = File.Exists(FilePath) && File.ReadAllText(FilePath).Contains("dark=1"); } catch { _dark = false; }
+                }
+                return _dark.Value;
+            }
+        }
+
+        public static void Set(bool dark)
+        {
+            _dark = dark;
+            try { Directory.CreateDirectory(Path.GetDirectoryName(FilePath)); File.WriteAllText(FilePath, dark ? "dark=1" : "dark=0"); } catch { }
+        }
+
+        // the dark palette
+        public static readonly Color DPage = Color.FromArgb(21, 28, 38), DCard = Color.FromArgb(28, 37, 49), DInput = Color.FromArgb(34, 45, 58),
+                                     DInk = Color.FromArgb(227, 232, 239), DMuted = Color.FromArgb(140, 152, 168), DLine = Color.FromArgb(50, 62, 77),
+                                     DTitle = Color.FromArgb(207, 224, 245), DOk = Color.FromArgb(88, 190, 120), DBad = Color.FromArgb(240, 110, 100),
+                                     DZebra = Color.FromArgb(33, 43, 56), DIdle = Color.FromArgb(44, 56, 70);
+
+        // light -> dark pairs (background)
+        private static readonly (Color l, Color d)[] Back =
+        {
+            (Color.FromArgb(247, 248, 250), DPage), (Color.FromArgb(255, 255, 255), DCard), (Color.FromArgb(240, 240, 240), DPage),
+            (Color.FromArgb(247, 249, 252), DZebra), (Color.FromArgb(232, 234, 238), DIdle), (Color.FromArgb(234, 240, 248), DInput),
+            (Color.FromArgb(220, 224, 230), DLine), (Color.FromArgb(31, 58, 95), Color.FromArgb(14, 22, 33))
+        };
+
+        // light -> dark pairs (text)
+        private static readonly (Color l, Color d)[] Fore =
+        {
+            (Color.FromArgb(0, 0, 0), DInk), (Color.FromArgb(105, 105, 105), DMuted), (Color.FromArgb(128, 128, 128), DMuted),
+            (Color.FromArgb(31, 58, 95), DTitle), (Color.FromArgb(178, 34, 34), DBad), (Color.FromArgb(34, 139, 34), DOk),
+            (Color.FromArgb(120, 126, 136), DMuted), (Color.FromArgb(68, 68, 68), DInk), (Color.FromArgb(64, 64, 64), DInk)
+        };
+
+        private static bool Same(Color a, Color b) => a.R == b.R && a.G == b.G && a.B == b.B && a.A == b.A;
+
+        public static Color MapBack(Color c, bool dark)
+        {
+            foreach (var p in Back) { if (dark && Same(c, p.l)) return p.d; if (!dark && Same(c, p.d)) return p.l; }
+            return c;
+        }
+
+        public static Color MapFore(Color c, bool dark)
+        {
+            foreach (var p in Fore) { if (dark && Same(c, p.l)) return p.d; if (!dark && Same(c, p.d)) return p.l; }
+            return c;
+        }
+
+        private static readonly ConditionalWeakTable<DataGridView, object> Hooked = new ConditionalWeakTable<DataGridView, object>();
+
+        // the colours of a window and everything in it
+        public static void Apply(Control root) { if (root != null) Walk(root, Dark); }
+
+        private static void Walk(Control c, bool dark)
+        {
+            try
+            {
+                bool input = c is TextBoxBase || c is ComboBox || c is ListBox || c is NumericUpDown;
+                if (input)
+                {
+                    if (dark && (Same(c.BackColor, Color.FromArgb(255, 255, 255)) || Same(c.BackColor, Color.FromArgb(240, 240, 240)))) c.BackColor = DInput;
+                    else if (!dark && Same(c.BackColor, DInput)) c.BackColor = Color.White;
+                    c.ForeColor = MapFore(c.ForeColor, dark);
+                    if (c is ComboBox cb) cb.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
+                    if (c is TextBoxBase tb && tb.BorderStyle == BorderStyle.Fixed3D && dark) tb.BorderStyle = BorderStyle.FixedSingle;
+                }
+                else if (c is DataGridView g) Grid(g, dark);
+                else
+                {
+                    if (!(c is ButtonBase) || c is CheckBox || c is RadioButton) c.BackColor = MapBack(c.BackColor, dark);
+                    c.ForeColor = MapFore(c.ForeColor, dark);
+                    if (c is Button b && b.FlatStyle != FlatStyle.Flat && dark) { b.FlatStyle = FlatStyle.Flat; b.BackColor = DInput; b.ForeColor = DInk; b.FlatAppearance.BorderColor = DLine; }
+                }
+                if (c is TabPage tp) tp.UseVisualStyleBackColor = false;
+                foreach (Control k in c.Controls) Walk(k, dark);
+                c.Invalidate();
+            }
+            catch { }
+        }
+
+        private static void Grid(DataGridView g, bool dark)
+        {
+            g.EnableHeadersVisualStyles = false;
+            g.BackgroundColor = dark ? DCard : Color.White;
+            g.GridColor = dark ? DLine : Color.FromArgb(220, 224, 230);
+            g.DefaultCellStyle.BackColor = dark ? DCard : Color.White;
+            g.DefaultCellStyle.ForeColor = dark ? DInk : Color.Black;
+            g.DefaultCellStyle.SelectionBackColor = dark ? Color.FromArgb(52, 78, 110) : SystemColors.Highlight;
+            g.DefaultCellStyle.SelectionForeColor = dark ? Color.White : SystemColors.HighlightText;
+            Color alt = g.AlternatingRowsDefaultCellStyle.BackColor;
+            if (!alt.IsEmpty) g.AlternatingRowsDefaultCellStyle.BackColor = MapBack(alt, dark);
+            g.ColumnHeadersDefaultCellStyle.BackColor = dark ? Color.FromArgb(14, 22, 33) : Color.FromArgb(31, 58, 95);
+            g.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+            g.RowHeadersDefaultCellStyle.BackColor = dark ? DPage : SystemColors.Control;
+            g.RowHeadersDefaultCellStyle.ForeColor = dark ? DInk : Color.Black;
+            // rows coloured by the program (axis, diaphragm ...): dark text on those light colours
+            if (!Hooked.TryGetValue(g, out _))
+            {
+                Hooked.Add(g, new object());
+                g.CellFormatting += (s, e) =>
+                {
+                    if (!Dark) return;
+                    Color bc = e.CellStyle.BackColor;
+                    if (!bc.IsEmpty && bc.GetBrightness() > 0.72f) e.CellStyle.ForeColor = Color.FromArgb(20, 24, 30);
+                };
+            }
+            g.Invalidate();
+        }
+
+        // ribbon icons in dark mode: dark lines become light so they show on the dark ribbon
+        public static Bitmap Icon(Bitmap src)
+        {
+            if (!Dark || src == null) return src;
+            var bmp = new Bitmap(src);
+            for (int y = 0; y < bmp.Height; y++)
+                for (int x = 0; x < bmp.Width; x++)
+                {
+                    Color c = bmp.GetPixel(x, y);
+                    if (c.A < 30) continue;
+                    float br = c.GetBrightness();
+                    if (br < 0.32f && c.GetSaturation() < 0.45f) { int v = (int)(255 - br * 160); bmp.SetPixel(x, y, Color.FromArgb(c.A, v, v, Math.Min(255, v + 6))); }
+                }
+            return bmp;
+        }
+    }
+
+    // the small "Dark" switch at the top right of the headers
+    internal sealed class DarkSwitch : Control
+    {
+        public DarkSwitch()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+            Size = new Size(70, 22); Cursor = Cursors.Hand; Font = new Font("Segoe UI", 8.5f);
+            Click += (s, e) =>
+            {
+                DarkMode.Set(!DarkMode.Dark);
+                Form f = FindForm();
+                DarkMode.Apply(f);
+                foreach (Form o in Application.OpenForms) if (o != f) DarkMode.Apply(o);
+            };
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.Clear(Parent?.BackColor ?? Color.FromArgb(31, 58, 95));
+            TextRenderer.DrawText(g, "Dark", Font, new Rectangle(0, 0, 36, Height), Color.FromArgb(175, 192, 214), TextFormatFlags.VerticalCenter | TextFormatFlags.Right);
+            var r = new Rectangle(40, (Height - 14) / 2, 28, 14);
+            using (var b = new SolidBrush(DarkMode.Dark ? Color.FromArgb(232, 121, 43) : Color.FromArgb(79, 106, 140)))
+            using (var p = new System.Drawing.Drawing2D.GraphicsPath())
+            {
+                p.AddArc(r.X, r.Y, 14, 14, 90, 180); p.AddArc(r.Right - 14, r.Y, 14, 14, 270, 180); p.CloseFigure();
+                g.FillPath(b, p);
+            }
+            int kx = DarkMode.Dark ? r.Right - 12 : r.X + 2;
+            using (var w = new SolidBrush(Color.White)) g.FillEllipse(w, kx, r.Y + 2, 10, 10);
+        }
+    }
+}

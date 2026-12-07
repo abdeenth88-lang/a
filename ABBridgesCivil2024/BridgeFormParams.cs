@@ -61,7 +61,7 @@ namespace ABBridges
             var pick = Btn("Pick in Civil 3D", 372, 28, (s, e) => PickBasePoint(), 150, Look.Accent);
             end.Controls.Add(pick);
             end.Controls.Add(new Label { Text = "Type E / N / Z, or pick the point in the drawing (Z is taken from the design surface when it is there; type it if not).", Location = new Point(12, 62), AutoSize = true, Font = Theme.Body, ForeColor = Color.DimGray });
-            _cbOpenX = new CheckBox { Text = "Open the Excel when it is done", Dock = DockStyle.Bottom, Height = 30, Font = Theme.Body, ForeColor = Color.Black, Checked = LinkOpenExcel, Padding = new Padding(4, 0, 0, 0) };
+            _cbOpenX = new CheckBox { Text = "Open the Excel when it is done", Dock = DockStyle.Bottom, Height = 30, Font = Theme.Body, ForeColor = Theme.Ink, Checked = LinkOpenExcel, Padding = new Padding(4, 0, 0, 0) };
             p.Controls.Add(card);
             p.Controls.Add(end);
             p.Controls.Add(_cbOpenX);
@@ -140,6 +140,7 @@ namespace ABBridges
                 bar.Layout += (s, e) => { cancel.Left = bar.Width - 98; ok.Left = cancel.Left - 96; };
                 var top = new Panel { Dock = DockStyle.Top, Height = 8 };
                 dlg.Controls.Add(list); dlg.Controls.Add(bar); dlg.Controls.Add(top);
+                DarkMode.Apply(dlg);
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
                 set.Clear();
                 for (int i = 0; i < f.Pars.Count; i++) if (list.GetItemChecked(i)) set.Add(f.Pars[i].Name);

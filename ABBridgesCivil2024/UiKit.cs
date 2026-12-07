@@ -13,21 +13,29 @@ namespace ABBridges
     {
         public static readonly Color Navy = Color.FromArgb(31, 58, 95);
         public static readonly Color Accent = Color.FromArgb(232, 121, 43);
-        public static readonly Color Idle = Color.FromArgb(232, 234, 238);
-        public static readonly Color IdleText = Color.FromArgb(120, 126, 136);
-        public static readonly Color Page = Color.FromArgb(247, 248, 250);
+        public static Color Idle => DarkMode.Dark ? DarkMode.DIdle : Color.FromArgb(232, 234, 238);
+        public static Color IdleText => DarkMode.Dark ? DarkMode.DMuted : Color.FromArgb(120, 126, 136);
+        public static Color Page => DarkMode.Dark ? DarkMode.DPage : Color.FromArgb(247, 248, 250);
+        public static Color Card => DarkMode.Dark ? DarkMode.DCard : Color.White;
+        public static Color Ink => DarkMode.Dark ? DarkMode.DInk : Color.Black;
+        public static Color Muted => DarkMode.Dark ? DarkMode.DMuted : Color.Gray;
+        public static Color Bad => DarkMode.Dark ? DarkMode.DBad : Color.Firebrick;
+        public static Color Ok => DarkMode.Dark ? DarkMode.DOk : Color.ForestGreen;
+        public static Color PlanBg => DarkMode.Dark ? Color.FromArgb(17, 24, 33) : Color.White;
         public static readonly Font Body = new Font("Segoe UI", 9f);
         public static readonly Font Bold = new Font("Segoe UI Semibold", 9.5f);
 
-        public static readonly Color Alignment = Color.FromArgb(226, 75, 74);
-        public static readonly Color Edge = Color.FromArgb(24, 95, 165);
-        public static readonly Color Axis = Color.FromArgb(59, 109, 17);
-        public static readonly Color CenterLine = Color.FromArgb(133, 79, 11);
-        public static readonly Color Corbel = Color.FromArgb(153, 60, 29);
-        public static readonly Color Internal = Color.FromArgb(83, 74, 183);
-        public static readonly Color Joint = Color.FromArgb(91, 33, 182);
-        public static readonly Color Division = Color.FromArgb(150, 150, 150);
-        public static readonly Color Dim = Color.FromArgb(70, 70, 70);
+        // plan colours (brighter in dark mode so they read on the dark plan)
+        private static bool D => DarkMode.Dark;
+        public static Color Alignment => D ? Color.FromArgb(240, 100, 98) : Color.FromArgb(226, 75, 74);
+        public static Color Edge => D ? Color.FromArgb(90, 160, 235) : Color.FromArgb(24, 95, 165);
+        public static Color Axis => D ? Color.FromArgb(130, 190, 70) : Color.FromArgb(59, 109, 17);
+        public static Color CenterLine => D ? Color.FromArgb(215, 150, 60) : Color.FromArgb(133, 79, 11);
+        public static Color Corbel => D ? Color.FromArgb(225, 120, 85) : Color.FromArgb(153, 60, 29);
+        public static Color Internal => D ? Color.FromArgb(150, 140, 240) : Color.FromArgb(83, 74, 183);
+        public static Color Joint => D ? Color.FromArgb(170, 120, 250) : Color.FromArgb(91, 33, 182);
+        public static Color Division => D ? Color.FromArgb(120, 130, 142) : Color.FromArgb(150, 150, 150);
+        public static Color Dim => D ? Color.FromArgb(200, 208, 218) : Color.FromArgb(70, 70, 70);
 
         // saves a picture of the window for the user (Desktop\AB Bridges screens)
         // screenshots for checking the UI: only when the folder "AB Bridges screens" exists on the desktop
@@ -109,11 +117,13 @@ namespace ABBridges
             var title = new Label { Text = "AB Bridges", ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(48, 11) };
             var sub = new Label { Text = page, ForeColor = Color.FromArgb(175, 192, 214), Font = new Font("Segoe UI", 9f), AutoSize = true, Location = new Point(150, 16) };
             var by = new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(143, 163, 189), Font = new Font("Segoe UI", 8.5f), AutoSize = true };
-            Controls.AddRange(new Control[] { pic, title, sub, by });
+            var dark = new DarkSwitch();
+            Controls.AddRange(new Control[] { pic, title, sub, by, dark });
             Layout += (s, e) =>
             {
                 sub.Left = title.Right + 6;
-                by.Location = new Point(Width - by.PreferredWidth - 12, (Height - by.PreferredHeight) / 2);
+                dark.Location = new Point(Width - dark.Width - 10, (Height - dark.Height) / 2);
+                by.Location = new Point(dark.Left - by.PreferredWidth - 10, (Height - by.PreferredHeight) / 2);
             };
         }
     }
@@ -143,7 +153,7 @@ namespace ABBridges
         {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Theme.Navy);
+            g.Clear(Parent?.BackColor ?? Theme.Navy);
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (GraphicsPath p = RoundRect(r, 5))
             {
@@ -208,12 +218,13 @@ namespace ABBridges
             {
                 case Look.Primary: fill = Theme.Navy; line = Theme.Navy; text = Color.White; break;
                 case Look.Accent: fill = Theme.Accent; line = Theme.Accent; text = Color.White; break;
-                case Look.Danger: fill = Color.White; line = Color.FromArgb(200, 70, 60); text = Color.FromArgb(190, 50, 40); break;
-                default: fill = Color.White; line = Color.FromArgb(120, 142, 170); text = Theme.Navy; break;
+                case Look.Danger: fill = Theme.Card; line = Color.FromArgb(200, 70, 60); text = DarkMode.Dark ? DarkMode.DBad : Color.FromArgb(190, 50, 40); break;
+                default: fill = DarkMode.Dark ? DarkMode.DInput : Color.White; line = DarkMode.Dark ? Color.FromArgb(61, 77, 96) : Color.FromArgb(120, 142, 170); text = DarkMode.Dark ? DarkMode.DTitle : Theme.Navy; break;
             }
-            if (!Enabled) { fill = Color.FromArgb(238, 240, 243); line = Color.FromArgb(210, 214, 220); text = Color.FromArgb(160, 166, 175); }
+            if (DarkMode.Dark && _look == Look.Primary) { fill = Theme.Accent; line = Theme.Accent; }
+            if (!Enabled) { fill = DarkMode.Dark ? DarkMode.DCard : Color.FromArgb(238, 240, 243); line = DarkMode.Dark ? DarkMode.DLine : Color.FromArgb(210, 214, 220); text = DarkMode.Dark ? Color.FromArgb(90, 100, 114) : Color.FromArgb(160, 166, 175); }
             else if (_down) fill = Mix(fill, Theme.Navy, _look == Look.Normal || _look == Look.Danger ? 0.18f : 0.25f);
-            else if (_hot) fill = _look == Look.Normal || _look == Look.Danger ? Color.FromArgb(234, 240, 248) : Mix(fill, Color.White, 0.15f);
+            else if (_hot) fill = _look == Look.Normal || _look == Look.Danger ? (DarkMode.Dark ? Color.FromArgb(44, 58, 74) : Color.FromArgb(234, 240, 248)) : Mix(fill, Color.White, 0.15f);
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (GraphicsPath p = Chip.RoundRect(r, 5))
             {
@@ -235,6 +246,7 @@ namespace ABBridges
         private readonly List<Chip> _b = new List<Chip>();
         private readonly Label _by;
         private readonly Label _title;
+        private readonly DarkSwitch _dark;
         public event Action<int> PageClicked;
 
         public NavBar(params string[] pages)
@@ -255,6 +267,8 @@ namespace ABBridges
             }
             _by = new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(143, 163, 189), Font = new Font("Segoe UI", 8.5f), AutoSize = true };
             Controls.Add(_by);
+            _dark = new DarkSwitch();
+            Controls.Add(_dark);
             Resize += (s, e) => Lay();
             Lay();
         }
@@ -263,7 +277,8 @@ namespace ABBridges
         {
             int x = _title.Right + 18;
             foreach (Chip c in _b) { c.SetBounds(x, 9, c.Preferred(), 30); x += c.Width + 6; }
-            _by.Location = new Point(Width - _by.PreferredWidth - 12, (Height - _by.PreferredHeight) / 2);
+            _dark.Location = new Point(Width - _dark.Width - 10, (Height - _dark.Height) / 2);
+            _by.Location = new Point(_dark.Left - _by.PreferredWidth - 10, (Height - _by.PreferredHeight) / 2);
             _by.Visible = _by.Left > x + 10;            // hidden when the window is too narrow
         }
 
@@ -299,11 +314,12 @@ namespace ABBridges
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            if (BackColor != Theme.PlanBg) BackColor = Theme.PlanBg;
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             if (Axes.Count < 2 || DeckTop.Count < 2)
             {
-                TextRenderer.DrawText(g, Message, Font, ClientRectangle, Color.Gray, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(g, Message, Font, ClientRectangle, Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 return;
             }
             double x0 = Axes.Min(a => a.sta) - 5, x1 = Axes.Max(a => a.sta) + 5;
@@ -317,7 +333,7 @@ namespace ABBridges
 
             using (var f = new Font("Arial", 8f))
             using (var fb = new Font("Arial", 8f, FontStyle.Bold))
-            using (var ink = new Pen(Color.Black, 0.9f))
+            using (var ink = new Pen(Theme.Ink, 0.9f))
             using (var conc = new HatchBrush(HatchStyle.DottedGrid, Color.FromArgb(150, 150, 150), Color.FromArgb(237, 237, 237)))
             using (var deckB = new HatchBrush(HatchStyle.Percent10, Color.FromArgb(140, 140, 140), Color.FromArgb(242, 242, 242)))
             {
@@ -380,15 +396,15 @@ namespace ABBridges
                 // axes: bubble + dash-dot line, one span dim each (length + SPAN n)
                 g.ResetClip();
                 var ax = Axes.OrderBy(a => a.sta).ToList();
-                using (var dash = new Pen(Color.Gray, 0.6f) { DashPattern = new[] { 8f, 3f, 2f, 3f } })
-                using (var dim = new Pen(Color.Black, 0.7f) { CustomStartCap = new AdjustableArrowCap(3, 4), CustomEndCap = new AdjustableArrowCap(3, 4) })
+                using (var dash = new Pen(Theme.Muted, 0.6f) { DashPattern = new[] { 8f, 3f, 2f, 3f } })
+                using (var dim = new Pen(Theme.Ink, 0.7f) { CustomStartCap = new AdjustableArrowCap(3, 4), CustomEndCap = new AdjustableArrowCap(3, 4) })
                     for (int i = 0; i < ax.Count; i++)
                     {
                         float x = P(ax[i].sta, z0).X;
                         g.DrawLine(dash, x, 26, x, Height - padB);
                         var rc = new RectangleF(x - 11, 3, 22, 22);
                         g.FillEllipse(Brushes.White, rc); g.DrawEllipse(ink, rc);
-                        TextRenderer.DrawText(g, ax[i].name, f, Rectangle.Round(rc), Color.Black, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                        TextRenderer.DrawText(g, ax[i].name, f, Rectangle.Round(rc), Theme.Ink, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                         if (i + 1 < ax.Count)
                         {
                             float xn = P(ax[i + 1].sta, z0).X;
@@ -495,6 +511,7 @@ namespace ABBridges
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            if (BackColor != Theme.PlanBg) BackColor = Theme.PlanBg;
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
@@ -505,7 +522,7 @@ namespace ABBridges
             if (all.Count == 0)
             {
                 using (var f = new Font("Segoe UI", 10f))
-                    TextRenderer.DrawText(g, Empty, f, ClientRectangle, Color.Gray, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                    TextRenderer.DrawText(g, Empty, f, ClientRectangle, Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 return;
             }
             if (ClipX0.HasValue && ClipX1.HasValue)
@@ -571,7 +588,7 @@ namespace ABBridges
                         var pad = RectangleF.Inflate(r, 3, 0);
                         if (placed.Any(p => p.IntersectsWith(pad)) || used.Any(p => p.IntersectsWith(pad))) continue;
                         if (lvl > 0) using (var lead = new Pen(Color.Silver, 0.6f)) g.DrawLine(lead, (xa + xb) / 2, y - 1, (xa + xb) / 2, r.Bottom);
-                        using (var br = new SolidBrush(d.C ?? Color.Black)) g.DrawString(d.T, f, br, r.Location);
+                        using (var br = new SolidBrush(d.C ?? Theme.Ink)) g.DrawString(d.T, f, br, r.Location);
                         placed.Add(r); used.Add(r);
                         break;
                     }
@@ -591,7 +608,7 @@ namespace ABBridges
                     var r = new RectangleF(p.X + t.Dx - sz.Width / 2, p.Y + t.Dy, sz.Width, sz.Height);
                     for (int k = 0; k < 4 && used.Any(u => u.IntersectsWith(r)); k++) r.Y += sz.Height;   // never on top of another label
                     if (used.Any(u => u.IntersectsWith(r))) continue;
-                    if (t.Box) using (var bb = new SolidBrush(Color.FromArgb(235, Color.White))) g.FillRectangle(bb, r);
+                    if (t.Box) using (var bb = new SolidBrush(Color.FromArgb(235, Theme.PlanBg))) g.FillRectangle(bb, r);
                     using (var br = new SolidBrush(t.C)) g.DrawString(t.T, f, br, r.Location);
                     used.Add(r);
                 }

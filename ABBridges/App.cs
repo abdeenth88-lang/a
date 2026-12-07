@@ -141,8 +141,22 @@ namespace ABBridges
                 foreach (string n in asm.GetManifestResourceNames())
                     if (n.EndsWith(file, StringComparison.OrdinalIgnoreCase)) { name = n; break; }
                 if (name == null) return null;
-                using (Stream s = asm.GetManifestResourceStream(name))
+                using (Stream s0 = asm.GetManifestResourceStream(name))
                 {
+                    Stream s = s0;
+                    if (DarkMode.Dark)
+                    {
+                        // dark mode: the dark lines of the icon made light (shows on the dark ribbon)
+                        using (var src = new System.Drawing.Bitmap(s0))
+                        using (var small = new System.Drawing.Bitmap(src, size, size))
+                        using (var light = DarkMode.Icon(small))
+                        {
+                            var ms = new MemoryStream();
+                            light.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                            ms.Position = 0;
+                            s = ms;
+                        }
+                    }
                     var bmp = new BitmapImage();
                     bmp.BeginInit();
                     bmp.StreamSource = s;

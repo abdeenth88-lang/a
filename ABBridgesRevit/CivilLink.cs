@@ -90,13 +90,14 @@ namespace ABBridgesRevit
             {
                 case LinkLook.Primary: fill = LinkTheme.Navy; line = LinkTheme.Navy; text = Color.White; break;
                 case LinkLook.Accent: fill = LinkTheme.Accent; line = LinkTheme.Accent; text = Color.White; break;
-                case LinkLook.Danger: fill = Color.White; line = Color.FromArgb(200, 70, 60); text = Color.FromArgb(190, 50, 40); break;
-                default: fill = Color.White; line = Color.FromArgb(120, 142, 170); text = LinkTheme.Navy; break;
+                case LinkLook.Danger: fill = DarkMode.Dark ? DarkMode.DCard : Color.White; line = Color.FromArgb(200, 70, 60); text = DarkMode.Dark ? DarkMode.DBad : Color.FromArgb(190, 50, 40); break;
+                default: fill = DarkMode.Dark ? DarkMode.DInput : Color.White; line = DarkMode.Dark ? Color.FromArgb(61, 77, 96) : Color.FromArgb(120, 142, 170); text = DarkMode.Dark ? DarkMode.DTitle : LinkTheme.Navy; break;
             }
+            if (DarkMode.Dark && Look == LinkLook.Primary) { fill = LinkTheme.Accent; line = LinkTheme.Accent; }
             bool plain = Look == LinkLook.Normal || Look == LinkLook.Danger;
-            if (!Enabled) { fill = Color.FromArgb(238, 240, 243); line = Color.FromArgb(210, 214, 220); text = Color.FromArgb(160, 166, 175); }
+            if (!Enabled) { fill = DarkMode.Dark ? DarkMode.DCard : Color.FromArgb(238, 240, 243); line = DarkMode.Dark ? DarkMode.DLine : Color.FromArgb(210, 214, 220); text = DarkMode.Dark ? Color.FromArgb(90, 100, 114) : Color.FromArgb(160, 166, 175); }
             else if (_down) fill = Mix(fill, LinkTheme.Navy, plain ? 0.18f : 0.25f);
-            else if (_hot) fill = plain ? Color.FromArgb(234, 240, 248) : Mix(fill, Color.White, 0.15f);
+            else if (_hot) fill = plain ? (DarkMode.Dark ? Color.FromArgb(44, 58, 74) : Color.FromArgb(234, 240, 248)) : Mix(fill, Color.White, 0.15f);
             var r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (GraphicsPath p = Round(r, 5))
             {
