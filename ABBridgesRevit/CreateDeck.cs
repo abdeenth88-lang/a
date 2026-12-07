@@ -76,21 +76,21 @@ namespace ABBridgesRevit
                 // the base point of the Excel (Revit 0,0,0): asked once when the project is not on it yet
                 if (form.Excel.BasePoint.HasValue && File.Exists(CreateForm.LastExcel))
                 {
-                    var b = form.Excel.BasePoint.Value;
-                    if (!ImportBasePointCommand.IsOn(doc, b.E, b.N, b.Z))
+                    var bp0 = form.Excel.BasePoint.Value;
+                    if (!ImportBasePointCommand.IsOn(doc, bp0.E, bp0.N, bp0.Z))
                     {
-                        var q = new TaskDialog("AB Bridges")
+                        var q0 = new TaskDialog("AB Bridges")
                         {
                             MainInstruction = "Put the project base point on the base point of the Excel first?",
-                            MainContent = $"Base point in the Excel:  E {b.E:0.000}   N {b.N:0.000}   Z {b.Z:0.000}\n\n" +
+                            MainContent = $"Base point in the Excel:  E {bp0.E:0.000}   N {bp0.N:0.000}   Z {bp0.Z:0.000}\n\n" +
                                           "Yes: the internal origin, the survey point and the project base point go on it, then the deck is built (it sits on the origin).\n" +
                                           "No: the deck is built at its coordinates without changing the project.",
                             CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No | TaskDialogCommonButtons.Cancel,
                             DefaultButton = TaskDialogResult.Yes
                         };
-                        TaskDialogResult a = q.Show();
-                        if (a == TaskDialogResult.Cancel) return Result.Cancelled;
-                        if (a == TaskDialogResult.Yes && ImportBasePointCommand.Apply(doc, CreateForm.LastExcel, false) != Result.Succeeded) return Result.Cancelled;
+                        TaskDialogResult ans0 = q0.Show();
+                        if (ans0 == TaskDialogResult.Cancel) return Result.Cancelled;
+                        if (ans0 == TaskDialogResult.Yes && ImportBasePointCommand.Apply(doc, CreateForm.LastExcel, false) != Result.Succeeded) return Result.Cancelled;
                     }
                 }
 
