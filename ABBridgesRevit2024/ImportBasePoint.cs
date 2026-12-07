@@ -30,6 +30,13 @@ namespace ABBridgesRevit
             }
         }
 
+        // true when the internal origin is already on the base point of the Excel (1 mm, angle 0)
+        internal static bool IsOn(Document doc, double E, double N, double Z)
+        {
+            ProjectPosition now = doc.ActiveProjectLocation.GetProjectPosition(XYZ.Zero);
+            return Math.Abs(M(now.EastWest) - E) < 0.001 && Math.Abs(M(now.NorthSouth) - N) < 0.001 && Math.Abs(M(now.Elevation) - Z) < 0.001 && Math.Abs(now.Angle) < 1e-9;
+        }
+
         private static double Ft(double m) => UnitUtils.ConvertToInternalUnits(m, UnitTypeId.Meters);
         private static double M(double ft) => UnitUtils.ConvertFromInternalUnits(ft, UnitTypeId.Meters);
         private static string S(XYZ p) => $"E {M(p.X):0.000}   N {M(p.Y):0.000}   Z {M(p.Z):0.000}";
@@ -50,6 +57,12 @@ namespace ABBridgesRevit
                 if (dlg.ShowDialog() != System.Windows.Forms.DialogResult.OK) return Result.Cancelled;
                 path = dlg.FileName;
             }
+            return Apply(doc, path, true);
+        }
+
+        // the base point of the Excel -> internal origin, survey point and project base point. ask = show the before / after first
+        internal static Result Apply(Document doc, string path, bool ask0)
+        {
             var bp = BridgeExcel.LoadBasePoint(path);
             if (!bp.HasValue)
             {
@@ -80,7 +93,7 @@ namespace ABBridgesRevit
                 CommonButtons = TaskDialogCommonButtons.Ok | TaskDialogCommonButtons.Cancel,
                 DefaultButton = TaskDialogResult.Ok
             };
-            if (ask.Show() != TaskDialogResult.Ok) return Result.Cancelled;
+            if (ask0 && ask.Show() != TaskDialogResult.Ok) return Result.Cancelled;
 
             var notes = new System.Collections.Generic.List<string>();
             var target = new ProjectPosition(Ft(E), Ft(N), Ft(Z), 0);
@@ -134,7 +147,7 @@ namespace ABBridgesRevit
                     $"Survey point:  {S(sp.SharedPosition)}   (distance from the origin {M(sp.Position.GetLength()):0.000} m)\n" +
                     $"Project base point:  {S(pbp.SharedPosition)}   (distance from the origin {M(pbp.Position.GetLength()):0.000} m)\n" +
                     (notes.Count > 0 ? "\n" + string.Join("\n", notes) + "\n" : "") +
-                    "\nNext: Create Deck builds the deck with this point as its (0,0,0)."
+                    (ask0 ? "\nNext: Create Deck builds the deck with this point as its (0,0,0)." : "")
             }.Show();
             return Result.Succeeded;
         }

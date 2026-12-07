@@ -73,6 +73,27 @@ namespace ABBridgesRevit
             {
                 if (form.ShowDialog() != DialogResult.OK) return Result.Cancelled;
 
+                // the base point of the Excel (Revit 0,0,0): asked once when the project is not on it yet
+                if (form.Excel.BasePoint.HasValue && File.Exists(CreateForm.LastExcel))
+                {
+                    var b = form.Excel.BasePoint.Value;
+                    if (!ImportBasePointCommand.IsOn(doc, b.E, b.N, b.Z))
+                    {
+                        var q = new TaskDialog("AB Bridges")
+                        {
+                            MainInstruction = "Put the project base point on the base point of the Excel first?",
+                            MainContent = $"Base point in the Excel:  E {b.E:0.000}   N {b.N:0.000}   Z {b.Z:0.000}\n\n" +
+                                          "Yes: the internal origin, the survey point and the project base point go on it, then the deck is built (it sits on the origin).\n" +
+                                          "No: the deck is built at its coordinates without changing the project.",
+                            CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No | TaskDialogCommonButtons.Cancel,
+                            DefaultButton = TaskDialogResult.Yes
+                        };
+                        TaskDialogResult a = q.Show();
+                        if (a == TaskDialogResult.Cancel) return Result.Cancelled;
+                        if (a == TaskDialogResult.Yes && ImportBasePointCommand.Apply(doc, CreateForm.LastExcel, false) != Result.Succeeded) return Result.Cancelled;
+                    }
+                }
+
                 string template = DeckBuilder.FindTemplate(uiapp.Application);
                 if (template == null || !File.Exists(template))
                 {

@@ -287,6 +287,10 @@ namespace ABBridges
             GroupBox g3 = Card("Axes");
             y = 22;
             _lbAxes = PickRow(g3, ref y, "Axes...", PickAxes, () => { BridgeSettings.AxisIds = new List<ObjectId>(); RefreshAxes(); });
+            // base point = Revit (0,0,0): written into the Excel (sheet Super Structure, Q2) by Generate Excel
+            var lbp = Lbl("Base point (Revit 0,0,0)", 10, y, 300); lbp.Font = Theme.Bold; lbp.ForeColor = Theme.Navy; g3.Controls.Add(lbp);
+            y += 22;
+            _tbBpE = BpBox(g3, "E", 10, y); _tbBpN = BpBox(g3, "N", 125, y); _tbBpZ = BpBox(g3, "Z", 240, y);
 
             cols.Controls.Add(g1, 0, 0); cols.Controls.Add(g2, 1, 0); cols.Controls.Add(g3, 2, 0);
             p.Controls.Add(_planSetup);
@@ -515,6 +519,38 @@ namespace ABBridges
         private static Label Status(int x, int y, int w) =>
             new Label { Text = "not selected", Location = new Point(x, y + 5), Size = new Size(w, 18), ForeColor = Color.Firebrick, AutoEllipsis = true };
 
+        private TextBox _tbBpE, _tbBpN, _tbBpZ;
+
+        private TextBox BpBox(Control parent, string name, int x, int y)
+        {
+            var l = Lbl(name, x, y + 3, 14); l.Font = Theme.Body; l.ForeColor = Color.Black; parent.Controls.Add(l);
+            TextBox t = Txt(x + 16, y, 92); t.Font = Theme.Body;
+            t.Leave += (s, e) => SaveBasePoint();
+            parent.Controls.Add(t);
+            return t;
+        }
+
+        private void LoadBasePoint()
+        {
+            BasePt? bp = BasePointStore.Load(_db);
+            _tbBpE.Text = bp.HasValue ? bp.Value.E.ToString("0.000", CI) : "";
+            _tbBpN.Text = bp.HasValue ? bp.Value.N.ToString("0.000", CI) : "";
+            _tbBpZ.Text = bp.HasValue ? bp.Value.Z.ToString("0.000", CI) : "";
+        }
+
+        private void SaveBasePoint()
+        {
+            if (_tbBpE.Text.Trim() == "" && _tbBpN.Text.Trim() == "" && _tbBpZ.Text.Trim() == "") return;
+            if (!TryNum(_tbBpE.Text, out double e) || !TryNum(_tbBpN.Text, out double n) || !TryNum(_tbBpZ.Text, out double z))
+            { SetMessage("Base point: type E, N and Z as numbers.", true); return; }
+            try
+            {
+                using (_doc.LockDocument()) BasePointStore.Save(_db, new BasePt(e, n, z));
+                SetMessage($"Base point kept: E {e:0.000}  N {n:0.000}  Z {z:0.000} (goes into the Excel with Generate Excel).", false);
+            }
+            catch (Exception ex) { SetMessage("Could not keep the base point: " + ex.Message, true); }
+        }
+
         private static TextBox Txt(int x, int y, int w) => new TextBox { Location = new Point(x, y), Size = new Size(w, 23) };
 
         private static CheckBox Chk(string text, int x, int y) => new CheckBox { Text = text, Location = new Point(x, y), AutoSize = true };
@@ -573,6 +609,7 @@ namespace ABBridges
             _cbFeature.Checked = BridgeSettings.FeatureLines;
             _cbReplace.Checked = BridgeSettings.ReplacePrevious;
             _nudSkew.Value = Math.Max(0, Math.Min(30, BridgeSettings.SkewTransition));
+            LoadBasePoint();
             _filling = false;
             UpdateStatusLabels();
             UpdateFileLabel();
