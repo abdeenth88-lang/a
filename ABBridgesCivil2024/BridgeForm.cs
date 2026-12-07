@@ -794,8 +794,8 @@ namespace ABBridges
             }
             var picked = new List<ObjectId>();
             int other = 0;
-            using (CivilFront.Show(LinkMode))
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
+            using (CivilFront.Show(LinkMode))
             {
                 var pso = new PromptSelectionOptions { MessageForAdding = prompt };
                 PromptSelectionResult r = _ed.GetSelection(pso);
@@ -839,8 +839,8 @@ namespace ABBridges
                     return;
                 }
             }
-            using (CivilFront.Show(LinkMode))
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
+            using (CivilFront.Show(LinkMode))
             {
                 var peo = new PromptEntityOptions(prompt);
                 peo.SetRejectMessage("\nSelect a polyline, line or arc.");
@@ -866,8 +866,8 @@ namespace ABBridges
                 if (r != null && r.Count > 0) picked = r[0];
             }
             if (!LinkMode || DwgPicker.WantCivil)
-            using (CivilFront.Show(LinkMode))
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
+            using (CivilFront.Show(LinkMode))
             {
                 var peo = new PromptEntityOptions("\nSelect the alignment (polyline): ");
                 peo.SetRejectMessage("\nSelect a polyline, line or arc.");
@@ -923,8 +923,8 @@ namespace ABBridges
                 if (lp != null) edgeIds = lp.ToArray();
             }
             if (!LinkMode || DwgPicker.WantCivil)
-            using (CivilFront.Show(LinkMode))
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
+            using (CivilFront.Show(LinkMode))
             {
                 var pso = new PromptSelectionOptions { MessageForAdding = "\nSelect the two bridge edges (all their pieces): " };
                 var filter = new SelectionFilter(new[] { new TypedValue((int)DxfCode.Start, "LINE,ARC,LWPOLYLINE,POLYLINE,SPLINE") });
@@ -1319,8 +1319,8 @@ namespace ABBridges
                     return;
                 }
             }
-            using (CivilFront.Show(LinkMode))
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
+            using (CivilFront.Show(LinkMode))
             {
                 var pso = new PromptSelectionOptions { MessageForAdding = "\nSelect ALL bearing axes of this bridge (lines / polylines): " };
                 var filter = new SelectionFilter(new[] { new TypedValue((int)DxfCode.Start, "LINE,LWPOLYLINE,POLYLINE") });

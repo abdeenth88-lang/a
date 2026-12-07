@@ -151,8 +151,8 @@ namespace ABBridges
         private void PickBasePoint()
         {
             Point3d? wp = null;
-            using (CivilFront.Show(true))
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
+            using (CivilFront.Show(true))
             {
                 PromptPointResult r = _ed.GetPoint("\nAB Bridges: pick the base point (Revit 0,0,0): ");
                 ui.End();

@@ -37,9 +37,28 @@ namespace ABBridges
         {
             if (!link) return new CivilFront(IntPtr.Zero);
             IntPtr h = IntPtr.Zero;
-            try { h = AcApp.MainWindow.Handle; ShowWindow(h, 9); SetForegroundWindow(h); } catch { }
+            try
+            {
+                h = AcApp.MainWindow.Handle;
+                // after the dialog is hidden Windows gives the focus to its owner (Revit): take it back for Civil 3D
+                IntPtr fg = GetForegroundWindow();
+                uint fgThread = GetWindowThreadProcessId(fg, out _), me = GetCurrentThreadId();
+                bool attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+                ShowWindow(h, IsIconic(h) ? 9 : 5);
+                BringWindowToTop(h);
+                SetForegroundWindow(h);
+                if (attached) AttachThreadInput(me, fgThread, false);
+            }
+            catch { }
             return new CivilFront(h);
         }
+
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint a, uint b, bool attach);
+        [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr h);
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
 
         public void Dispose() { if (_h != IntPtr.Zero) try { ShowWindow(_h, 6); } catch { } }
 
