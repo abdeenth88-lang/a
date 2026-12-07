@@ -123,6 +123,7 @@ namespace ABBridgesRevit
     {
         public string Name = "", Dwg = "", Folder = "", Excel = "";
         public bool OpenExcel;
+        public string BasePoint = "";      // "E|N|Z" of this bridge (empty = none)
         public Dictionary<string, string> Handles = new Dictionary<string, string>();   // what -> "h1|h2"
         public List<string> Families = new List<string>();
 
@@ -134,7 +135,7 @@ namespace ABBridgesRevit
 
         public string Pack()
         {
-            var parts = new List<string> { "name=" + Clean(Name), "dwg=" + Clean(Dwg), "folder=" + Clean(Folder), "excel=" + Clean(Excel), "openx=" + (OpenExcel ? "1" : "0"), "fams=" + string.Join("|", Families.Select(Clean)) };
+            var parts = new List<string> { "name=" + Clean(Name), "dwg=" + Clean(Dwg), "folder=" + Clean(Folder), "excel=" + Clean(Excel), "openx=" + (OpenExcel ? "1" : "0"), "bp=" + Clean(BasePoint), "fams=" + string.Join("|", Families.Select(Clean)) };
             foreach (var kv in Handles) parts.Add("h." + kv.Key + "=" + Clean(kv.Value));
             return string.Join(Sep.ToString(), parts);
         }
@@ -152,6 +153,7 @@ namespace ABBridgesRevit
                 else if (k == "folder") r.Folder = v;
                 else if (k == "excel") r.Excel = v;
                 else if (k == "openx") r.OpenExcel = v == "1";
+                else if (k == "bp") r.BasePoint = v;
                 else if (k == "fams") r.Families = v.Split(new[] { '|' }, StringSplitOptions.None).ToList();
                 else if (k.StartsWith("h.")) r.Handles[k.Substring(2)] = v;
             }
@@ -453,6 +455,8 @@ namespace ABBridgesRevit
         private readonly Document _doc;
         private readonly ComboBox _cbName;
         private readonly ComboBox _tbDwg;
+        private string _dwgPath = "";                                  // the full path of the drawing (the list shows its name)
+        private sealed class DwgItem { public string Path; public override string ToString() => System.IO.Path.GetFileName(Path); }
         private readonly TextBox _tbFolder;
         private readonly Label _lbExcel, _lbInfo;
 
@@ -482,15 +486,20 @@ namespace ABBridgesRevit
                 Cursor = Cursors.WaitCursor;
                 string cur = _tbDwg.Text;
                 _tbDwg.Items.Clear();
-                foreach (string d in Civil.OpenDrawings()) _tbDwg.Items.Add(d);
+                foreach (string d in Civil.OpenDrawings()) _tbDwg.Items.Add(new DwgItem { Path = d });
                 if (_tbDwg.Items.Count == 0) _tbDwg.Items.Add("(no drawing open in Civil 3D - start Civil 3D or Browse…)");
                 _tbDwg.Text = cur;
                 Cursor = Cursors.Default;
             };
-            _tbDwg.SelectionChangeCommitted += (s, e) => BeginInvoke((Action)(() => { if (_tbDwg.Text.StartsWith("(")) _tbDwg.Text = ""; }));
+            _tbDwg.SelectionChangeCommitted += (s, e) =>
+            {
+                if (_tbDwg.SelectedItem is DwgItem di) _dwgPath = di.Path;
+                else BeginInvoke((Action)(() => { _tbDwg.Text = ""; _dwgPath = ""; }));
+            };
+            _tbDwg.TextChanged += (s, e) => { if (File.Exists(_tbDwg.Text)) { _dwgPath = _tbDwg.Text; } };
             Controls.Add(_tbDwg);
             var bd = new LinkButton("Browse…", 558, y - 1, 104);
-            bd.Click += (s, e) => { using (var d = new OpenFileDialog { Filter = "Civil 3D drawing (*.dwg)|*.dwg" }) { try { if (File.Exists(_tbDwg.Text)) d.InitialDirectory = Path.GetDirectoryName(_tbDwg.Text); } catch { } if (d.ShowDialog(this) == DialogResult.OK) _tbDwg.Text = d.FileName; } };
+            bd.Click += (s, e) => { using (var d = new OpenFileDialog { Filter = "Civil 3D drawing (*.dwg)|*.dwg" }) { try { if (File.Exists(_tbDwg.Text)) d.InitialDirectory = Path.GetDirectoryName(_tbDwg.Text); } catch { } if (d.ShowDialog(this) == DialogResult.OK) SetDwg(d.FileName); } };
             Controls.Add(bd);
             y += 40;
 
@@ -520,16 +529,24 @@ namespace ABBridgesRevit
             Brand.AddHeader(this, "1  Bridge");
 
             foreach (BridgeRec r in BridgeStore.All(doc)) _cbName.Items.Add(r.Name);
-            string cur = BridgeStore.Current(doc);
-            if (BridgeStore.Get(doc, cur) != null) LoadRec(cur); else UpdateExcel();
+            // a new start every time (nothing of the last bridge); a saved bridge is loaded only when chosen in the list
+            BridgeRec last = BridgeStore.Get(doc, BridgeStore.Current(doc));
+            if (last != null && last.Folder != "") _tbFolder.Text = last.Folder;
+            UpdateExcel();
         }
 
         private void LoadRec(string name)
         {
             BridgeRec r = BridgeStore.Get(_doc, name);
             if (r == null) return;
-            _cbName.Text = r.Name; _tbDwg.Text = r.Dwg; _tbFolder.Text = r.Folder != "" ? r.Folder : (File.Exists(r.Excel) ? Path.GetDirectoryName(r.Excel) : "");
+            _cbName.Text = r.Name; SetDwg(r.Dwg); _tbFolder.Text = r.Folder != "" ? r.Folder : (File.Exists(r.Excel) ? Path.GetDirectoryName(r.Excel) : "");
             UpdateExcel();
+        }
+
+        private void SetDwg(string path)
+        {
+            _dwgPath = path ?? "";
+            _tbDwg.Text = _dwgPath == "" ? "" : Path.GetFileName(_dwgPath);
         }
 
         private void UpdateExcel()
@@ -548,7 +565,7 @@ namespace ABBridgesRevit
             if (BridgeStore.Get(_doc, name) == null) return;
             if (MessageBox.Show(this, $"Delete the saved bridge \"{name}\"?\n(The Excel file and the drawing are not touched.)", "AB Bridges", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             BridgeStore.Delete(_doc, name);
-            _cbName.Items.Remove(name); _cbName.Text = ""; _tbDwg.Text = ""; UpdateExcel();
+            _cbName.Items.Remove(name); _cbName.Text = ""; SetDwg(""); UpdateExcel();
         }
 
         internal static void OpenExcel(IWin32Window owner, string path)
@@ -561,15 +578,18 @@ namespace ABBridgesRevit
         {
             string name = _cbName.Text.Trim();
             if (name == "") { MessageBox.Show(this, "Type a name for the bridge.", "AB Bridges"); return; }
-            if (!File.Exists(_tbDwg.Text.Trim())) { MessageBox.Show(this, "Choose the Civil 3D drawing (DWG).", "AB Bridges"); return; }
+            if (!File.Exists(_dwgPath)) { MessageBox.Show(this, "Choose the Civil 3D drawing (DWG).", "AB Bridges"); return; }
             if (_tbFolder.Text.Trim() == "") { MessageBox.Show(this, "Choose the folder of the Excel.", "AB Bridges"); return; }
             BridgeRec r = BridgeStore.Get(_doc, name) ?? new BridgeRec { Name = name };
-            r.Dwg = _tbDwg.Text.Trim(); r.Folder = _tbFolder.Text.Trim();
+            r.Dwg = _dwgPath; r.Folder = _tbFolder.Text.Trim();
             BridgeStore.Save(_doc, r);
             if (!_cbName.Items.Contains(name)) _cbName.Items.Add(name);
-            Hide();
-            try { LinkRun.Run(this, _doc, r); }
-            finally { Show(); Activate(); LoadRec(name); }
+            bool made = false;
+            Opacity = 0;
+            try { made = LinkRun.Run(this, _doc, r); }
+            finally { Opacity = 1; }
+            if (made) { DialogResult = DialogResult.OK; Close(); return; }     // done: page 1 closes
+            Activate(); LoadRec(name);
         }
     }
 
@@ -581,7 +601,7 @@ namespace ABBridgesRevit
             string famFile = Path.Combine(Civil.Dir, job + ".fam");
             LinkFamilies.WriteNames(famFile, doc);
 
-            var req = new Dictionary<string, string> { ["name"] = rec.Name, ["folder"] = rec.Folder, ["famfile"] = famFile, ["fams"] = string.Join("|", rec.Families), ["openx"] = rec.OpenExcel ? "1" : "0" };
+            var req = new Dictionary<string, string> { ["name"] = rec.Name, ["folder"] = rec.Folder, ["famfile"] = famFile, ["fams"] = string.Join("|", rec.Families), ["openx"] = rec.OpenExcel ? "1" : "0", ["bp"] = rec.BasePoint };
             foreach (string k in new[] { "alignment", "design", "ngl", "axes", "centerline", "roads", "left", "right" })
                 if (rec.Handles.TryGetValue(k, out string h) && h != "") req[k] = h;
             Dictionary<string, string> res = Civil.Ask(owner, job, rec.Dwg, "ABLINK_RUN", req,
@@ -596,6 +616,7 @@ namespace ABBridgesRevit
             string excel = Civil.Get(res, "excel");
             string report = "";
             if (excel != "") rec.OpenExcel = Civil.Get(res, "open") == "1";
+            if (res.ContainsKey("bp")) rec.BasePoint = Civil.Get(res, "bp");
             if (excel != "")
             {
                 rec.Excel = excel;
@@ -634,7 +655,7 @@ namespace ABBridgesRevit
                 MessageBox.Show(owner, "The Excel of \"" + rec.Name + "\" is ready:\n" + excel + report +
                                        "\n\nCreate Deck, Substructure and Tendon read it when you choose \"" + rec.Name + "\".", "AB Bridges");
             }
-            return true;
+            return excel != "";
         }
     }
 

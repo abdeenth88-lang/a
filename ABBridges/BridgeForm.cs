@@ -53,6 +53,7 @@ namespace ABBridges
         internal static string LinkFolder = "";
         internal static string LinkJob = "", LinkDir = "";
         internal static bool LinkOpenExcel;
+        internal static string LinkBp = "";       // "E|N|Z" of this bridge, kept in Revit (not in the drawing)
         internal static List<LinkFam> LinkFams = new List<LinkFam>();
         internal static List<string> LinkPrev = new List<string>();
         internal static List<KeyValuePair<string, List<string>>> LinkChosen;   // set by Generate Excel
@@ -554,18 +555,37 @@ namespace ABBridges
         private void LoadBasePoint()
         {
             if (_tbBpE == null) return;
+            if (LinkMode)
+            {
+                string[] b = (LinkBp ?? "").Split('|');
+                _tbBpE.Text = b.Length == 3 ? b[0] : ""; _tbBpN.Text = b.Length == 3 ? b[1] : ""; _tbBpZ.Text = b.Length == 3 ? b[2] : "";
+                return;
+            }
             BasePt? bp = BasePointStore.Load(_db);
             _tbBpE.Text = bp.HasValue ? bp.Value.E.ToString("0.000", CI) : "";
             _tbBpN.Text = bp.HasValue ? bp.Value.N.ToString("0.000", CI) : "";
             _tbBpZ.Text = bp.HasValue ? bp.Value.Z.ToString("0.000", CI) : "";
         }
 
+        private static BasePt? LinkBasePt()
+        {
+            string[] b = (LinkBp ?? "").Split('|');
+            if (b.Length == 3 && TryNum(b[0], out double e) && TryNum(b[1], out double n) && TryNum(b[2], out double z)) return new BasePt(e, n, z);
+            return null;
+        }
+
         private void SaveBasePoint()
         {
             if (_tbBpE == null) return;
-            if (_tbBpE.Text.Trim() == "" && _tbBpN.Text.Trim() == "" && _tbBpZ.Text.Trim() == "") return;
+            if (_tbBpE.Text.Trim() == "" && _tbBpN.Text.Trim() == "" && _tbBpZ.Text.Trim() == "") { if (LinkMode) LinkBp = ""; return; }
             if (!TryNum(_tbBpE.Text, out double e) || !TryNum(_tbBpN.Text, out double n) || !TryNum(_tbBpZ.Text, out double z))
             { SetMessage("Base point: type E, N and Z as numbers.", true); return; }
+            if (LinkMode)
+            {
+                LinkBp = e.ToString("0.000", CI) + "|" + n.ToString("0.000", CI) + "|" + z.ToString("0.000", CI);
+                SetMessage($"Base point: E {e:0.000}  N {n:0.000}  Z {z:0.000} (goes into the Excel with Generate Excel).", false);
+                return;
+            }
             try
             {
                 using (_doc.LockDocument()) BasePointStore.Save(_db, new BasePt(e, n, z));
@@ -1983,7 +2003,7 @@ namespace ABBridges
                     DesignNames = designNames,
                     NglNames = nglNames,
                     Warnings = warn,
-                    BasePoint = BasePointStore.Load(_db),
+                    BasePoint = LinkMode ? LinkBasePt() : BasePointStore.Load(_db),
                     AxisSections = axisSections
                 };
                 Report.Write(path, data);

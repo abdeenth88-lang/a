@@ -96,6 +96,7 @@ namespace ABBridges
     public class LinkCommands
     {
         internal static string LastExcel;          // set by Generate Excel (BridgeForm)
+        private static string _lastLinkBridge;     // another bridge from Revit -> nothing of the last one is kept
 
         // %LOCALAPPDATA%\ABBridges\link (the same for Revit and Civil 3D; TEMP can differ between programs)
         private static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ABBridges", "link");
@@ -213,6 +214,9 @@ namespace ABBridges
             try
             {
                 Database db = doc.Database;
+                string bname = Get(req, "name");
+                if (!string.Equals(bname, _lastLinkBridge, StringComparison.OrdinalIgnoreCase)) BridgeSettings.Db = null;   // clean start
+                _lastLinkBridge = bname;
                 BridgeSettings.ResetIfOtherDrawing(db);
                 // the picks of the saved bridge (handles) go back into the AB Bridges setup
                 ObjectId One(string k) => Ids(db, Get(req, k)).FirstOrDefault();
@@ -237,6 +241,7 @@ namespace ABBridges
                 if (BridgeForm.LinkPrev.Count == 1 && BridgeForm.LinkPrev[0] == "") BridgeForm.LinkPrev.Clear();
                 BridgeForm.LinkChosen = null;
                 BridgeForm.LinkOpenExcel = Get(req, "openx") == "1";
+                BridgeForm.LinkBp = Get(req, "bp");
                 try
                 {
                     using (var form = new BridgeForm(doc))
@@ -255,6 +260,7 @@ namespace ABBridges
                 put("design", BridgeSettings.DesignIds); put("ngl", BridgeSettings.NglIds); put("roads", BridgeSettings.UnderIds);
                 put("left", BridgeSettings.LeftIds); put("right", BridgeSettings.RightIds); put("axes", BridgeSettings.AxisIds);
                 res["name"] = BridgeSettings.BridgeName ?? "";
+                res["bp"] = BridgeForm.LinkBp ?? "";
                 res["ok"] = "1";
                 if (!string.IsNullOrEmpty(LastExcel) && File.Exists(LastExcel))
                 {
