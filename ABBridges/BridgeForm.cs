@@ -764,7 +764,24 @@ namespace ABBridges
             string prompt = which == 0 ? "\nSelect the DESIGN surface(s) of the bridge: "
                           : which == 1 ? "\nSelect the NGL surface(s): "
                           : "\nSelect the road surface(s) that pass UNDER the bridge: ";
-            if (LinkMode) { ListSurfaces(which); return; }
+            if (LinkMode)
+            {
+                List<ObjectId> cur = which == 0 ? BridgeSettings.DesignIds : which == 1 ? BridgeSettings.NglIds : BridgeSettings.UnderIds;
+                string title = which == 0 ? "Design surface(s)" : which == 1 ? "NGL surface(s)" : "Roads below";
+                string hint = which == 0 ? "Click the design surface(s) of the bridge in the plan (inside or on the border), or tick them on the left."
+                            : which == 1 ? "Click the NGL surface(s) in the plan, or tick them on the left."
+                            : "Click the road surfaces that pass under the bridge, or tick them on the left (none if there are no roads).";
+                List<ObjectId> res;
+                try { res = DwgPicker.ChooseSurfaces(this, _doc, title, hint, cur.Where(Valid), which == 0 ? Theme.Edge : which == 1 ? Theme.Axis : Theme.Joint, PickContext()); }
+                catch (Exception ex) { SetMessage("Could not read the surfaces: " + ex.Message, true); return; }
+                if (res == null) return;
+                if (which == 0) BridgeSettings.DesignIds = res;
+                else if (which == 1) BridgeSettings.NglIds = res;
+                else BridgeSettings.UnderIds = res;
+                UpdateStatusLabels();
+                SetMessage($"{res.Count} surface(s) selected.", false);
+                return;
+            }
             var picked = new List<ObjectId>();
             int other = 0;
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))

@@ -17,7 +17,13 @@ namespace ABBridges
 {
     internal sealed class DwgPicker : Form
     {
-        private sealed class Item { public ObjectId Id; public string Layer; public PointF[] P; public RectangleF Box; }
+        private sealed class Item
+        {
+            public ObjectId Id; public string Layer; public List<PointF[]> Loops = new List<PointF[]>(); public RectangleF Box; public double Area;
+            public PointF[] P { set { Loops = new List<PointF[]> { value }; } }
+        }
+        private readonly List<Item> _ctx = new List<Item>();      // surfaces mode: alignment / edges / axes drawn for orientation
+        private bool _surf;
 
         private readonly List<Item> _items = new List<Item>();
         private readonly HashSet<ObjectId> _sel = new HashSet<ObjectId>();
@@ -46,8 +52,31 @@ namespace ABBridges
             }
         }
 
-        private DwgPicker(Database db, string title, string hint, string types, bool multi, IEnumerable<ObjectId> current, Color color, Dictionary<ObjectId, Color> context)
+        // surfaces: their borders in the plan, click on (or inside) a surface; the list on the left = the surface names
+        public static List<ObjectId> ChooseSurfaces(IWin32Window owner, Autodesk.AutoCAD.ApplicationServices.Document doc, string title, string hint,
+                                                    IEnumerable<ObjectId> current, Color color, Dictionary<ObjectId, Color> context)
         {
+            using (var f = new DwgPicker(doc, title, hint, current, color, context))
+            {
+                if (f._items.Count == 0)
+                {
+                    MessageBox.Show(owner, "There are no surfaces in this drawing.", "AB Bridges", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return null;
+                }
+                return f.ShowDialog(owner) == DialogResult.OK ? f.Selected : null;
+            }
+        }
+
+        private DwgPicker(Autodesk.AutoCAD.ApplicationServices.Document doc, string title, string hint, IEnumerable<ObjectId> current, Color color, Dictionary<ObjectId, Color> context)
+            : this(doc.Database, title, hint, null, true, current, color, context, doc) { }
+
+        private DwgPicker(Database db, string title, string hint, string types, bool multi, IEnumerable<ObjectId> current, Color color, Dictionary<ObjectId, Color> context)
+            : this(db, title, hint, types, multi, current, color, context, null) { }
+
+        private DwgPicker(Database db, string title, string hint, string types, bool multi, IEnumerable<ObjectId> current, Color color, Dictionary<ObjectId, Color> context,
+                          Autodesk.AutoCAD.ApplicationServices.Document surfDoc)
+        {
+            _surf = surfDoc != null;
             _multi = multi; _color = color;
             if (context != null) foreach (var kv in context) _context[kv.Key] = kv.Value;
             Text = "AB Bridges - " + title;
@@ -57,7 +86,7 @@ namespace ABBridges
             ShowInTaskbar = false;
             Brand.SetIcon(this);
 
-            ReadDwg(db, types);
+            if (_surf) ReadSurfaces(surfDoc, context); else ReadDwg(db, types);
             foreach (ObjectId id in current ?? Enumerable.Empty<ObjectId>()) if (_items.Any(i => i.Id == id)) _sel.Add(id);
 
             var head = new Panel { Dock = DockStyle.Top, Height = 46, BackColor = Theme.Navy };
@@ -67,7 +96,7 @@ namespace ABBridges
             var left = new Panel { Dock = DockStyle.Left, Width = 230, Padding = new Padding(8) };
             left.Controls.Add(_layers);
             _layers.Dock = DockStyle.Fill; _layers.CheckOnClick = true; _layers.BorderStyle = BorderStyle.FixedSingle; _layers.IntegralHeight = false;
-            left.Controls.Add(new Label { Text = multi ? "Layers (tick = all its objects)" : "Layers (tick = show only this layer)", Dock = DockStyle.Top, Height = 22, Font = Theme.Bold, ForeColor = Theme.Navy });
+            left.Controls.Add(new Label { Text = _surf ? "Surfaces (tick or click in the plan)" : multi ? "Layers (tick = all its objects)" : "Layers (tick = show only this layer)", Dock = DockStyle.Top, Height = 22, Font = Theme.Bold, ForeColor = Theme.Navy });
             foreach (var g in _items.GroupBy(i => i.Layer).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
                 _layers.Items.Add(new LayerRow { Name = g.Key, Count = g.Count() });
             _layers.ItemCheck += (s, e) => BeginInvoke((Action)(() => LayerChecked(e.Index)));
@@ -126,6 +155,93 @@ namespace ABBridges
                 }
                 tr.Commit();
             }
+        }
+
+        private void ReadSurfaces(Autodesk.AutoCAD.ApplicationServices.Document doc, Dictionary<ObjectId, Color> context)
+        {
+            Database db = doc.Database;
+            using (doc.LockDocument())
+            using (Transaction tr = db.TransactionManager.StartTransaction())
+            {
+                foreach (ObjectId id in Autodesk.Civil.ApplicationServices.CivilApplication.ActiveDocument.GetSurfaceIds())
+                {
+                    if (!BridgeSettings.Valid(id)) continue;
+                    if (!(tr.GetObject(id, OpenMode.ForRead) is Autodesk.Civil.DatabaseServices.Surface s)) continue;
+                    var it = new Item { Id = id, Layer = s.Name };
+                    // the border (Extract Border, read, then erased again - nothing stays in the drawing)
+                    try
+                    {
+                        var m = s.GetType().GetMethod("ExtractBorder", new[] { typeof(Autodesk.Civil.SurfaceExtractionSettingsType) });
+                        if (m != null && m.Invoke(s, new object[] { Autodesk.Civil.SurfaceExtractionSettingsType.Plan }) is ObjectIdCollection ids)
+                            foreach (ObjectId bid in ids)
+                            {
+                                if (tr.GetObject(bid, OpenMode.ForWrite) is Curve c)
+                                {
+                                    PointF[] p = Sample(c, 400);
+                                    if (p.Length >= 2) it.Loops.Add(p);
+                                    c.Erase();
+                                }
+                            }
+                    }
+                    catch { }
+                    if (it.Loops.Count == 0)
+                    {
+                        try
+                        {
+                            Extents3d e = s.GeometricExtents;
+                            it.Loops.Add(new[] { new PointF((float)e.MinPoint.X, (float)e.MinPoint.Y), new PointF((float)e.MaxPoint.X, (float)e.MinPoint.Y),
+                                                 new PointF((float)e.MaxPoint.X, (float)e.MaxPoint.Y), new PointF((float)e.MinPoint.X, (float)e.MaxPoint.Y),
+                                                 new PointF((float)e.MinPoint.X, (float)e.MinPoint.Y) });
+                        }
+                        catch { continue; }
+                    }
+                    var all = it.Loops.SelectMany(q => q).ToList();
+                    it.Box = RectangleF.FromLTRB(all.Min(q => q.X), all.Min(q => q.Y), all.Max(q => q.X), all.Max(q => q.Y));
+                    it.Area = it.Loops.Sum(l => Math.Abs(PolyArea(l)));
+                    _items.Add(it);
+                }
+                // alignment, edges, axes, centerline for orientation
+                foreach (var kv in context ?? new Dictionary<ObjectId, Color>())
+                {
+                    try
+                    {
+                        if (!BridgeSettings.Valid(kv.Key) || !(tr.GetObject(kv.Key, OpenMode.ForRead) is Curve c)) continue;
+                        PointF[] p = Sample(c);
+                        if (p.Length >= 2) _ctx.Add(new Item { Id = kv.Key, Layer = "", P = p });
+                    }
+                    catch { }
+                }
+                tr.Commit();
+            }
+        }
+
+        private static double PolyArea(PointF[] p)
+        {
+            double a = 0;
+            for (int i = 0; i + 1 < p.Length; i++) a += (double)p[i].X * p[i + 1].Y - (double)p[i + 1].X * p[i].Y;
+            return a / 2;
+        }
+
+        private static bool Inside(PointF[] poly, PointF w)
+        {
+            bool c = false;
+            for (int i = 0, j = poly.Length - 1; i < poly.Length; j = i++)
+                if (((poly[i].Y > w.Y) != (poly[j].Y > w.Y)) && (w.X < (poly[j].X - poly[i].X) * (w.Y - poly[i].Y) / (poly[j].Y - poly[i].Y + 1e-12) + poly[i].X)) c = !c;
+            return c;
+        }
+
+        private static PointF[] Sample(Curve c, int max)
+        {
+            double len = c.GetDistanceAtParameter(c.EndParam);
+            if (!(len > 1e-6)) return new PointF[0];
+            int n = Math.Max(2, Math.Min(max, (int)(len / 1.0)));
+            var res = new List<PointF>();
+            for (int i = 0; i <= n; i++)
+            {
+                Point3d q = c.GetPointAtDist(len * i / n);
+                res.Add(new PointF((float)q.X, (float)q.Y));
+            }
+            return res.ToArray();
         }
 
         private static PointF[] Sample(Curve c)
@@ -241,6 +357,15 @@ namespace ABBridges
                 foreach (Item it in _f._items)
                     if (_f._context.TryGetValue(it.Id, out Color c) && !_f._sel.Contains(it.Id))
                         using (var p = new Pen(Color.FromArgb(150, c), 2f) { DashStyle = DashStyle.Dash }) Draw(g, p, it);
+                foreach (Item it in _f._ctx)
+                    if (_f._context.TryGetValue(it.Id, out Color cc))
+                        using (var p = new Pen(Color.FromArgb(170, cc), 1.5f) { DashStyle = DashStyle.Dash }) Draw(g, p, it);
+                if (_f._surf)
+                    foreach (Item it in _f._items)
+                        if (_f._sel.Contains(it.Id))
+                            foreach (PointF[] loop in it.Loops)
+                                using (var b = new SolidBrush(Color.FromArgb(40, _f._color)))
+                                    try { g.FillPolygon(b, loop.Select(Px).ToArray()); } catch { }
                 using (var sel = new Pen(_f._color, 3f))
                     foreach (Item it in _f._items) if (_f._sel.Contains(it.Id)) Draw(g, sel, it);
                 if (_hot != null) using (var hp = new Pen(Theme.Accent, 3f)) Draw(g, hp, _hot);
@@ -250,8 +375,11 @@ namespace ABBridges
 
             private void Draw(Graphics g, Pen pen, Item it)
             {
-                var pts = it.P.Select(Px).ToArray();
-                try { g.DrawLines(pen, pts); } catch { }
+                foreach (PointF[] loop in it.Loops)
+                {
+                    var pts = loop.Select(Px).ToArray();
+                    try { g.DrawLines(pen, pts); } catch { }
+                }
             }
 
             private Item Hit(Point p)
@@ -259,11 +387,18 @@ namespace ABBridges
                 Item best = null; double bd = 7;
                 foreach (Item it in _f._items)
                 {
-                    for (int i = 0; i + 1 < it.P.Length; i++)
-                    {
-                        double d = SegDist(p, Px(it.P[i]), Px(it.P[i + 1]));
-                        if (d < bd) { bd = d; best = it; }
-                    }
+                    foreach (PointF[] loop in it.Loops)
+                        for (int i = 0; i + 1 < loop.Length; i++)
+                        {
+                            double d = SegDist(p, Px(loop[i]), Px(loop[i + 1]));
+                            if (d < bd) { bd = d; best = it; }
+                        }
+                }
+                if (best == null && _f._surf)
+                {
+                    // click inside a surface: the smallest one around the point
+                    PointF w = World(p);
+                    best = _f._items.Where(it => it.Box.Contains(w) && it.Loops.Any(l => Inside(l, w))).OrderBy(it => it.Area).FirstOrDefault();
                 }
                 return best;
             }
