@@ -155,6 +155,11 @@ namespace ABBridges
                 // the same AB Bridges dialog, over Revit (Civil 3D stays minimized); picks are made in a plan in the dialog
                 long.TryParse(Get(req, "owner"), out long owner);
                 BridgeForm.LinkMode = true;
+                BridgeForm.LinkFolder = Get(req, "folder");
+                BridgeForm.LinkFams = ReadFams(Get(req, "famfile"));
+                BridgeForm.LinkPrev = Get(req, "fams").Split(new[] { '|' }, StringSplitOptions.None).ToList();
+                if (BridgeForm.LinkPrev.Count == 1 && BridgeForm.LinkPrev[0] == "") BridgeForm.LinkPrev.Clear();
+                BridgeForm.LinkChosen = null;
                 try
                 {
                     using (var form = new BridgeForm(doc))
@@ -174,11 +179,49 @@ namespace ABBridges
                 put("left", BridgeSettings.LeftIds); put("right", BridgeSettings.RightIds); put("axes", BridgeSettings.AxisIds);
                 res["name"] = BridgeSettings.BridgeName ?? "";
                 res["ok"] = "1";
-                if (!string.IsNullOrEmpty(LastExcel) && File.Exists(LastExcel)) res["excel"] = LastExcel;
+                if (!string.IsNullOrEmpty(LastExcel) && File.Exists(LastExcel))
+                {
+                    res["excel"] = LastExcel;
+                    List<KeyValuePair<string, List<string>>> ch = BridgeForm.LinkChosen;
+                    if (ch != null)
+                    {
+                        res["famcount"] = ch.Count.ToString(CultureInfo.InvariantCulture);
+                        for (int i = 0; i < ch.Count; i++)
+                        {
+                            res["fam" + (i + 1)] = ch[i].Key;
+                            res["par" + (i + 1)] = string.Join("\u001e", ch[i].Value);
+                        }
+                    }
+                }
             }
             catch (System.Exception ex) { res["ok"] = "0"; res["message"] = ex.Message; }
             res["dwg"] = doc.Database.Filename ?? "";
             Answer(job, res);
+        }
+
+        // families of the Revit project: "F<tab>name<tab>adaptive points", then "P<tab>name<tab>header<tab>1|0" lines
+        private static List<LinkFam> ReadFams(string path)
+        {
+            var res = new List<LinkFam>();
+            try
+            {
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) return res;
+                LinkFam cur = null;
+                foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
+                {
+                    string[] p = line.Split('\t');
+                    if (p[0] == "F" && p.Length >= 3)
+                    {
+                        cur = new LinkFam { Name = p[1] };
+                        int.TryParse(p[2], out cur.Adaptive);
+                        res.Add(cur);
+                    }
+                    else if (p[0] == "P" && p.Length >= 4 && cur != null)
+                        cur.Pars.Add(new LinkPar { Name = p[1], Header = p[2], On = p[3] == "1" });
+                }
+            }
+            catch { }
+            return res;
         }
 
         // ---------------------------------------------------------------- picks

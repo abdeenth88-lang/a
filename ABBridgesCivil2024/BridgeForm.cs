@@ -18,7 +18,7 @@ using CivSurface = Autodesk.Civil.DatabaseServices.Surface;
 
 namespace ABBridges
 {
-    internal sealed class BridgeForm : Form
+    internal sealed partial class BridgeForm : Form
     {
         private static readonly CultureInfo CI = CultureInfo.InvariantCulture;
         private const string Version = "AB Bridges 2.0";
@@ -47,8 +47,13 @@ namespace ABBridges
         private NumericUpDown _nudSkew;
         private NiceButton _bPreview, _bNext, _bClose;
 
-        // opened from Revit (Civil 3D minimized): the picks are made in a plan inside the dialog, not in the drawing
+        // opened from Revit (Civil 3D minimized): the picks are made in a plan inside the dialog, not in the drawing.
+        // The bridge name and the Excel folder come from Revit (page 1 there); the last page is Parameters (Revit families).
         internal static bool LinkMode;
+        internal static string LinkFolder = "";
+        internal static List<LinkFam> LinkFams = new List<LinkFam>();
+        internal static List<string> LinkPrev = new List<string>();
+        internal static List<KeyValuePair<string, List<string>>> LinkChosen;   // set by Generate Excel
 
         private Dictionary<ObjectId, Color> PickContext()
         {
@@ -91,7 +96,10 @@ namespace ABBridges
         private FlowLayoutPanel _nearBoxes;      // one box per distance (D1, D2, ...)
         private NumericUpDown _nudNear;
         private Label _lbEdges;
-        private static readonly string[] PageNames = { "Setup", "Construction Joint", "Internal Diaphragm", "Roads Below", "Sections" };
+        private static readonly string[] PageNames0 = { "Setup", "Construction Joint", "Internal Diaphragm", "Roads Below", "Sections" };
+        private static string[] PageNames => LinkMode ? PageNames0.Concat(new[] { "Parameters" }).ToArray() : PageNames0;
+        private TabPage _tpPar;
+        private TabPage LastPage => LinkMode ? _tpPar : _tpSt;
 
         private void BuildUi()
         {
@@ -114,6 +122,11 @@ namespace ABBridges
             _tpSt = new TabPage("Sections");
             foreach (TabPage tp in new[] { _tpSetup, _tpCj, _tpId, _tpCross, _tpSt }) { tp.BackColor = Theme.Page; tp.Padding = new Padding(8); }
             _tabs.TabPages.AddRange(new[] { _tpSetup, _tpCj, _tpId, _tpCross, _tpSt });
+            if (LinkMode)
+            {
+                _tpPar = new TabPage("Parameters") { BackColor = Theme.Page, Padding = new Padding(8) };
+                _tabs.TabPages.Add(_tpPar);
+            }
             _tabs.Selecting += OnTabSelecting;
             _tabs.SelectedIndexChanged += (s, e) =>
             {
@@ -147,6 +160,7 @@ namespace ABBridges
             BuildSetup();
             BuildCj();
             BuildInternal();
+            if (LinkMode) BuildParams();
             BuildCross();
             BuildStations();
             _nav.SetActive(0);
@@ -280,6 +294,7 @@ namespace ABBridges
             top.Controls.Add(_tbName);
             _lbFile = new Label { Location = new Point(_tbName.Right + 12, 9), Size = new Size(620, 20), ForeColor = Color.DimGray, Font = Theme.Body, AutoEllipsis = true };
             top.Controls.Add(_lbFile);
+            if (LinkMode) { ln.Visible = false; _tbName.Visible = false; _lbFile.Left = 2; _lbFile.Width = 900; }
             _cbFeature = Chk("Draw feature lines", 2, 35); _cbFeature.Font = Theme.Body; _cbFeature.ForeColor = Color.Black; top.Controls.Add(_cbFeature);
             _cbReplace = Chk("Replace previous run", 160, 35); _cbReplace.Font = Theme.Body; _cbReplace.ForeColor = Color.Black; top.Controls.Add(_cbReplace);
 
@@ -718,7 +733,8 @@ namespace ABBridges
         private void UpdateFileLabel()
         {
             if (_lbFile == null || _tbName == null) return;
-            _lbFile.Text = "Excel file:  " + SafeName() + ".xlsx   (you choose where to save it when you press Generate Excel)";
+            _lbFile.Text = LinkMode ? "Bridge:  " + _tbName.Text.Trim() + "     Excel:  " + Path.Combine(LinkFolder ?? "", SafeName() + ".xlsx")
+                                    : "Excel file:  " + SafeName() + ".xlsx   (you choose where to save it when you press Generate Excel)";
         }
 
         // ================================================================ picking
@@ -1383,19 +1399,20 @@ namespace ABBridges
             else if (e.TabPage == _tpCross) RefreshCross();
             else if (e.TabPage == _tpId) { EnsureStations(false); FillId(); }
             else if (e.TabPage == _tpSt) EnsureStations(false);
+            else if (e.TabPage == _tpPar) EnsureStations(false);
         }
 
         private void UpdateButtons()
         {
             if (_bNext == null) return;
-            bool last = _tabs.SelectedTab == _tpSt;
+            bool last = _tabs.SelectedTab == LastPage;
             _bNext.Text = last ? "Generate Excel" : "Next →";
             AcceptButton = null;          // Enter only takes the typed value; Generate Excel only by its button
         }
 
         private void DoNext()
         {
-            if (_tabs.SelectedTab == _tpSt) { DoRun(); return; }
+            if (_tabs.SelectedTab == LastPage) { if (LinkMode) LinkChosen = ParamsChosen(); DoRun(); return; }
             _tabs.SelectedIndex = _tabs.SelectedIndex + 1;
         }
 
@@ -1925,6 +1942,19 @@ namespace ABBridges
         // where to save the Excel (Save As dialog); null when cancelled
         private string AskPath()
         {
+            if (LinkMode && !string.IsNullOrWhiteSpace(LinkFolder))
+            {
+                try { Directory.CreateDirectory(LinkFolder); }
+                catch (Exception ex) { MessageBox.Show(this, "The Excel folder cannot be used: " + ex.Message, "AB Bridges"); return null; }
+                string lp = Path.Combine(LinkFolder, SafeName() + ".xlsx");
+                if (File.Exists(lp) && IsLocked(lp))
+                {
+                    MessageBox.Show(this, "This file is open in Excel. Close it first, then press Generate Excel again.\n" + lp, "AB Bridges", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return null;
+                }
+                BridgeSettings.OutputFolder = LinkFolder;
+                return lp;
+            }
             while (true)
             {
                 using (var dlg = new SaveFileDialog

@@ -1,15 +1,17 @@
-// AB Bridges for Revit - Civil Link: works with Civil 3D (same PC) from inside Revit.
-//   Civil 3D Setup : saved bridges (name -> DWG, every pick, Excel, families). "Open AB Bridges" sends ABLINK_RUN to the
-//                    running Civil 3D (kept minimized): the same AB Bridges dialog opens over Revit with the picks of the
-//                    bridge (picks in a plan inside the dialog); when it closes the picks and the Excel path come back.
-//   Families       : per bridge, all families are chosen and written to the Parameters sheet in one go.
-//   Bridge chooser : Create Deck, Substructure, Tendon Excel and Draw Tendon ask which saved bridge (its Excel is used).
-// Exchange: %TEMP%\ABBridges\link\<job>.req (Revit) / <job>.res (Civil), lines "key=value", lists with "|".
+// AB Bridges for Revit - Civil Link: works with Civil 3D (same PC, kept minimized) from inside Revit.
+//   Page 1 (Revit)  : bridge name (saved in this project), Civil DWG, Excel folder -> Next
+//   Pages 2.. (Civil): the same AB Bridges dialog (Setup, Construction Joint, Internal Diaphragm, Roads Below, Sections)
+//                     over Revit, last page Parameters (the families of this project). Generate Excel writes
+//                     <folder>\<name>.xlsx; back in Revit the Parameters sheet is written into the same Excel.
+//   Bridge chooser  : Create Deck, Substructure, Tendon Excel and Draw Tendon ask which saved bridge; its Excel is read
+//                     again every time (edits made in the Excel are taken).
+// Exchange: %TEMP%\ABBridges\link\<job>.req (Revit) / <job>.res (Civil) / <job>.fam (families), lines "key=value".
 
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -27,25 +29,111 @@ using TextBox = System.Windows.Forms.TextBox;
 using Label = System.Windows.Forms.Label;
 using Button = System.Windows.Forms.Button;
 using ComboBox = System.Windows.Forms.ComboBox;
-using GroupBox = System.Windows.Forms.GroupBox;
+using Panel = System.Windows.Forms.Panel;
+using Control = System.Windows.Forms.Control;
+using ProgressBar = System.Windows.Forms.ProgressBar;
 
 namespace ABBridgesRevit
 {
+    // ================================================================ look of the Civil 3D dialog
+    internal static class LinkTheme
+    {
+        public static readonly Color Navy = Brand.Navy, Accent = Brand.Accent;
+        public static readonly Color Page = Color.FromArgb(247, 248, 250);
+        public static readonly Font Body = new Font("Segoe UI", 9f);
+        public static readonly Font Bold = new Font("Segoe UI Semibold", 9.5f);
+
+        public static Form NewForm(string title, string page, int w, int h)
+        {
+            var f = new Form
+            {
+                Text = "AB Bridges - " + title, FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                StartPosition = FormStartPosition.CenterScreen, ClientSize = new Size(w, h), Font = Body, BackColor = Page
+            };
+            Brand.AddHeader(f, page);
+            return f;
+        }
+
+        public static Label Lbl(string text, int x, int y, int w = 110) =>
+            new Label { Text = text, Location = new Point(x, y + 4), Size = new Size(w, 20), Font = Bold, ForeColor = Navy };
+    }
+
+    internal enum LinkLook { Normal, Primary, Accent, Danger }
+
+    // the rounded flat button of the Civil 3D dialog
+    internal sealed class LinkButton : Button
+    {
+        private bool _hot, _down;
+        public LinkLook Look;
+
+        public LinkButton(string text, int x, int y, int w, LinkLook look = LinkLook.Normal)
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
+            FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0;
+            Font = new Font("Segoe UI Semibold", 9f); Cursor = Cursors.Hand;
+            Text = text; Location = new Point(x, y); Size = new Size(w, 28); Look = look; BackColor = Color.Transparent;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { _hot = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hot = false; _down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { _down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent?.BackColor ?? Color.White);
+            Color fill, line, text;
+            switch (Look)
+            {
+                case LinkLook.Primary: fill = LinkTheme.Navy; line = LinkTheme.Navy; text = Color.White; break;
+                case LinkLook.Accent: fill = LinkTheme.Accent; line = LinkTheme.Accent; text = Color.White; break;
+                case LinkLook.Danger: fill = Color.White; line = Color.FromArgb(200, 70, 60); text = Color.FromArgb(190, 50, 40); break;
+                default: fill = Color.White; line = Color.FromArgb(120, 142, 170); text = LinkTheme.Navy; break;
+            }
+            bool plain = Look == LinkLook.Normal || Look == LinkLook.Danger;
+            if (!Enabled) { fill = Color.FromArgb(238, 240, 243); line = Color.FromArgb(210, 214, 220); text = Color.FromArgb(160, 166, 175); }
+            else if (_down) fill = Mix(fill, LinkTheme.Navy, plain ? 0.18f : 0.25f);
+            else if (_hot) fill = plain ? Color.FromArgb(234, 240, 248) : Mix(fill, Color.White, 0.15f);
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (GraphicsPath p = Round(r, 5))
+            {
+                using (var b = new SolidBrush(fill)) g.FillPath(b, p);
+                using (var pen = new Pen(line)) g.DrawPath(pen, p);
+            }
+            TextRenderer.DrawText(g, Text, Font, r, text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        }
+
+        private static Color Mix(Color a, Color b, float t) =>
+            Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+
+        private static GraphicsPath Round(Rectangle r, int rad)
+        {
+            var p = new GraphicsPath(); int d = rad * 2;
+            p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure(); return p;
+        }
+    }
+
     // ================================================================ one saved bridge
     internal sealed class BridgeRec
     {
-        public string Name = "", Dwg = "", Excel = "";
+        public string Name = "", Dwg = "", Folder = "", Excel = "";
         public Dictionary<string, string> Handles = new Dictionary<string, string>();   // what -> "h1|h2"
-        public Dictionary<string, string> Labels = new Dictionary<string, string>();    // what -> text shown
         public List<string> Families = new List<string>();
 
         private const char Sep = '\u001f';
 
+        public string ExcelPath => Folder == "" ? Excel : Path.Combine(Folder, SafeName(Name) + ".xlsx");
+
+        public static string SafeName(string n) => string.Concat((string.IsNullOrWhiteSpace(n) ? "Bridge" : n.Trim()).Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
+
         public string Pack()
         {
-            var parts = new List<string> { "name=" + Clean(Name), "dwg=" + Clean(Dwg), "excel=" + Clean(Excel), "fams=" + string.Join("|", Families.Select(Clean)) };
+            var parts = new List<string> { "name=" + Clean(Name), "dwg=" + Clean(Dwg), "folder=" + Clean(Folder), "excel=" + Clean(Excel), "fams=" + string.Join("|", Families.Select(Clean)) };
             foreach (var kv in Handles) parts.Add("h." + kv.Key + "=" + Clean(kv.Value));
-            foreach (var kv in Labels) parts.Add("l." + kv.Key + "=" + Clean(kv.Value));
             return string.Join(Sep.ToString(), parts);
         }
 
@@ -59,13 +147,27 @@ namespace ABBridgesRevit
                 string k = p.Substring(0, i), v = p.Substring(i + 1);
                 if (k == "name") r.Name = v;
                 else if (k == "dwg") r.Dwg = v;
+                else if (k == "folder") r.Folder = v;
                 else if (k == "excel") r.Excel = v;
                 else if (k == "fams") r.Families = v.Split(new[] { '|' }, StringSplitOptions.None).ToList();
                 else if (k.StartsWith("h.")) r.Handles[k.Substring(2)] = v;
-                else if (k.StartsWith("l.")) r.Labels[k.Substring(2)] = v;
             }
             if (r.Families.Count == 1 && r.Families[0] == "") r.Families.Clear();
             return r;
+        }
+
+        public string PicksText()
+        {
+            int N(string k) => Handles.TryGetValue(k, out string h) ? h.Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Length : 0;
+            var parts = new List<string>();
+            if (N("alignment") > 0) parts.Add("alignment");
+            if (N("design") > 0) parts.Add("design " + N("design"));
+            if (N("ngl") > 0) parts.Add("NGL " + N("ngl"));
+            if (N("left") + N("right") > 0) parts.Add($"edges {N("left")}+{N("right")}");
+            if (N("axes") > 0) parts.Add("axes " + N("axes"));
+            if (N("centerline") > 0) parts.Add("centerline");
+            if (N("roads") > 0) parts.Add("roads " + N("roads"));
+            return parts.Count == 0 ? "nothing picked yet" : string.Join(" · ", parts);
         }
 
         private static string Clean(string s) => (s ?? "").Replace(Sep, ' ').Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
@@ -87,10 +189,10 @@ namespace ABBridgesRevit
 
         public static string Current(Document doc) => AbStore.Load(doc).TryGetValue(CurrentKey, out string v) ? v : "";
 
-        public static void Save(Document doc, BridgeRec r, bool makeCurrent = true) => Edit(doc, "AB Bridges - save bridge", map =>
+        public static void Save(Document doc, BridgeRec r) => Edit(doc, "AB Bridges - save bridge", map =>
         {
             map[Prefix + r.Name.Trim()] = r.Pack();
-            if (makeCurrent) map[CurrentKey] = r.Name.Trim();
+            map[CurrentKey] = r.Name.Trim();
         });
 
         public static void Delete(Document doc, string name) => Edit(doc, "AB Bridges - delete bridge", map =>
@@ -103,14 +205,17 @@ namespace ABBridgesRevit
         public static void Use(Document doc, BridgeRec r)
         {
             if (r == null) return;
+            string x = ExcelOf(r);
             Edit(doc, "AB Bridges - use bridge", map =>
             {
                 map[CurrentKey] = r.Name.Trim();
-                if (File.Exists(r.Excel)) map["SUB|EXCEL"] = r.Excel;
+                if (x != null) map["SUB|EXCEL"] = x;
             });
-            if (File.Exists(r.Excel)) { CreateForm.LastExcel = r.Excel; ParamsForm.LastExcel = r.Excel; }
+            if (x != null) { CreateForm.LastExcel = x; ParamsForm.LastExcel = x; }
             if (r.Families.Count > 0) ParamsForm.LastFamilies = new List<string>(r.Families);
         }
+
+        public static string ExcelOf(BridgeRec r) => r == null ? null : File.Exists(r.ExcelPath) ? r.ExcelPath : File.Exists(r.Excel) ? r.Excel : null;
 
         private static void Edit(Document doc, string name, Action<Dictionary<string, string>> change)
         {
@@ -135,16 +240,12 @@ namespace ABBridgesRevit
 
         [DllImport("ole32.dll")] private static extern int CLSIDFromProgID([MarshalAs(UnmanagedType.LPWStr)] string progId, out Guid clsid);
         [DllImport("oleaut32.dll", PreserveSig = false)] private static extern void GetActiveObject(ref Guid clsid, IntPtr reserved, [MarshalAs(UnmanagedType.IUnknown)] out object obj);
-        [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
-        [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);
 
         private static object Running()
         {
             if (CLSIDFromProgID("AutoCAD.Application", out Guid id) != 0) return null;
             try { GetActiveObject(ref id, IntPtr.Zero, out object o); return o; } catch { return null; }
         }
-
-        public static bool IsRunning() => Process.GetProcessesByName("acad").Any();
 
         // Civil 3D is busy (a dialog, a drawing opening ...): COM answers "call rejected" -> try again
         private static T Retry<T>(Func<T> f)
@@ -156,12 +257,12 @@ namespace ABBridgesRevit
             }
         }
 
-        private static void Send(string dwg, string command, bool front, Action<string> fail)
+        private static void Send(string dwg, string command, Action<string> fail)
         {
             try
             {
                 dynamic acad = Running();
-                if (acad == null) { fail("Civil 3D is not running. Start Civil 3D (with the AB Bridges add-in loaded) and try again."); return; }
+                if (acad == null) { fail("Civil 3D is not running. Start Civil 3D (with the AB Bridges add-in loaded), minimize it and try again."); return; }
                 dynamic doc = null;
                 if (!string.IsNullOrWhiteSpace(dwg))
                 {
@@ -171,7 +272,7 @@ namespace ABBridgesRevit
                     {
                         dynamic d = Retry<object>(() => docs.Item(i));
                         string full = Retry(() => (string)d.FullName) ?? "";
-                        if (string.Equals(Path.GetFullPath(full == "" ? "x" : full), Path.GetFullPath(dwg), StringComparison.OrdinalIgnoreCase)) doc = d;
+                        if (full != "" && string.Equals(Path.GetFullPath(full), Path.GetFullPath(dwg), StringComparison.OrdinalIgnoreCase)) doc = d;
                     }
                     if (doc == null)
                     {
@@ -181,28 +282,20 @@ namespace ABBridgesRevit
                     try { Retry<object>(() => { acad.ActiveDocument = doc; return null; }); } catch { }
                 }
                 else doc = Retry<object>(() => acad.ActiveDocument);
-                if (front)
-                    try
-                    {
-                        IntPtr h = new IntPtr(Convert.ToInt64(Retry<object>(() => acad.HWND)));
-                        ShowWindow(h, 9); SetForegroundWindow(h);
-                    }
-                    catch { }
                 Retry<object>(() => { doc.SendCommand(command); return null; });
             }
             catch (Exception ex) { fail("Could not reach Civil 3D: " + ex.Message); }
         }
 
         // writes the request, sends the command, waits (dialog with Cancel) for the answer. null = cancelled / failed.
-        public static Dictionary<string, string> Ask(IWin32Window owner, string dwg, string command, Dictionary<string, string> req, string waitText, bool front = false)
+        public static Dictionary<string, string> Ask(IWin32Window owner, string job, string dwg, string command, Dictionary<string, string> req, string waitText)
         {
-            string job = "J" + DateTime.Now.ToString("yyyyMMddHHmmssfff");
             string reqPath = Path.Combine(Dir, job + ".req"), resPath = Path.Combine(Dir, job + ".res");
             try { req["owner"] = Process.GetCurrentProcess().MainWindowHandle.ToInt64().ToString(); } catch { }
             File.WriteAllLines(reqPath, req.Select(kv => kv.Key + "=" + (kv.Value ?? "").Replace("\r", " ").Replace("\n", "\\n")), Encoding.UTF8);
 
             string error = null;
-            var th = new Thread(() => Send(dwg, command + " " + job + " ", front, e => error = e)) { IsBackground = true };
+            var th = new Thread(() => Send(dwg, command + " " + job + " ", e => error = e)) { IsBackground = true };
             th.SetApartmentState(ApartmentState.STA);
             th.Start();
 
@@ -241,12 +334,13 @@ namespace ABBridgesRevit
         {
             Text = "AB Bridges - Civil 3D";
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(420, 130); TopMost = true;
-            Font = new Font("Segoe UI", 9.5f);
-            Controls.Add(new Label { Text = "Waiting for Civil 3D …", Font = new Font("Segoe UI", 11f, FontStyle.Bold), Location = new Point(16, 14), AutoSize = true });
-            Controls.Add(new Label { Text = text, Location = new Point(16, 44), Size = new Size(390, 44) });
-            var cancel = new Button { Text = "Cancel", Location = new Point(316, 92), Size = new Size(90, 28), DialogResult = DialogResult.Cancel };
+            StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(460, 120);
+            Font = LinkTheme.Body; BackColor = LinkTheme.Page;
+            Controls.Add(new Label { Text = "Waiting for the AB Bridges dialog …", Font = new Font("Segoe UI Semibold", 11f), ForeColor = LinkTheme.Navy, Location = new Point(16, 12), AutoSize = true });
+            Controls.Add(new Label { Text = text, Location = new Point(16, 42), Size = new Size(430, 36), ForeColor = Color.DimGray });
+            var cancel = new LinkButton("Cancel", 354, 84, 92) { DialogResult = DialogResult.Cancel };
             Controls.Add(cancel); CancelButton = cancel;
+            Brand.AddHeader(this, "Civil 3D");
             _timer = new System.Windows.Forms.Timer { Interval = 300 };
             _timer.Tick += (s, e) =>
             {
@@ -254,138 +348,151 @@ namespace ABBridgesRevit
                 if (err != null) { _timer.Stop(); Error = err; DialogResult = DialogResult.Abort; Close(); return; }
                 if (File.Exists(resPath)) { _timer.Stop(); DialogResult = DialogResult.OK; Close(); }
             };
-            Shown += (s, e) => { TopMost = false; _timer.Start(); };
+            Shown += (s, e) => _timer.Start();
             FormClosed += (s, e) => _timer.Stop();
         }
     }
 
-    // ================================================================ Civil 3D Setup dialog
-    internal sealed class CivilSetupForm : Form
+    // ================================================================ families of the project (read once per session)
+    internal static class LinkFamilies
     {
-        private static readonly Color Navy = Color.FromArgb(31, 58, 95);
-        private static readonly string[] Picks = { "alignment", "design", "ngl", "edges", "axes", "centerline", "roads" };
-        private static readonly string[] Titles = { "Alignment", "Design surface(s)", "NGL surface(s)", "Edges", "Axes", "Centerline", "Roads below" };
+        private static readonly Dictionary<string, FamInfo> Cache = new Dictionary<string, FamInfo>();
 
+        private static string Key(Document doc, string fam) => doc.PathName + "|" + doc.Title + "|" + fam;
+
+        public static List<FamInfo> ReadAll(Document doc, IWin32Window owner)
+        {
+            var fams = ReadParams.Fams(doc);
+            var res = new List<FamInfo>();
+            Form prog = null; ProgressBar bar = null; Label lb = null;
+            try
+            {
+                if (fams.Any(f => !Cache.ContainsKey(Key(doc, f.Name))))
+                {
+                    prog = LinkTheme.NewForm("reading families", "Parameters", 440, 90);
+                    lb = new Label { Location = new Point(14, BrandHeader.Height0 + 12), Size = new Size(412, 20), Font = LinkTheme.Body };
+                    bar = new ProgressBar { Location = new Point(14, BrandHeader.Height0 + 40), Size = new Size(412, 18), Maximum = Math.Max(1, fams.Count) };
+                    prog.Controls.Add(lb); prog.Controls.Add(bar);
+                    prog.Show(owner); System.Windows.Forms.Application.DoEvents();
+                }
+                for (int i = 0; i < fams.Count; i++)
+                {
+                    FamItem it = fams[i];
+                    string k = Key(doc, it.Name);
+                    if (!Cache.TryGetValue(k, out FamInfo info))
+                    {
+                        if (lb != null) { lb.Text = $"Reading the families of the project ({i + 1} / {fams.Count}):  {it.Name}"; bar.Value = i; System.Windows.Forms.Application.DoEvents(); }
+                        try { info = FamilyReader.Read(doc, (Family)it.Family); } catch { info = new FamInfo { Name = it.Name }; }
+                        Cache[k] = info;
+                    }
+                    res.Add(info);
+                }
+            }
+            finally { prog?.Close(); prog?.Dispose(); }
+            return res;
+        }
+
+        public static FamInfo Get(Document doc, string name) => Cache.TryGetValue(Key(doc, name), out FamInfo f) ? f : null;
+
+        public static void WriteFile(string path, List<FamInfo> fams)
+        {
+            var sb = new StringBuilder();
+            string C(string s) => (s ?? "").Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
+            foreach (FamInfo f in fams)
+            {
+                sb.Append("F\t").Append(C(f.Name)).Append('\t').Append(f.AdaptivePoints).Append('\n');
+                var on = new HashSet<string>(ParamSelection.Get(f));
+                foreach (FamParam p in f.Choosable)
+                    sb.Append("P\t").Append(C(p.Name)).Append('\t').Append(C(p.Header)).Append('\t').Append(on.Contains(p.Name) ? "1" : "0").Append('\n');
+            }
+            File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
+        }
+    }
+
+    // ================================================================ page 1: Bridge (Revit)
+    internal sealed class BridgePageForm : Form
+    {
         private readonly Document _doc;
-        private BridgeRec _rec = new BridgeRec();
         private readonly ComboBox _cbName;
-        private readonly TextBox _tbDwg, _tbExcel;
-        private readonly Label _lbState, _lbFams;
-        private readonly Dictionary<string, TextBox> _rows = new Dictionary<string, TextBox>();
+        private readonly TextBox _tbDwg, _tbFolder;
+        private readonly Label _lbExcel, _lbInfo;
 
-        public CivilSetupForm(Document doc)
+        public BridgePageForm(Document doc)
         {
             _doc = doc;
-            Text = "AB Bridges - Civil 3D Setup";
+            Text = "AB Bridges - Revit link";
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(640, 560);
-            Font = new Font("Segoe UI", 9.5f);
+            StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(680, 250);
+            Font = LinkTheme.Body; BackColor = LinkTheme.Page;
 
-            int y = 14;
-            Controls.Add(new Label { Text = "Bridge", Location = new Point(14, y + 4), AutoSize = true, Font = new Font(Font, FontStyle.Bold) });
-            _cbName = new ComboBox { Location = new Point(110, y), Size = new Size(260, 26), DropDownStyle = ComboBoxStyle.DropDown };
-            _cbName.SelectionChangeCommitted += (s, e) => LoadRec(_cbName.SelectedItem as string);
+            int y = 18;
+            Controls.Add(LinkTheme.Lbl("Bridge", 16, y));
+            _cbName = new ComboBox { Location = new Point(130, y), Size = new Size(420, 26), DropDownStyle = ComboBoxStyle.DropDown, Font = LinkTheme.Body };
+            _cbName.SelectionChangeCommitted += (s, e) => BeginInvoke((Action)(() => LoadRec(_cbName.Text)));
+            _cbName.TextChanged += (s, e) => UpdateExcel();
             Controls.Add(_cbName);
-            Controls.Add(Btn("Save", 380, y, 70, (s, e) => SaveRec(true)));
-            Controls.Add(Btn("New", 456, y, 70, (s, e) => { _rec = new BridgeRec(); _cbName.Text = ""; Fill(); }));
-            Controls.Add(Btn("Delete", 532, y, 90, (s, e) => DeleteRec()));
-            y += 32;
-            _lbState = new Label { Location = new Point(110, y), Size = new Size(510, 20), ForeColor = Color.DimGray };
-            Controls.Add(_lbState);
-            y += 26;
+            var del = new LinkButton("Delete", 558, y - 1, 104, LinkLook.Danger);
+            del.Click += (s, e) => DeleteRec();
+            Controls.Add(del);
+            y += 40;
 
-            Controls.Add(new Label { Text = "Civil DWG", Location = new Point(14, y + 4), AutoSize = true });
-            _tbDwg = new TextBox { Location = new Point(110, y), Size = new Size(416, 26) };
-            _tbDwg.Leave += (s, e) => { _rec.Dwg = _tbDwg.Text.Trim(); AutoSave(); };
+            Controls.Add(LinkTheme.Lbl("Civil DWG", 16, y));
+            _tbDwg = new TextBox { Location = new Point(130, y), Size = new Size(420, 26), Font = LinkTheme.Body };
             Controls.Add(_tbDwg);
-            Controls.Add(Btn("Browse…", 532, y, 90, (s, e) => Browse(_tbDwg, "Civil 3D drawing|*.dwg", v => _rec.Dwg = v)));
+            var bd = new LinkButton("Browse…", 558, y - 1, 104);
+            bd.Click += (s, e) => { using (var d = new OpenFileDialog { Filter = "Civil 3D drawing (*.dwg)|*.dwg" }) { try { if (File.Exists(_tbDwg.Text)) d.InitialDirectory = Path.GetDirectoryName(_tbDwg.Text); } catch { } if (d.ShowDialog(this) == DialogResult.OK) _tbDwg.Text = d.FileName; } };
+            Controls.Add(bd);
+            y += 40;
+
+            Controls.Add(LinkTheme.Lbl("Excel folder", 16, y));
+            _tbFolder = new TextBox { Location = new Point(130, y), Size = new Size(420, 26), Font = LinkTheme.Body };
+            _tbFolder.TextChanged += (s, e) => UpdateExcel();
+            Controls.Add(_tbFolder);
+            var bf = new LinkButton("Browse…", 558, y - 1, 104);
+            bf.Click += (s, e) => { using (var d = new FolderBrowserDialog { Description = "Folder of the bridge Excel", SelectedPath = Directory.Exists(_tbFolder.Text) ? _tbFolder.Text : "" }) if (d.ShowDialog(this) == DialogResult.OK) _tbFolder.Text = d.SelectedPath; };
+            Controls.Add(bf);
             y += 36;
 
-            var g = new GroupBox { Text = "Picks (made in the AB Bridges dialog)", Location = new Point(10, y), Size = new Size(616, 30 + Picks.Length * 26) };
-            Controls.Add(g);
-            for (int i = 0; i < Picks.Length; i++)
-            {
-                int gy = 22 + i * 26;
-                g.Controls.Add(new Label { Text = Titles[i], Location = new Point(10, gy), Size = new Size(130, 20) });
-                var tb = new TextBox { Location = new Point(142, gy - 2), Size = new Size(462, 24), ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = SystemColors.Control };
-                g.Controls.Add(tb); _rows[Picks[i]] = tb;
-            }
-            y += g.Height + 12;
+            _lbExcel = new Label { Location = new Point(130, y), Size = new Size(532, 20), ForeColor = Color.DimGray, AutoEllipsis = true };
+            Controls.Add(_lbExcel);
+            y += 22;
+            _lbInfo = new Label { Location = new Point(130, y), Size = new Size(532, 20), ForeColor = Color.DimGray, AutoEllipsis = true };
+            Controls.Add(_lbInfo);
 
-            Controls.Add(new Label { Text = "Excel", Location = new Point(14, y + 4), AutoSize = true });
-            _tbExcel = new TextBox { Location = new Point(110, y), Size = new Size(320, 26) };
-            _tbExcel.Leave += (s, e) => { _rec.Excel = _tbExcel.Text.Trim(); AutoSave(); };
-            Controls.Add(_tbExcel);
-            Controls.Add(Btn("Browse…", 436, y, 90, (s, e) => Browse(_tbExcel, "Excel|*.xlsx", v => _rec.Excel = v)));
-            Controls.Add(Btn("Open", 532, y, 90, (s, e) => OpenExcel(this, _rec.Excel)));
-            y += 36;
+            var foot = new Panel { Dock = DockStyle.Bottom, Height = 46, BackColor = Color.White };
+            var openX = new LinkButton("Open Excel", 14, 9, 110);
+            openX.Click += (s, e) => OpenExcel(this, BridgeStore.ExcelOf(BridgeStore.Get(_doc, _cbName.Text.Trim())));
+            var next = new LinkButton("Next  ›", 0, 9, 120, LinkLook.Primary) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            next.Click += (s, e) => Next();
+            var close = new LinkButton("Close", 0, 9, 90) { Anchor = AnchorStyles.Top | AnchorStyles.Right, DialogResult = DialogResult.Cancel };
+            foot.Controls.AddRange(new Control[] { openX, next, close });
+            foot.Layout += (s, e) => { close.Left = foot.Width - 102; next.Left = close.Left - 128; };
+            Controls.Add(foot);
+            CancelButton = close;
+            Brand.AddHeader(this, "1  Bridge");
 
-            Controls.Add(new Label { Text = "Families", Location = new Point(14, y + 4), AutoSize = true });
-            _lbFams = new Label { Location = new Point(110, y + 4), Size = new Size(320, 20), ForeColor = Color.DimGray };
-            Controls.Add(_lbFams);
-            Controls.Add(Btn("Read parameters…", 436, y, 186, (s, e) => Families()));
-            y += 44;
-
-            var run = new Button { Text = "Open AB Bridges", Location = new Point(14, y), Size = new Size(220, 36), BackColor = Navy, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = new Font(Font, FontStyle.Bold) };
-            run.Click += (s, e) => { if (RunInCivil.Run(this, _doc, _rec, SaveRec)) Fill(); };
-            Controls.Add(run);
-            var close = new Button { Text = "Close", Location = new Point(532, y + 4), Size = new Size(90, 30), DialogResult = DialogResult.Cancel };
-            Controls.Add(close); CancelButton = close;
-            ClientSize = new Size(640, y + 52);
-
-            ReloadNames();
+            foreach (BridgeRec r in BridgeStore.All(doc)) _cbName.Items.Add(r.Name);
             string cur = BridgeStore.Current(doc);
-            if (cur != "" && BridgeStore.Get(doc, cur) != null) LoadRec(cur); else Fill();
+            if (BridgeStore.Get(doc, cur) != null) LoadRec(cur); else UpdateExcel();
         }
-
-        private static Button Btn(string text, int x, int y, int w, EventHandler click)
-        {
-            var b = new Button { Text = text, Location = new Point(x, y), Size = new Size(w, 28) };
-            b.Click += click;
-            return b;
-        }
-
-        private void ReloadNames()
-        {
-            string t = _cbName.Text;
-            _cbName.Items.Clear();
-            foreach (BridgeRec r in BridgeStore.All(_doc)) _cbName.Items.Add(r.Name);
-            _cbName.Text = t;
-        }
-
-        private bool Saved => _rec.Name != "" && BridgeStore.Get(_doc, _rec.Name) != null;
 
         private void LoadRec(string name)
         {
             BridgeRec r = BridgeStore.Get(_doc, name);
             if (r == null) return;
-            _rec = r; _cbName.Text = r.Name;
-            BridgeStore.Use(_doc, r);
-            Fill();
+            _cbName.Text = r.Name; _tbDwg.Text = r.Dwg; _tbFolder.Text = r.Folder != "" ? r.Folder : (File.Exists(r.Excel) ? Path.GetDirectoryName(r.Excel) : "");
+            UpdateExcel();
         }
 
-        private void Fill()
+        private void UpdateExcel()
         {
-            _tbDwg.Text = _rec.Dwg; _tbExcel.Text = _rec.Excel;
-            foreach (string w in Picks) _rows[w].Text = _rec.Labels.TryGetValue(w, out string l) && l != "" ? l : "not set";
-            _lbFams.Text = _rec.Families.Count(f => f != "") == 0 ? "none chosen" : string.Join(", ", _rec.Families.Where(f => f != ""));
-            _lbState.Text = Saved ? "Saved in this Revit project - changes are saved at once." : "Not saved yet: type a name and press Save.";
-        }
-
-        private bool SaveRec(bool ask)
-        {
+            if (_lbExcel == null || _tbFolder == null || _lbInfo == null) return;
             string name = _cbName.Text.Trim();
-            if (name == "") { MessageBox.Show(this, "Type a name for the bridge first.", "AB Bridges"); return false; }
-            if (ask && name != _rec.Name && BridgeStore.Get(_doc, name) != null &&
-                MessageBox.Show(this, $"\"{name}\" is already saved. Replace it?", "AB Bridges", MessageBoxButtons.YesNo) != DialogResult.Yes) return false;
-            _rec.Name = name; _rec.Dwg = _tbDwg.Text.Trim(); _rec.Excel = _tbExcel.Text.Trim();
-            BridgeStore.Save(_doc, _rec);
-            BridgeStore.Use(_doc, _rec);
-            ReloadNames(); Fill();
-            return true;
+            _lbExcel.Text = name == "" ? "Type a bridge name (it is also the name of the Excel)." : "Excel:  " + Path.Combine(_tbFolder.Text.Trim(), BridgeRec.SafeName(name) + ".xlsx");
+            BridgeRec r = BridgeStore.Get(_doc, name);
+            _lbInfo.Text = r == null ? (name == "" ? "" : "New bridge - it is saved in this Revit project when you press Next.")
+                                     : "Saved:  " + r.PicksText() + (r.Families.Count(f => f != "") > 0 ? "   ·   families " + r.Families.Count(f => f != "") : "");
         }
-
-        private void AutoSave() { if (Saved) { BridgeStore.Save(_doc, _rec); Fill(); } }
 
         private void DeleteRec()
         {
@@ -393,46 +500,90 @@ namespace ABBridgesRevit
             if (BridgeStore.Get(_doc, name) == null) return;
             if (MessageBox.Show(this, $"Delete the saved bridge \"{name}\"?\n(The Excel file and the drawing are not touched.)", "AB Bridges", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             BridgeStore.Delete(_doc, name);
-            _rec = new BridgeRec(); _cbName.Text = "";
-            ReloadNames(); Fill();
-        }
-
-        private void Browse(TextBox tb, string filter, Action<string> set)
-        {
-            using (var d = new OpenFileDialog { Filter = filter })
-            {
-                try { if (File.Exists(tb.Text)) d.InitialDirectory = Path.GetDirectoryName(tb.Text); } catch { }
-                if (d.ShowDialog(this) != DialogResult.OK) return;
-                tb.Text = d.FileName; set(d.FileName); AutoSave();
-            }
+            _cbName.Items.Remove(name); _cbName.Text = ""; _tbDwg.Text = ""; UpdateExcel();
         }
 
         internal static void OpenExcel(IWin32Window owner, string path)
         {
-            if (!File.Exists(path)) { MessageBox.Show(owner, "No Excel yet: use Run in Civil 3D (Generate Excel), or Browse.", "AB Bridges"); return; }
+            if (!File.Exists(path)) { MessageBox.Show(owner, "No Excel yet: press Next and Generate Excel at the end.", "AB Bridges"); return; }
             try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); } catch (Exception ex) { MessageBox.Show(owner, ex.Message, "AB Bridges"); }
         }
 
-        private void Families()
+        private void Next()
         {
-            if (_doc.IsFamilyDocument) { MessageBox.Show(this, "Open the project that has the families loaded.", "AB Bridges"); return; }
-            List<FamItem> fams = ReadParams.Fams(_doc);
-            if (fams.Count == 0) { MessageBox.Show(this, "No editable families are loaded in this project.", "AB Bridges"); return; }
-            _rec.Excel = _tbExcel.Text.Trim();
-            if (File.Exists(_rec.Excel)) ParamsForm.LastExcel = _rec.Excel;
-            if (_rec.Families.Count > 0) ParamsForm.LastFamilies = new List<string>(_rec.Families);
-            using (var form = new ParamsForm(fams, item => item?.Family is Family f ? FamilyReader.Read(_doc, f) : null))
-            {
-                if (form.ShowDialog(this) != DialogResult.OK) return;
-                if (!ReadParams.Write(this, form)) return;
-                _rec.Excel = form.ExcelPath;
-                _rec.Families = new List<string>(ParamsForm.LastFamilies);
-            }
-            Fill(); AutoSave();
+            string name = _cbName.Text.Trim();
+            if (name == "") { MessageBox.Show(this, "Type a name for the bridge.", "AB Bridges"); return; }
+            if (!File.Exists(_tbDwg.Text.Trim())) { MessageBox.Show(this, "Choose the Civil 3D drawing (DWG).", "AB Bridges"); return; }
+            if (_tbFolder.Text.Trim() == "") { MessageBox.Show(this, "Choose the folder of the Excel.", "AB Bridges"); return; }
+            BridgeRec r = BridgeStore.Get(_doc, name) ?? new BridgeRec { Name = name };
+            r.Dwg = _tbDwg.Text.Trim(); r.Folder = _tbFolder.Text.Trim();
+            BridgeStore.Save(_doc, r);
+            if (!_cbName.Items.Contains(name)) _cbName.Items.Add(name);
+            Hide();
+            try { LinkRun.Run(this, _doc, r); }
+            finally { Show(); Activate(); LoadRec(name); }
         }
     }
 
-    // the Parameters sheet (shared by Civil 3D Setup > Read parameters)
+    internal static class LinkRun
+    {
+        public static bool Run(IWin32Window owner, Document doc, BridgeRec rec)
+        {
+            string job = "J" + DateTime.Now.ToString("yyyyMMddHHmmssfff");
+            List<FamInfo> fams = doc.IsFamilyDocument ? new List<FamInfo>() : LinkFamilies.ReadAll(doc, owner);
+            string famFile = Path.Combine(Civil.Dir, job + ".fam");
+            LinkFamilies.WriteFile(famFile, fams);
+
+            var req = new Dictionary<string, string> { ["name"] = rec.Name, ["folder"] = rec.Folder, ["famfile"] = famFile, ["fams"] = string.Join("|", rec.Families) };
+            foreach (string k in new[] { "alignment", "design", "ngl", "axes", "centerline", "roads", "left", "right" })
+                if (rec.Handles.TryGetValue(k, out string h) && h != "") req[k] = h;
+            Dictionary<string, string> res = Civil.Ask(owner, job, rec.Dwg, "ABLINK_RUN", req,
+                "The AB Bridges dialog of \"" + rec.Name + "\" is open (Civil 3D stays minimized). Generate Excel on the last page, or close it, to come back.");
+            try { File.Delete(famFile); } catch { }
+            if (res == null) return false;
+            if (Civil.Get(res, "ok") != "1") { MessageBox.Show(owner, "Civil 3D: " + Civil.Get(res, "message"), "AB Bridges"); return false; }
+
+            foreach (string k in new[] { "alignment", "design", "ngl", "axes", "centerline", "roads", "left", "right" })
+                rec.Handles[k] = Civil.Get(res, k);
+            string excel = Civil.Get(res, "excel");
+            string report = "";
+            if (excel != "")
+            {
+                rec.Excel = excel;
+                // last page Parameters -> sheet Parameters of the same Excel
+                if (int.TryParse(Civil.Get(res, "famcount"), out int n) && n > 0)
+                {
+                    var fills = new List<GroupFill>();
+                    var names = new List<string>();
+                    for (int i = 1; i <= n; i++)
+                    {
+                        string fam = Civil.Get(res, "fam" + i);
+                        names.Add(fam);
+                        if (fam == "") continue;
+                        var pars = Civil.Get(res, "par" + i).Split(new[] { '\u001e' }, StringSplitOptions.RemoveEmptyEntries).ToList();
+                        FamInfo info = LinkFamilies.Get(doc, fam);
+                        if (info == null) continue;
+                        ParamSelection.Set(fam, pars);
+                        fills.Add(new GroupFill { Number = i, Family = info.WithSelection(pars) });
+                    }
+                    rec.Families = names;
+                    if (fills.Count > 0)
+                    {
+                        try { report = "\n\nParameters sheet: " + XlsxPatch.Write(excel, fills); }
+                        catch (IOException) { report = "\n\nThe Parameters sheet was NOT written: the Excel is open. Close it and press Next again."; }
+                        catch (Exception ex) { report = "\n\nThe Parameters sheet was NOT written: " + ex.Message; }
+                    }
+                }
+            }
+            BridgeStore.Save(doc, rec);
+            BridgeStore.Use(doc, rec);
+            if (excel != "")
+                MessageBox.Show(owner, "The Excel of \"" + rec.Name + "\" is ready:\n" + excel + report +
+                                       "\n\nCreate Deck, Substructure and Tendon read it when you choose \"" + rec.Name + "\".", "AB Bridges");
+            return true;
+        }
+    }
+
     internal static class ReadParams
     {
         public static List<FamItem> Fams(Document doc) =>
@@ -442,59 +593,9 @@ namespace ABBridgesRevit
                 .OrderByDescending(f => f.Adaptive).ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-        public static bool Write(IWin32Window owner, ParamsForm form)
-        {
-            var fills = new List<GroupFill>();
-            for (int i = 0; i < form.Result.Count; i++) fills.Add(new GroupFill { Number = i + 1, Family = form.Result[i] });
-            string report;
-            try { report = XlsxPatch.Write(form.ExcelPath, fills); }
-            catch (IOException) { MessageBox.Show(owner, "The Excel file is open. Close it in Excel and try again.", "AB Bridges"); return false; }
-            catch (Exception ex) { MessageBox.Show(owner, "Could not write the Excel: " + ex.Message, "AB Bridges"); return false; }
-            MessageBox.Show(owner, "Parameters sheet updated\n" + report + "\n" + form.ExcelPath, "AB Bridges");
-            return true;
-        }
-
         private static bool IsAdaptive(Family f)
         {
             try { return AdaptiveComponentFamilyUtils.IsAdaptiveComponentFamily(f); } catch { return false; }
-        }
-    }
-
-    internal static class RunInCivil
-    {
-        // the picks of the bridge go to Civil, the AB Bridges dialog opens there; after Generate Excel the path comes back
-        public static bool Run(IWin32Window owner, Document doc, BridgeRec rec, Func<bool, bool> save)
-        {
-            if (rec.Name == "" || BridgeStore.Get(doc, rec.Name) == null)
-            {
-                if (save == null || !save(false)) return false;
-            }
-            var req = new Dictionary<string, string> { ["name"] = rec.Name };
-            foreach (string k in new[] { "alignment", "design", "ngl", "axes", "centerline", "roads", "left", "right" })
-                if (rec.Handles.TryGetValue(k, out string h) && h != "") req[k] = h;
-            Dictionary<string, string> res = Civil.Ask(owner, rec.Dwg, "ABLINK_RUN", req,
-                "The AB Bridges dialog of \"" + rec.Name + "\" is open. Close it (or Generate Excel) to come back.");
-            if (res == null) return false;
-            if (Civil.Get(res, "ok") != "1") { MessageBox.Show(owner, "Civil 3D: " + Civil.Get(res, "message"), "AB Bridges"); return false; }
-            foreach (string k in new[] { "alignment", "design", "ngl", "axes", "centerline", "roads", "left", "right" })
-                rec.Handles[k] = Civil.Get(res, k);
-            int N(string k) => Civil.Get(res, k).Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Length;
-            string Cnt(string k, string one) => N(k) == 0 ? "" : N(k) == 1 ? one : N(k) + " " + one + "s";
-            rec.Labels["alignment"] = Cnt("alignment", "set") == "" ? "" : "set";
-            rec.Labels["centerline"] = N("centerline") == 0 ? "" : "set";
-            rec.Labels["design"] = Cnt("design", "surface");
-            rec.Labels["ngl"] = Cnt("ngl", "surface");
-            rec.Labels["roads"] = Cnt("roads", "surface");
-            rec.Labels["axes"] = Cnt("axes", "axis").Replace("axiss", "axes");
-            rec.Labels["edges"] = N("left") + N("right") == 0 ? "" : $"{N("left")} left + {N("right")} right piece(s)";
-            string excel = Civil.Get(res, "excel");
-            if (excel != "") rec.Excel = excel;
-            if (rec.Dwg == "") rec.Dwg = Civil.Get(res, "dwg");
-            BridgeStore.Save(doc, rec);
-            BridgeStore.Use(doc, rec);
-            if (excel != "")
-                MessageBox.Show(owner, "The Excel of \"" + rec.Name + "\" is ready:\n" + rec.Excel + "\n\nCreate Deck, Substructure and Tendon use it when you choose this bridge.", "AB Bridges");
-            return true;
         }
     }
 
@@ -508,25 +609,29 @@ namespace ABBridgesRevit
             try { all = BridgeStore.All(doc); } catch { return true; }
             if (all.Count == 0) return true;
             string cur = BridgeStore.Current(doc);
-            using (var f = new Form
+            using (Form f = new Form
             {
                 Text = "AB Bridges - Bridge", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
-                StartPosition = FormStartPosition.CenterScreen, ClientSize = new Size(440, 150), Font = new Font("Segoe UI", 9.5f)
+                StartPosition = FormStartPosition.CenterScreen, ClientSize = new Size(500, 150), Font = LinkTheme.Body, BackColor = LinkTheme.Page
             })
             {
-                f.Controls.Add(new Label { Text = "Bridge", Location = new Point(14, 18), AutoSize = true });
-                var cb = new ComboBox { Location = new Point(80, 14), Size = new Size(346, 26), DropDownStyle = ComboBoxStyle.DropDownList };
+                f.Controls.Add(LinkTheme.Lbl("Bridge", 16, 18, 70));
+                var cb = new ComboBox { Location = new Point(90, 18), Size = new Size(392, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
                 foreach (BridgeRec r in all) cb.Items.Add(r.Name);
                 cb.Items.Add("(none - choose the Excel myself)");
                 int ci = all.FindIndex(r => r.Name == cur);
                 cb.SelectedIndex = ci >= 0 ? ci : 0;
-                var lb = new Label { Location = new Point(80, 46), Size = new Size(346, 40), ForeColor = Color.DimGray };
-                void Show() { lb.Text = cb.SelectedIndex < all.Count ? (File.Exists(all[cb.SelectedIndex].Excel) ? all[cb.SelectedIndex].Excel : "This bridge has no Excel yet (Civil 3D Setup > Run in Civil 3D).") : ""; }
-                cb.SelectedIndexChanged += (s, e) => Show(); Show();
-                var ok = new Button { Text = "OK", Location = new Point(240, 108), Size = new Size(90, 30), DialogResult = DialogResult.OK };
-                var cancel = new Button { Text = "Cancel", Location = new Point(336, 108), Size = new Size(90, 30), DialogResult = DialogResult.Cancel };
-                f.Controls.AddRange(new System.Windows.Forms.Control[] { cb, lb, ok, cancel });
+                var lb = new Label { Location = new Point(90, 52), Size = new Size(392, 36), ForeColor = Color.DimGray };
+                void ShowExcel() { lb.Text = cb.SelectedIndex < all.Count ? (BridgeStore.ExcelOf(all[cb.SelectedIndex]) ?? "This bridge has no Excel yet (Civil 3D Setup > Next > Generate Excel).") : ""; }
+                cb.SelectedIndexChanged += (s, e) => ShowExcel(); ShowExcel();
+                var foot = new Panel { Dock = DockStyle.Bottom, Height = 46, BackColor = Color.White };
+                var ok = new LinkButton("OK", 0, 9, 100, LinkLook.Primary) { DialogResult = DialogResult.OK };
+                var cancel = new LinkButton("Cancel", 0, 9, 90) { DialogResult = DialogResult.Cancel };
+                foot.Controls.AddRange(new Control[] { ok, cancel });
+                foot.Layout += (s, e) => { cancel.Left = foot.Width - 102; ok.Left = cancel.Left - 108; };
+                f.Controls.AddRange(new Control[] { cb, lb, foot });
                 f.AcceptButton = ok; f.CancelButton = cancel;
+                Brand.AddHeader(f, "Bridge");
                 if (f.ShowDialog() != DialogResult.OK) return false;
                 if (cb.SelectedIndex < all.Count) BridgeStore.Use(doc, all[cb.SelectedIndex]);
             }
@@ -542,30 +647,17 @@ namespace ABBridgesRevit
         {
             Document doc = data.Application.ActiveUIDocument?.Document;
             if (doc == null) { message = "Open a project first."; return Result.Failed; }
-            try { using (var f = new CivilSetupForm(doc)) f.ShowDialog(); }
+            try { using (var f = new BridgePageForm(doc)) f.ShowDialog(); }
             catch (Exception ex) { new TaskDialog("AB Bridges - error") { MainInstruction = ex.GetType().Name + ": " + ex.Message, ExpandedContent = ex.ToString() }.Show(); }
             return Result.Succeeded;
         }
     }
 
+    // ribbon "AB Bridges Dialog": the same as Civil 3D Setup
     [Transaction(TransactionMode.Manual)]
     public class RunInCivilCommand : IExternalCommand
     {
-        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
-        {
-            Document doc = data.Application.ActiveUIDocument?.Document;
-            if (doc == null) { message = "Open a project first."; return Result.Failed; }
-            try
-            {
-                if (BridgeStore.All(doc).Count == 0) { TaskDialog.Show("AB Bridges", "No saved bridge yet: open Civil 3D Setup, make the picks, type a name and Save."); return Result.Cancelled; }
-                if (!BridgeChooser.Ask(doc)) return Result.Cancelled;
-                BridgeRec rec = BridgeStore.Get(doc, BridgeStore.Current(doc));
-                if (rec == null) return Result.Cancelled;
-                RunInCivil.Run(null, doc, rec, null);
-            }
-            catch (Exception ex) { new TaskDialog("AB Bridges - error") { MainInstruction = ex.GetType().Name + ": " + ex.Message, ExpandedContent = ex.ToString() }.Show(); }
-            return Result.Succeeded;
-        }
+        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => new CivilSetupCommand().Execute(data, ref message, elements);
     }
 
     [Transaction(TransactionMode.Manual)]
@@ -578,10 +670,9 @@ namespace ABBridgesRevit
             try
             {
                 if (!BridgeChooser.Ask(doc)) return Result.Cancelled;
-                BridgeRec rec = BridgeStore.Get(doc, BridgeStore.Current(doc));
-                string path = rec?.Excel;
-                if (!File.Exists(path)) AbStore.Load(doc).TryGetValue("SUB|EXCEL", out path);
-                CivilSetupForm.OpenExcel(null, path);
+                string path = BridgeStore.ExcelOf(BridgeStore.Get(doc, BridgeStore.Current(doc)));
+                if (path == null) AbStore.Load(doc).TryGetValue("SUB|EXCEL", out path);
+                BridgePageForm.OpenExcel(null, path);
             }
             catch (Exception ex) { new TaskDialog("AB Bridges - error") { MainInstruction = ex.GetType().Name + ": " + ex.Message, ExpandedContent = ex.ToString() }.Show(); }
             return Result.Succeeded;

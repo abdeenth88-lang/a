@@ -37,12 +37,12 @@ namespace ABBridgesRevit
                 RibbonPanel civil = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Civil Link") ?? app.CreateRibbonPanel(Tab, "Civil Link");
                 civil.AddItem(new PushButtonData("AB_CivilSetup", "Civil 3D\nSetup", asm, typeof(CivilSetupCommand).FullName)
                 {
-                    ToolTip = "Saved bridges: name, Civil DWG, picks, Excel and families (Read parameters). Open AB Bridges shows the Civil dialog over Revit. Keep Civil 3D open (minimized) with AB Bridges loaded.",
+                    ToolTip = "Page 1: bridge name (saved in this project), Civil DWG and Excel folder, then Next: the AB Bridges dialog opens over Revit (Setup ... Sections, Parameters) and Generate Excel makes <folder>\<name>.xlsx. Keep Civil 3D open (minimized) with AB Bridges loaded.",
                     LargeImage = Icon("icon_BP.png", 32), Image = Icon("icon_BP.png", 16)
                 });
                 civil.AddItem(new PushButtonData("AB_RunInCivil", "AB Bridges\nDialog", asm, typeof(RunInCivilCommand).FullName)
                 {
-                    ToolTip = "Choose a saved bridge: the AB Bridges dialog (Setup, Construction Joint, Internal Diaphragm, Roads Below, Sections) opens over Revit with its picks. Civil 3D stays minimized.",
+                    ToolTip = "The same as Civil 3D Setup.",
                     LargeImage = Icon("icon_CD.png", 32), Image = Icon("icon_CD.png", 16)
                 });
                 civil.AddItem(new PushButtonData("AB_OpenExcel", "Open\nExcel", asm, typeof(OpenExcelCommand).FullName)
