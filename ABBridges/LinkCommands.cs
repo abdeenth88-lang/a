@@ -152,10 +152,29 @@ namespace ABBridges
                 if (!string.IsNullOrWhiteSpace(Get(req, "name"))) BridgeSettings.BridgeName = Get(req, "name");
 
                 LastExcel = null;
-                using (var form = new BridgeForm(doc))
-                    AcApp.ShowModalDialog(form);
-                if (!string.IsNullOrEmpty(LastExcel) && File.Exists(LastExcel)) { res["ok"] = "1"; res["excel"] = LastExcel; }
-                else res["message"] = "The AB Bridges dialog was closed without Generate Excel.";
+                // the same AB Bridges dialog, over Revit (Civil 3D stays minimized); picks are made in a plan in the dialog
+                long.TryParse(Get(req, "owner"), out long owner);
+                BridgeForm.LinkMode = true;
+                try
+                {
+                    using (var form = new BridgeForm(doc))
+                    {
+                        form.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
+                        form.Shown += (s, e) => { form.TopMost = true; form.Activate(); form.TopMost = false; };
+                        if (owner != 0) AcApp.ShowModalDialog(new Owner(new IntPtr(owner)), form, false);
+                        else AcApp.ShowModalDialog(form);
+                    }
+                }
+                finally { BridgeForm.LinkMode = false; }
+                // what is set now goes back to Revit (saved with the bridge there)
+                Action<string, IEnumerable<ObjectId>> put = (k, ids) => res[k] = string.Join("|", ids.Where(BridgeSettings.Valid).Select(H));
+                put("alignment", new[] { BridgeSettings.AlignmentId });
+                put("centerline", new[] { BridgeSettings.CenterlineId });
+                put("design", BridgeSettings.DesignIds); put("ngl", BridgeSettings.NglIds); put("roads", BridgeSettings.UnderIds);
+                put("left", BridgeSettings.LeftIds); put("right", BridgeSettings.RightIds); put("axes", BridgeSettings.AxisIds);
+                res["name"] = BridgeSettings.BridgeName ?? "";
+                res["ok"] = "1";
+                if (!string.IsNullOrEmpty(LastExcel) && File.Exists(LastExcel)) res["excel"] = LastExcel;
             }
             catch (System.Exception ex) { res["ok"] = "0"; res["message"] = ex.Message; }
             res["dwg"] = doc.Database.Filename ?? "";
@@ -272,6 +291,8 @@ namespace ABBridges
             }
             catch { }
         }
+
+        private sealed class Owner : System.Windows.Forms.IWin32Window { public Owner(IntPtr h) { Handle = h; } public IntPtr Handle { get; } }
 
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);

@@ -1,7 +1,7 @@
 // AB Bridges for Revit - Civil Link: works with Civil 3D (same PC) from inside Revit.
-//   Civil 3D Setup : saved bridges (name -> DWG, every pick, Excel, families). "Pick in Civil 3D" sends ABLINK_PICK to the
-//                    running Civil 3D, waits for the answer file and comes back. "Run in Civil 3D" sends ABLINK_RUN: the
-//                    AB Bridges dialog opens in Civil with the picks of the bridge; after Generate Excel the path comes back.
+//   Civil 3D Setup : saved bridges (name -> DWG, every pick, Excel, families). "Open AB Bridges" sends ABLINK_RUN to the
+//                    running Civil 3D (kept minimized): the same AB Bridges dialog opens over Revit with the picks of the
+//                    bridge (picks in a plan inside the dialog); when it closes the picks and the Excel path come back.
 //   Families       : per bridge, all families are chosen and written to the Parameters sheet in one go.
 //   Bridge chooser : Create Deck, Substructure, Tendon Excel and Draw Tendon ask which saved bridge (its Excel is used).
 // Exchange: %TEMP%\ABBridges\link\<job>.req (Revit) / <job>.res (Civil), lines "key=value", lists with "|".
@@ -156,7 +156,7 @@ namespace ABBridgesRevit
             }
         }
 
-        private static void Send(string dwg, string command, Action<string> fail)
+        private static void Send(string dwg, string command, bool front, Action<string> fail)
         {
             try
             {
@@ -181,26 +181,28 @@ namespace ABBridgesRevit
                     try { Retry<object>(() => { acad.ActiveDocument = doc; return null; }); } catch { }
                 }
                 else doc = Retry<object>(() => acad.ActiveDocument);
-                try
-                {
-                    IntPtr h = new IntPtr(Convert.ToInt64(Retry<object>(() => acad.HWND)));
-                    ShowWindow(h, 9); SetForegroundWindow(h);
-                }
-                catch { }
+                if (front)
+                    try
+                    {
+                        IntPtr h = new IntPtr(Convert.ToInt64(Retry<object>(() => acad.HWND)));
+                        ShowWindow(h, 9); SetForegroundWindow(h);
+                    }
+                    catch { }
                 Retry<object>(() => { doc.SendCommand(command); return null; });
             }
             catch (Exception ex) { fail("Could not reach Civil 3D: " + ex.Message); }
         }
 
         // writes the request, sends the command, waits (dialog with Cancel) for the answer. null = cancelled / failed.
-        public static Dictionary<string, string> Ask(IWin32Window owner, string dwg, string command, Dictionary<string, string> req, string waitText)
+        public static Dictionary<string, string> Ask(IWin32Window owner, string dwg, string command, Dictionary<string, string> req, string waitText, bool front = false)
         {
             string job = "J" + DateTime.Now.ToString("yyyyMMddHHmmssfff");
             string reqPath = Path.Combine(Dir, job + ".req"), resPath = Path.Combine(Dir, job + ".res");
+            try { req["owner"] = Process.GetCurrentProcess().MainWindowHandle.ToInt64().ToString(); } catch { }
             File.WriteAllLines(reqPath, req.Select(kv => kv.Key + "=" + (kv.Value ?? "").Replace("\r", " ").Replace("\n", "\\n")), Encoding.UTF8);
 
             string error = null;
-            var th = new Thread(() => Send(dwg, command + " " + job + " ", e => error = e)) { IsBackground = true };
+            var th = new Thread(() => Send(dwg, command + " " + job + " ", front, e => error = e)) { IsBackground = true };
             th.SetApartmentState(ApartmentState.STA);
             th.Start();
 
@@ -242,7 +244,7 @@ namespace ABBridgesRevit
             StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(420, 130); TopMost = true;
             Font = new Font("Segoe UI", 9.5f);
             Controls.Add(new Label { Text = "Waiting for Civil 3D …", Font = new Font("Segoe UI", 11f, FontStyle.Bold), Location = new Point(16, 14), AutoSize = true });
-            Controls.Add(new Label { Text = text + "\nPress Esc in Civil 3D or Cancel here to stop.", Location = new Point(16, 44), Size = new Size(390, 44) });
+            Controls.Add(new Label { Text = text, Location = new Point(16, 44), Size = new Size(390, 44) });
             var cancel = new Button { Text = "Cancel", Location = new Point(316, 92), Size = new Size(90, 28), DialogResult = DialogResult.Cancel };
             Controls.Add(cancel); CancelButton = cancel;
             _timer = new System.Windows.Forms.Timer { Interval = 300 };
@@ -299,17 +301,14 @@ namespace ABBridgesRevit
             Controls.Add(Btn("Browse…", 532, y, 90, (s, e) => Browse(_tbDwg, "Civil 3D drawing|*.dwg", v => _rec.Dwg = v)));
             y += 36;
 
-            var g = new GroupBox { Text = "Picks in Civil 3D", Location = new Point(10, y), Size = new Size(616, 40 + Picks.Length * 34) };
+            var g = new GroupBox { Text = "Picks (made in the AB Bridges dialog)", Location = new Point(10, y), Size = new Size(616, 30 + Picks.Length * 26) };
             Controls.Add(g);
             for (int i = 0; i < Picks.Length; i++)
             {
-                string what = Picks[i];
-                int gy = 24 + i * 34;
-                g.Controls.Add(new Label { Text = Titles[i], Location = new Point(10, gy + 4), Size = new Size(120, 20) });
-                var tb = new TextBox { Location = new Point(132, gy), Size = new Size(280, 26), ReadOnly = true, BackColor = Color.White };
-                g.Controls.Add(tb); _rows[what] = tb;
-                g.Controls.Add(Btn("Pick in Civil 3D", 418, gy - 1, 130, (s, e) => Pick(what)));
-                g.Controls.Add(Btn("Clear", 552, gy - 1, 56, (s, e) => { _rec.Handles.Remove(what); _rec.Labels.Remove(what); if (what == "edges") { _rec.Handles.Remove("left"); _rec.Handles.Remove("right"); } Fill(); AutoSave(); }));
+                int gy = 22 + i * 26;
+                g.Controls.Add(new Label { Text = Titles[i], Location = new Point(10, gy), Size = new Size(130, 20) });
+                var tb = new TextBox { Location = new Point(142, gy - 2), Size = new Size(462, 24), ReadOnly = true, BorderStyle = BorderStyle.None, BackColor = SystemColors.Control };
+                g.Controls.Add(tb); _rows[Picks[i]] = tb;
             }
             y += g.Height + 12;
 
@@ -327,7 +326,7 @@ namespace ABBridgesRevit
             Controls.Add(Btn("Read parameters…", 436, y, 186, (s, e) => Families()));
             y += 44;
 
-            var run = new Button { Text = "Run in Civil 3D", Location = new Point(14, y), Size = new Size(200, 36), BackColor = Navy, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = new Font(Font, FontStyle.Bold) };
+            var run = new Button { Text = "Open AB Bridges", Location = new Point(14, y), Size = new Size(220, 36), BackColor = Navy, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = new Font(Font, FontStyle.Bold) };
             run.Click += (s, e) => { if (RunInCivil.Run(this, _doc, _rec, SaveRec)) Fill(); };
             Controls.Add(run);
             var close = new Button { Text = "Close", Location = new Point(532, y + 4), Size = new Size(90, 30), DialogResult = DialogResult.Cancel };
@@ -368,7 +367,7 @@ namespace ABBridgesRevit
         private void Fill()
         {
             _tbDwg.Text = _rec.Dwg; _tbExcel.Text = _rec.Excel;
-            foreach (string w in Picks) _rows[w].Text = _rec.Labels.TryGetValue(w, out string l) ? l : "";
+            foreach (string w in Picks) _rows[w].Text = _rec.Labels.TryGetValue(w, out string l) && l != "" ? l : "not set";
             _lbFams.Text = _rec.Families.Count(f => f != "") == 0 ? "none chosen" : string.Join(", ", _rec.Families.Where(f => f != ""));
             _lbState.Text = Saved ? "Saved in this Revit project - changes are saved at once." : "Not saved yet: type a name and press Save.";
         }
@@ -412,22 +411,6 @@ namespace ABBridgesRevit
         {
             if (!File.Exists(path)) { MessageBox.Show(owner, "No Excel yet: use Run in Civil 3D (Generate Excel), or Browse.", "AB Bridges"); return; }
             try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); } catch (Exception ex) { MessageBox.Show(owner, ex.Message, "AB Bridges"); }
-        }
-
-        private void Pick(string what)
-        {
-            _rec.Dwg = _tbDwg.Text.Trim();
-            var req = new Dictionary<string, string> { ["what"] = what };
-            Dictionary<string, string> res = Civil.Ask(this, _rec.Dwg, "ABLINK_PICK", req, "Select the " + Titles[Array.IndexOf(Picks, what)].ToLower() + " in Civil 3D.");
-            Activate();
-            if (res == null) return;
-            if (Civil.Get(res, "ok") != "1") { MessageBox.Show(this, "Civil 3D: " + Civil.Get(res, "message"), "AB Bridges"); return; }
-            if (what == "edges") { _rec.Handles["left"] = Civil.Get(res, "left"); _rec.Handles["right"] = Civil.Get(res, "right"); _rec.Handles["edges"] = "1"; }
-            else _rec.Handles[what] = Civil.Get(res, "handles");
-            _rec.Labels[what] = Civil.Get(res, "names");
-            string dwg = Civil.Get(res, "dwg");
-            if (_rec.Dwg == "" && dwg != "") _rec.Dwg = dwg;
-            Fill(); AutoSave();
         }
 
         private void Families()
@@ -490,14 +473,27 @@ namespace ABBridgesRevit
             foreach (string k in new[] { "alignment", "design", "ngl", "axes", "centerline", "roads", "left", "right" })
                 if (rec.Handles.TryGetValue(k, out string h) && h != "") req[k] = h;
             Dictionary<string, string> res = Civil.Ask(owner, rec.Dwg, "ABLINK_RUN", req,
-                "The AB Bridges dialog is open in Civil 3D with the picks of \"" + rec.Name + "\". Press Generate Excel there.");
+                "The AB Bridges dialog of \"" + rec.Name + "\" is open. Close it (or Generate Excel) to come back.");
             if (res == null) return false;
             if (Civil.Get(res, "ok") != "1") { MessageBox.Show(owner, "Civil 3D: " + Civil.Get(res, "message"), "AB Bridges"); return false; }
-            rec.Excel = Civil.Get(res, "excel");
+            foreach (string k in new[] { "alignment", "design", "ngl", "axes", "centerline", "roads", "left", "right" })
+                rec.Handles[k] = Civil.Get(res, k);
+            int N(string k) => Civil.Get(res, k).Split(new[] { '|' }, StringSplitOptions.RemoveEmptyEntries).Length;
+            string Cnt(string k, string one) => N(k) == 0 ? "" : N(k) == 1 ? one : N(k) + " " + one + "s";
+            rec.Labels["alignment"] = Cnt("alignment", "set") == "" ? "" : "set";
+            rec.Labels["centerline"] = N("centerline") == 0 ? "" : "set";
+            rec.Labels["design"] = Cnt("design", "surface");
+            rec.Labels["ngl"] = Cnt("ngl", "surface");
+            rec.Labels["roads"] = Cnt("roads", "surface");
+            rec.Labels["axes"] = Cnt("axes", "axis").Replace("axiss", "axes");
+            rec.Labels["edges"] = N("left") + N("right") == 0 ? "" : $"{N("left")} left + {N("right")} right piece(s)";
+            string excel = Civil.Get(res, "excel");
+            if (excel != "") rec.Excel = excel;
             if (rec.Dwg == "") rec.Dwg = Civil.Get(res, "dwg");
             BridgeStore.Save(doc, rec);
             BridgeStore.Use(doc, rec);
-            MessageBox.Show(owner, "The Excel of \"" + rec.Name + "\" is ready:\n" + rec.Excel + "\n\nCreate Deck, Substructure and Tendon use it when you choose this bridge.", "AB Bridges");
+            if (excel != "")
+                MessageBox.Show(owner, "The Excel of \"" + rec.Name + "\" is ready:\n" + rec.Excel + "\n\nCreate Deck, Substructure and Tendon use it when you choose this bridge.", "AB Bridges");
             return true;
         }
     }

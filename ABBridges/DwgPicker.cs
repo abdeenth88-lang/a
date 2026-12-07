@@ -1,0 +1,312 @@
+// AB Bridges - pick objects without the Civil 3D window (used when the dialog is opened from Revit, Civil minimized).
+// Left: the layers (tick a layer = all its objects). Right: the plan of the drawing; click an object to add / remove it,
+// wheel = zoom, right or middle drag = pan, double click = zoom all. What is already set (alignment, edges, axes) is drawn
+// in its colour so the bridge is easy to find.
+
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Linq;
+using System.Windows.Forms;
+using Autodesk.AutoCAD.DatabaseServices;
+using Autodesk.AutoCAD.Geometry;
+
+namespace ABBridges
+{
+    internal sealed class DwgPicker : Form
+    {
+        private sealed class Item { public ObjectId Id; public string Layer; public PointF[] P; public RectangleF Box; }
+
+        private readonly List<Item> _items = new List<Item>();
+        private readonly HashSet<ObjectId> _sel = new HashSet<ObjectId>();
+        private readonly Dictionary<ObjectId, Color> _context = new Dictionary<ObjectId, Color>();
+        private readonly bool _multi;
+        private readonly Color _color;
+        private readonly CheckedListBox _layers = new CheckedListBox();
+        private readonly Canvas _canvas;
+        private readonly Label _count = new Label();
+        private bool _filling;
+
+        public List<ObjectId> Selected => _sel.ToList();
+
+        // types: DXF names, e.g. "LINE,ARC,LWPOLYLINE,POLYLINE,SPLINE"
+        public static List<ObjectId> Choose(IWin32Window owner, Database db, string title, string hint, string types, bool multi,
+                                            IEnumerable<ObjectId> current, Color color, Dictionary<ObjectId, Color> context)
+        {
+            using (var f = new DwgPicker(db, title, hint, types, multi, current, color, context))
+            {
+                if (f._items.Count == 0)
+                {
+                    MessageBox.Show(owner, "No matching objects (" + types + ") in the model space of this drawing.", "AB Bridges", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return null;
+                }
+                return f.ShowDialog(owner) == DialogResult.OK ? f.Selected : null;
+            }
+        }
+
+        private DwgPicker(Database db, string title, string hint, string types, bool multi, IEnumerable<ObjectId> current, Color color, Dictionary<ObjectId, Color> context)
+        {
+            _multi = multi; _color = color;
+            if (context != null) foreach (var kv in context) _context[kv.Key] = kv.Value;
+            Text = "AB Bridges - " + title;
+            Font = Theme.Body; BackColor = Theme.Page;
+            StartPosition = FormStartPosition.CenterParent;
+            ClientSize = new Size(1000, 640); MinimumSize = new Size(700, 450);
+            ShowInTaskbar = false;
+            Brand.SetIcon(this);
+
+            ReadDwg(db, types);
+            foreach (ObjectId id in current ?? Enumerable.Empty<ObjectId>()) if (_items.Any(i => i.Id == id)) _sel.Add(id);
+
+            var head = new Panel { Dock = DockStyle.Top, Height = 46, BackColor = Theme.Navy };
+            head.Controls.Add(new Label { Text = title, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 11f), AutoSize = true, Location = new Point(12, 4) });
+            head.Controls.Add(new Label { Text = hint, ForeColor = Color.FromArgb(200, 210, 225), AutoSize = true, Location = new Point(13, 26) });
+
+            var left = new Panel { Dock = DockStyle.Left, Width = 230, Padding = new Padding(8) };
+            left.Controls.Add(_layers);
+            _layers.Dock = DockStyle.Fill; _layers.CheckOnClick = true; _layers.BorderStyle = BorderStyle.FixedSingle; _layers.IntegralHeight = false;
+            left.Controls.Add(new Label { Text = multi ? "Layers (tick = all its objects)" : "Layers (tick = show only this layer)", Dock = DockStyle.Top, Height = 22, Font = Theme.Bold, ForeColor = Theme.Navy });
+            foreach (var g in _items.GroupBy(i => i.Layer).OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+                _layers.Items.Add(new LayerRow { Name = g.Key, Count = g.Count() });
+            _layers.ItemCheck += (s, e) => BeginInvoke((Action)(() => LayerChecked(e.Index)));
+
+            var bottom = new Panel { Dock = DockStyle.Bottom, Height = 48, Padding = new Padding(10, 8, 10, 8) };
+            var ok = new NiceButton { Text = "OK", Look = Look.Primary, Width = 110, Dock = DockStyle.Right };
+            var cancel = new NiceButton { Text = "Cancel", Width = 100, Dock = DockStyle.Right };
+            var clear = new NiceButton { Text = "Clear", Width = 90, Dock = DockStyle.Left };
+            var all = new NiceButton { Text = "Zoom all", Width = 100, Dock = DockStyle.Left };
+            _count.Dock = DockStyle.Fill; _count.TextAlign = ContentAlignment.MiddleCenter; _count.ForeColor = Theme.Navy; _count.Font = Theme.Bold;
+            bottom.Controls.Add(_count); bottom.Controls.Add(all); bottom.Controls.Add(clear);
+            bottom.Controls.Add(new Panel { Width = 8, Dock = DockStyle.Right }); bottom.Controls.Add(ok);
+            bottom.Controls.Add(new Panel { Width = 8, Dock = DockStyle.Right }); bottom.Controls.Add(cancel);
+            ok.Click += (s, e) =>
+            {
+                if (_sel.Count == 0) { MessageBox.Show(this, "Nothing selected: click the object(s) in the plan, or tick a layer.", "AB Bridges"); return; }
+                DialogResult = DialogResult.OK; Close();
+            };
+            cancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
+            clear.Click += (s, e) => { _sel.Clear(); SyncLayers(); Changed(); };
+
+            _canvas = new Canvas(this) { Dock = DockStyle.Fill };
+            all.Click += (s, e) => _canvas.ZoomAll();
+
+            Controls.Add(_canvas); Controls.Add(left); Controls.Add(bottom); Controls.Add(head);
+            AcceptButton = ok; CancelButton = cancel;
+            SyncLayers();
+            Changed();
+            Shown += (s, e) => { if (_sel.Count > 0) _canvas.ZoomTo(_sel); else _canvas.ZoomAll(); };
+        }
+
+        private sealed class LayerRow
+        {
+            public string Name; public int Count;
+            public override string ToString() => $"{Name}   ({Count})";
+        }
+
+        private void ReadDwg(Database db, string types)
+        {
+            var allowed = new HashSet<string>(types.Split(','), StringComparer.OrdinalIgnoreCase);
+            using (Transaction tr = db.TransactionManager.StartOpenCloseTransaction())
+            {
+                var ms = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(db), OpenMode.ForRead);
+                foreach (ObjectId id in ms)
+                {
+                    if (!allowed.Contains(id.ObjectClass.DxfName)) continue;
+                    try
+                    {
+                        if (!(tr.GetObject(id, OpenMode.ForRead) is Curve c)) continue;
+                        PointF[] p = Sample(c);
+                        if (p.Length < 2) continue;
+                        float x0 = p.Min(q => q.X), y0 = p.Min(q => q.Y), x1 = p.Max(q => q.X), y1 = p.Max(q => q.Y);
+                        _items.Add(new Item { Id = id, Layer = c.Layer, P = p, Box = RectangleF.FromLTRB(x0, y0, x1, y1) });
+                    }
+                    catch { }
+                }
+                tr.Commit();
+            }
+        }
+
+        private static PointF[] Sample(Curve c)
+        {
+            if (c is Line ln) return new[] { new PointF((float)ln.StartPoint.X, (float)ln.StartPoint.Y), new PointF((float)ln.EndPoint.X, (float)ln.EndPoint.Y) };
+            double len = c.GetDistanceAtParameter(c.EndParam);
+            if (!(len > 1e-6)) return new PointF[0];
+            int n = Math.Max(2, Math.Min(80, (int)(len / 2.0)));
+            if (c is Polyline pl && pl.NumberOfVertices <= 2 && !pl.HasBulges) n = 1;
+            var res = new List<PointF>();
+            for (int i = 0; i <= n; i++)
+            {
+                Point3d q = c.GetPointAtDist(len * i / n);
+                res.Add(new PointF((float)q.X, (float)q.Y));
+            }
+            return res.ToArray();
+        }
+
+        private void LayerChecked(int index)
+        {
+            if (_filling || index < 0 || index >= _layers.Items.Count) return;
+            var row = (LayerRow)_layers.Items[index];
+            bool on = _layers.GetItemChecked(index);
+            var ids = _items.Where(i => i.Layer == row.Name).Select(i => i.Id).ToList();
+            if (_multi)
+            {
+                foreach (ObjectId id in ids) { if (on) _sel.Add(id); else _sel.Remove(id); }
+                if (on) _canvas.ZoomTo(ids);
+            }
+            else
+            {
+                if (on && ids.Count == 1) { _sel.Clear(); _sel.Add(ids[0]); }
+                if (on) _canvas.ZoomTo(ids);
+            }
+            SyncLayers();
+            Changed();
+        }
+
+        private void SyncLayers()
+        {
+            _filling = true;
+            for (int i = 0; i < _layers.Items.Count; i++)
+            {
+                var row = (LayerRow)_layers.Items[i];
+                var ids = _items.Where(it => it.Layer == row.Name).ToList();
+                _layers.SetItemChecked(i, _multi ? ids.All(it => _sel.Contains(it.Id)) && ids.Count > 0 : ids.Any(it => _sel.Contains(it.Id)));
+            }
+            _filling = false;
+        }
+
+        private void Toggle(Item it)
+        {
+            if (it == null) return;
+            if (_multi) { if (!_sel.Remove(it.Id)) _sel.Add(it.Id); }
+            else { _sel.Clear(); _sel.Add(it.Id); }
+            SyncLayers();
+            Changed();
+        }
+
+        private void Changed()
+        {
+            if (_sel.Count == 0) _count.Text = _multi ? "Nothing selected - click the objects in the plan" : "Click the object in the plan";
+            else
+            {
+                var layers = _items.Where(i => _sel.Contains(i.Id)).Select(i => i.Layer).Distinct().ToList();
+                _count.Text = $"{_sel.Count} selected  ·  layer: " + string.Join(", ", layers.Take(3)) + (layers.Count > 3 ? " …" : "");
+            }
+            _canvas.Invalidate();
+        }
+
+        // ---------------------------------------------------------------- plan
+        private sealed class Canvas : Control
+        {
+            private readonly DwgPicker _f;
+            private float _cx, _cy, _k = 1f;          // world centre, px per unit
+            private Point _drag; private bool _panning;
+            private Item _hot;
+
+            public Canvas(DwgPicker f)
+            {
+                _f = f;
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+                BackColor = Color.White; Cursor = Cursors.Cross;
+            }
+
+            public void ZoomAll() => Fit(_f._items.Select(i => i.Box));
+            public void ZoomTo(IEnumerable<ObjectId> ids) { var set = new HashSet<ObjectId>(ids); Fit(_f._items.Where(i => set.Contains(i.Id)).Select(i => i.Box)); }
+
+            private void Fit(IEnumerable<RectangleF> boxes)
+            {
+                var b = boxes.ToList();
+                if (b.Count == 0 || Width < 10 || Height < 10) return;
+                float x0 = b.Min(r => r.Left), y0 = b.Min(r => r.Top), x1 = b.Max(r => r.Right), y1 = b.Max(r => r.Bottom);
+                float w = Math.Max(1f, x1 - x0), h = Math.Max(1f, y1 - y0);
+                _cx = (x0 + x1) / 2; _cy = (y0 + y1) / 2;
+                _k = Math.Min((Width - 40) / w, (Height - 40) / h);
+                Invalidate();
+            }
+
+            private PointF Px(PointF w) => new PointF(Width / 2f + (w.X - _cx) * _k, Height / 2f - (w.Y - _cy) * _k);
+            private PointF World(Point p) => new PointF(_cx + (p.X - Width / 2f) / _k, _cy - (p.Y - Height / 2f) / _k);
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.White);
+                var view = RectangleF.FromLTRB(World(new Point(0, Height)).X, World(new Point(0, Height)).Y, World(new Point(Width, 0)).X, World(new Point(Width, 0)).Y);
+                using (var grey = new Pen(Color.FromArgb(185, 190, 198), 1f))
+                    foreach (Item it in _f._items)
+                        if (it.Box.IntersectsWith(view) || it.Box.Width == 0 || it.Box.Height == 0)
+                            if (!_f._sel.Contains(it.Id) && !_f._context.ContainsKey(it.Id)) Draw(g, grey, it);
+                foreach (Item it in _f._items)
+                    if (_f._context.TryGetValue(it.Id, out Color c) && !_f._sel.Contains(it.Id))
+                        using (var p = new Pen(Color.FromArgb(150, c), 2f) { DashStyle = DashStyle.Dash }) Draw(g, p, it);
+                using (var sel = new Pen(_f._color, 3f))
+                    foreach (Item it in _f._items) if (_f._sel.Contains(it.Id)) Draw(g, sel, it);
+                if (_hot != null) using (var hp = new Pen(Theme.Accent, 3f)) Draw(g, hp, _hot);
+                if (_hot != null) TextRenderer.DrawText(g, _hot.Layer, Theme.Body, new Point(10, Height - 24), Theme.Navy);
+                TextRenderer.DrawText(g, "click = select  ·  wheel = zoom  ·  right drag = pan  ·  double click = zoom all", Theme.Body, new Point(10, 8), Theme.IdleText);
+            }
+
+            private void Draw(Graphics g, Pen pen, Item it)
+            {
+                var pts = it.P.Select(Px).ToArray();
+                try { g.DrawLines(pen, pts); } catch { }
+            }
+
+            private Item Hit(Point p)
+            {
+                Item best = null; double bd = 7;
+                foreach (Item it in _f._items)
+                {
+                    for (int i = 0; i + 1 < it.P.Length; i++)
+                    {
+                        double d = SegDist(p, Px(it.P[i]), Px(it.P[i + 1]));
+                        if (d < bd) { bd = d; best = it; }
+                    }
+                }
+                return best;
+            }
+
+            private static double SegDist(Point p, PointF a, PointF b)
+            {
+                double dx = b.X - a.X, dy = b.Y - a.Y, l = dx * dx + dy * dy;
+                double t = l < 1e-9 ? 0 : Math.Max(0, Math.Min(1, ((p.X - a.X) * dx + (p.Y - a.Y) * dy) / l));
+                double x = a.X + t * dx - p.X, y = a.Y + t * dy - p.Y;
+                return Math.Sqrt(x * x + y * y);
+            }
+
+            protected override void OnMouseWheel(MouseEventArgs e)
+            {
+                PointF w = World(e.Location);
+                float f = e.Delta > 0 ? 1.25f : 0.8f;
+                _k *= f;
+                _cx = w.X - (e.X - Width / 2f) / _k; _cy = w.Y + (e.Y - Height / 2f) / _k;
+                Invalidate();
+            }
+
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                Focus();
+                if (e.Button == MouseButtons.Right || e.Button == MouseButtons.Middle) { _panning = true; _drag = e.Location; Cursor = Cursors.SizeAll; }
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                if (_panning)
+                {
+                    _cx -= (e.X - _drag.X) / _k; _cy += (e.Y - _drag.Y) / _k; _drag = e.Location; Invalidate(); return;
+                }
+                Item h = Hit(e.Location);
+                if (h != _hot) { _hot = h; Invalidate(); }
+            }
+
+            protected override void OnMouseUp(MouseEventArgs e)
+            {
+                if (_panning) { _panning = false; Cursor = Cursors.Cross; return; }
+                if (e.Button == MouseButtons.Left) _f.Toggle(Hit(e.Location));
+            }
+
+            protected override void OnMouseDoubleClick(MouseEventArgs e) { if (e.Button == MouseButtons.Left && Hit(e.Location) == null) ZoomAll(); }
+        }
+    }
+}

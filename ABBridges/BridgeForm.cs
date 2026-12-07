@@ -47,6 +47,25 @@ namespace ABBridges
         private NumericUpDown _nudSkew;
         private NiceButton _bPreview, _bNext, _bClose;
 
+        // opened from Revit (Civil 3D minimized): the picks are made in a plan inside the dialog, not in the drawing
+        internal static bool LinkMode;
+
+        private Dictionary<ObjectId, Color> PickContext()
+        {
+            var d = new Dictionary<ObjectId, Color>();
+            if (Valid(BridgeSettings.AlignmentId)) d[BridgeSettings.AlignmentId] = Theme.Alignment;
+            if (Valid(BridgeSettings.CenterlineId)) d[BridgeSettings.CenterlineId] = Theme.CenterLine;
+            foreach (ObjectId id in BridgeSettings.LeftIds.Concat(BridgeSettings.RightIds).Where(Valid)) d[id] = Theme.Edge;
+            foreach (ObjectId id in BridgeSettings.AxisIds.Where(Valid)) d[id] = Theme.Axis;
+            return d;
+        }
+
+        private List<ObjectId> LinkPick(string title, string hint, string types, bool multi, IEnumerable<ObjectId> current, Color color)
+        {
+            try { return DwgPicker.Choose(this, _db, title, hint, types, multi, current.Where(Valid), color, PickContext()); }
+            catch (Exception ex) { SetMessage("Could not read the drawing: " + ex.Message, true); return null; }
+        }
+
         public BridgeForm(AcDocument doc)
         {
             _doc = doc;
@@ -691,6 +710,7 @@ namespace ABBridges
             string prompt = which == 0 ? "\nSelect the DESIGN surface(s) of the bridge: "
                           : which == 1 ? "\nSelect the NGL surface(s): "
                           : "\nSelect the road surface(s) that pass UNDER the bridge: ";
+            if (LinkMode) { ListSurfaces(which); return; }
             var picked = new List<ObjectId>();
             int other = 0;
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
@@ -726,6 +746,14 @@ namespace ABBridges
 
         private void PickCurve(Action<ObjectId> store, string prompt)
         {
+            if (LinkMode)
+            {
+                List<ObjectId> r = LinkPick("Centerline", "Click the bridge centerline in the plan (used for the span lengths).", "LINE,ARC,LWPOLYLINE,POLYLINE,SPLINE", false,
+                                            new[] { BridgeSettings.CenterlineId }, Theme.CenterLine);
+                if (r != null && r.Count > 0) store(r[0]);
+                UpdateStatusLabels(); RefreshAxes(); RefreshSetupPlan();
+                return;
+            }
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
             {
                 var peo = new PromptEntityOptions(prompt);
@@ -745,6 +773,13 @@ namespace ABBridges
         private void PickAlignment()
         {
             ObjectId picked = ObjectId.Null;
+            if (LinkMode)
+            {
+                List<ObjectId> r = LinkPick("Alignment", "Click the alignment (polyline) in the plan.", "LINE,ARC,LWPOLYLINE,POLYLINE,SPLINE", false,
+                                            new[] { BridgeSettings.AlignmentId }, Theme.Alignment);
+                if (r != null && r.Count > 0) picked = r[0];
+            }
+            else
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
             {
                 var peo = new PromptEntityOptions("\nSelect the alignment (polyline): ");
@@ -765,7 +800,7 @@ namespace ABBridges
             }
             BridgeSettings.AlignmentId = picked;
             UpdateStatusLabels();
-            ShowAlignmentArrows();
+            if (!LinkMode) ShowAlignmentArrows();
             RefreshAxes();
             SetMessage("The arrows show the alignment direction. Tick Reverse if it runs the wrong way.", false);
         }
@@ -793,13 +828,24 @@ namespace ABBridges
         // both deck edges in one pick: each piece goes left or right by the side of the alignment it lies on
         private void PickEdges()
         {
+            ObjectId[] edgeIds = null;
+            if (LinkMode)
+            {
+                List<ObjectId> lp = LinkPick("Edges", "Click the two bridge edges (all their pieces), or tick their layer.", "LINE,ARC,LWPOLYLINE,POLYLINE,SPLINE", true,
+                                             BridgeSettings.LeftIds.Concat(BridgeSettings.RightIds), Theme.Edge);
+                if (lp != null) edgeIds = lp.ToArray();
+            }
+            else
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
             {
                 var pso = new PromptSelectionOptions { MessageForAdding = "\nSelect the two bridge edges (all their pieces): " };
                 var filter = new SelectionFilter(new[] { new TypedValue((int)DxfCode.Start, "LINE,ARC,LWPOLYLINE,POLYLINE,SPLINE") });
                 PromptSelectionResult r = _ed.GetSelection(pso, filter);
                 ui.End();
-                if (r.Status == PromptStatus.OK)
+                if (r.Status == PromptStatus.OK) edgeIds = r.Value.GetObjectIds();
+            }
+            if (edgeIds != null)
+            {
                 {
                     if (!Valid(BridgeSettings.AlignmentId)) { SetMessage("Pick the alignment first, then the edges.", true); }
                     else
@@ -810,7 +856,7 @@ namespace ABBridges
                             using (Transaction tr = _db.TransactionManager.StartOpenCloseTransaction())
                             using (var cl = new CenterLine(Geo.LoadAlignment(tr), BridgeSettings.StartStation))
                             {
-                                foreach (ObjectId id in r.Value.GetObjectIds())
+                                foreach (ObjectId id in edgeIds)
                                 {
                                     using (Curve c = Geo.LoadFlat(tr, id))
                                     {
@@ -1139,6 +1185,14 @@ namespace ABBridges
 
         private void PickAxes()
         {
+            if (LinkMode)
+            {
+                List<ObjectId> r = LinkPick("Axes", "Click ALL bearing axes of this bridge (lines / polylines), or tick their layer.", "LINE,LWPOLYLINE,POLYLINE", true,
+                                            BridgeSettings.AxisIds, Theme.Axis);
+                if (r != null) BridgeSettings.AxisIds = r;
+                UpdateStatusLabels(); RefreshAxes(); RefreshSetupPlan();
+                return;
+            }
             using (EditorUserInteraction ui = _ed.StartUserInteraction(this))
             {
                 var pso = new PromptSelectionOptions { MessageForAdding = "\nSelect ALL bearing axes of this bridge (lines / polylines): " };
