@@ -201,6 +201,9 @@ namespace ABBridgesRevit
                     {
                         DeckProgress.Tail(0.8, "Placing the deck…");
                         log.AppendLine().AppendLine(PlaceDeckCommand.PlaceAt(doc, sym, e, n, z));
+                        FamilyInstance placed = new FilteredElementCollector(doc).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>()
+                            .FirstOrDefault(fi => fi.Symbol?.Id == sym.Id);
+                        if (placed != null) ShowDeck.Set(placed.Id);
                         log.AppendLine().AppendLine(PlaceDeckCommand.Check(doc, sym, e, n, z, form.Excel));
                     }
                 }

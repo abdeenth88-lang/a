@@ -215,9 +215,12 @@ namespace ABBridges
             {
                 Database db = doc.Database;
                 string bname = Get(req, "name");
-                if (!string.Equals(bname, _lastLinkBridge, StringComparison.OrdinalIgnoreCase)) BridgeSettings.Db = null;   // clean start
+                bool other = !string.Equals(bname, _lastLinkBridge, StringComparison.OrdinalIgnoreCase);
+                if (other) BridgeSettings.Db = null;   // clean start
                 _lastLinkBridge = bname;
                 BridgeSettings.ResetIfOtherDrawing(db);
+                // another bridge: the defaults, then everything kept for this bridge (nothing of the last bridge stays)
+                if (other) { BridgeState.Defaults(); BridgeState.Load(bname, db); }
                 // the picks of the saved bridge (handles) go back into the AB Bridges setup
                 ObjectId One(string k) => Ids(db, Get(req, k)).FirstOrDefault();
                 if (req.ContainsKey("alignment")) { ObjectId a = One("alignment"); if (!a.IsNull) BridgeSettings.AlignmentId = a; }
@@ -252,7 +255,7 @@ namespace ABBridges
                         else AcApp.ShowModalDialog(form);
                     }
                 }
-                finally { BridgeForm.LinkMode = false; }
+                finally { BridgeForm.LinkMode = false; BridgeState.Save(bname); }
                 // what is set now goes back to Revit (saved with the bridge there)
                 Action<string, IEnumerable<ObjectId>> put = (k, ids) => res[k] = string.Join("|", ids.Where(BridgeSettings.Valid).Select(H));
                 put("alignment", new[] { BridgeSettings.AlignmentId });

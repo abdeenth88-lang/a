@@ -596,13 +596,25 @@ namespace ABBridgesRevit
 
     internal static class LinkRun
     {
+        // the Project Base Point of this Revit project (shared E|N|Z, m): the default base point of a bridge without one
+        private static string ProjectBp(Document doc)
+        {
+            try
+            {
+                XYZ p = BasePoint.GetProjectBasePoint(doc).SharedPosition;
+                string M(double ft) => UnitUtils.ConvertFromInternalUnits(ft, UnitTypeId.Meters).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+                return M(p.X) + "|" + M(p.Y) + "|" + M(p.Z);
+            }
+            catch { return ""; }
+        }
+
         public static bool Run(IWin32Window owner, Document doc, BridgeRec rec)
         {
             string job = "J" + DateTime.Now.ToString("yyyyMMddHHmmssfff");
             string famFile = Path.Combine(Civil.Dir, job + ".fam");
             LinkFamilies.WriteNames(famFile, doc);
 
-            var req = new Dictionary<string, string> { ["name"] = rec.Name, ["folder"] = rec.Folder, ["famfile"] = famFile, ["fams"] = string.Join("|", rec.Families), ["openx"] = rec.OpenExcel ? "1" : "0", ["bp"] = rec.BasePoint };
+            var req = new Dictionary<string, string> { ["name"] = rec.Name, ["folder"] = rec.Folder, ["famfile"] = famFile, ["fams"] = string.Join("|", rec.Families), ["openx"] = rec.OpenExcel ? "1" : "0", ["bp"] = string.IsNullOrWhiteSpace(rec.BasePoint) ? ProjectBp(doc) : rec.BasePoint };
             foreach (string k in new[] { "alignment", "design", "ngl", "axes", "centerline", "roads", "left", "right" })
                 if (rec.Handles.TryGetValue(k, out string h) && h != "") req[k] = h;
             Dictionary<string, string> res = Civil.Ask(owner, job, rec.Dwg, "ABLINK_RUN", req,

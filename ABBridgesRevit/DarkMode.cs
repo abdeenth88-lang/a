@@ -14,16 +14,20 @@ namespace ABBridgesRevit
     internal static class DarkMode
     {
         private static bool? _dark;
+        private static DateTime _stamp = DateTime.MinValue;
         private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ABBridges", "theme.txt");
 
         public static bool Dark
         {
             get
             {
-                if (_dark == null)
+                // read every time: Revit and Civil 3D share the file, so a change in one is seen in the other (no stale copy)
+                try
                 {
-                    try { _dark = File.Exists(FilePath) && File.ReadAllText(FilePath).Contains("dark=1"); } catch { _dark = false; }
+                    DateTime t = File.Exists(FilePath) ? File.GetLastWriteTimeUtc(FilePath) : DateTime.MinValue;
+                    if (_dark == null || t != _stamp) { _stamp = t; _dark = t != DateTime.MinValue && File.ReadAllText(FilePath).Contains("dark=1"); }
                 }
+                catch { if (_dark == null) _dark = false; }
                 return _dark.Value;
             }
         }
@@ -31,7 +35,7 @@ namespace ABBridgesRevit
         public static void Set(bool dark)
         {
             _dark = dark;
-            try { Directory.CreateDirectory(Path.GetDirectoryName(FilePath)); File.WriteAllText(FilePath, dark ? "dark=1" : "dark=0"); } catch { }
+            try { Directory.CreateDirectory(Path.GetDirectoryName(FilePath)); File.WriteAllText(FilePath, dark ? "dark=1" : "dark=0"); _stamp = File.GetLastWriteTimeUtc(FilePath); } catch { }
         }
 
         // the dark palette

@@ -346,6 +346,9 @@ namespace ABBridgesRevit
 
             foreach (Sec s in secs) ReadLoops(s, s.Inst, false);
             Dump(secs);
+            // the real profiles to the progress window (the deck only: the box with voids)
+            if (grp.IsDeckKind && secs.Any(x => x.Voids.Count > 0))
+                DeckProgress.Profiles(secs.Where(x => x.Outer != null).Select(x => (x.St.No, x.L, x.Outer, x.Voids)).ToList());
 
             // diaphragm faces: read the void too (Yes/No forced on) so the void can stop exactly at the face
             var faces = secs.Where(s => s.St.Type == "Diaphragm face" && s.Voids.Count == 0).ToList();
@@ -480,11 +483,51 @@ namespace ABBridgesRevit
             // (barrier, asphalt, corbel, outrigger ...) - Create Sheets shows the deck only
             SetSubcategory(fdoc, deck ? DeckSubcat : "AB " + grp.FamilyName, solidForms.Concat(voidForms.Select(x => x.form)));
             log.AppendLine($"  {linked} of {solids + voidsMade} form(s) are made from the profile lines themselves (they follow the profiles).");
+            LayersOff(fdoc, secs, log);
             DumpRefsFile(fdoc);
             return (solids, voidsMade);
         }
 
         public const string DeckSubcat = "AB Deck";
+
+        // the "Layers" Yes/No of the profiles (Bottom_External, Bottom_Internal, CenterPoint, Top_External, Top_Internal)
+        // unticked once the forms are made; undone if the family does not regenerate without them
+        private static readonly string[] LayerParams = { "Bottom_External", "Bottom_Internal", "CenterPoint", "Top_External", "Top_Internal" };
+        private static void LayersOff(Document fdoc, List<Sec> secs, StringBuilder log)
+        {
+            string Key(string n) => new string((n ?? "").Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+            var keys = new HashSet<string>(LayerParams.Select(Key));
+            int n0 = 0;
+            using (var st = new SubTransaction(fdoc))
+            {
+                try
+                {
+                    st.Start();
+                    var owners = new List<Element>();
+                    foreach (Sec x in secs) { owners.Add(x.Inst); if (x.Inst.Symbol != null && !owners.Any(o => o.Id == x.Inst.Symbol.Id)) owners.Add(x.Inst.Symbol); }
+                    foreach (Element x in owners)
+                        foreach (Parameter p in x.Parameters)
+                        {
+                            try
+                            {
+                                if (p.IsReadOnly || p.StorageType != StorageType.Integer || !SpecTypeId.Boolean.YesNo.Equals(p.Definition.GetDataType())) continue;
+                                if (!keys.Contains(Key(p.Definition.Name)) || p.AsInteger() == 0) continue;
+                                p.Set(0); n0++;
+                            }
+                            catch { }
+                        }
+                    fdoc.Regenerate();
+                    st.Commit();
+                }
+                catch (Exception ex)
+                {
+                    try { if (st.HasStarted() && !st.HasEnded()) st.RollBack(); } catch { }
+                    log.AppendLine("  Layers could not be turned off: " + ex.Message);
+                    n0 = 0;
+                }
+            }
+            if (n0 > 0) log.AppendLine($"  Layers off on the profiles ({n0}).");
+        }
 
         private static void SetSubcategory(Document fdoc, string name, IEnumerable<Element> forms)
         {

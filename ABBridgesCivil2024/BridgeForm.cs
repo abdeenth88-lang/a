@@ -1144,6 +1144,10 @@ namespace ABBridges
                             DrawDirection(pts);
                         }
                     }
+                    // picked axes that could not be read yet (no alignment, not crossing it, ...): shown dashed, so a pick is always seen
+                    var readIds = new HashSet<ObjectId>(_axes.Select(x => x.Id));
+                    foreach (ObjectId id in BridgeSettings.AxisIds.Where(Valid).Where(i => !readIds.Contains(i)))
+                        draw(id, Theme.Axis, 1.4f, true, true);
                     foreach (AxisInfo a in _axes)
                     {
                         draw(a.Id, Theme.Axis, 1.8f, false, false);
