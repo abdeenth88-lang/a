@@ -78,12 +78,13 @@ namespace ABBridgesRevit
             {
                 if (e.KeyCode == Keys.Down && list.SelectedIndex < list.Items.Count - 1) { list.SelectedIndex++; e.Handled = true; }
                 else if (e.KeyCode == Keys.Up && list.SelectedIndex > 0) { list.SelectedIndex--; e.Handled = true; }
-                else if (e.KeyCode == Keys.Enter) { Pick(); e.Handled = e.SuppressKeyPress = true; }
-                else if (e.KeyCode == Keys.Escape) { drop.Close(); e.Handled = e.SuppressKeyPress = true; }
+                else if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; Pick(); }
+                else if (e.KeyCode == Keys.Escape) { e.Handled = e.SuppressKeyPress = true; drop.Close(); }
             };
             list.MouseClick += (s, e) => Pick();
-            list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { Pick(); e.Handled = true; } };
-            drop.Closed += (s, e) => { try { drop.Dispose(); } catch { } };
+            list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; Pick(); } };
+            // disposed later (Escape / Enter are still being handled when the drop-down closes)
+            drop.Closed += (s, e) => { try { cb.BeginInvoke((Action)(() => { try { drop.Dispose(); } catch { } })); } catch { } };
 
             Fill();
             drop.Show(cb, new Point(0, cb.Height));

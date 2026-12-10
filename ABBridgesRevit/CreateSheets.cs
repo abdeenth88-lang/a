@@ -168,16 +168,16 @@ namespace ABBridgesRevit
             if (_cbScale.SelectedIndex < 0) _cbScale.SelectedItem = "1 : 50";
             top.Controls.Add(_cbScale);
 
-            top.Controls.Add(LinkTheme.Lbl("Above deck", 0, 76, 90));
+            top.Controls.Add(LinkTheme.Lbl("Above", 0, 76, 90));
             _nAbove = Num(96, 76, Get(map, "SHEETS|ABOVE", "1.5"));
             top.Controls.Add(_nAbove);
-            top.Controls.Add(LinkTheme.Lbl("Below deck", 186, 76, 90));
+            top.Controls.Add(LinkTheme.Lbl("Below", 186, 76, 90));
             _nBelow = Num(280, 76, Get(map, "SHEETS|BELOW", "4.0"));
             top.Controls.Add(_nBelow);
             top.Controls.Add(LinkTheme.Lbl("Side view: after D2 +", 372, 76, 170));
             _nExtra = Num(546, 76, Get(map, "SHEETS|EXTRA", "1.0"));
             top.Controls.Add(_nExtra);
-            top.Controls.Add(LinkTheme.Lbl("View template", 0, 112, 95));
+            top.Controls.Add(LinkTheme.Lbl("Template", 0, 112, 95));
             _cbVt = new ComboBox { Location = new Point(96, 112), Size = new Size(400, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
             _cbVt.Items.Add(VtDefault); _cbVt.Items.Add(VtNone);
             foreach (string n in new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>()
