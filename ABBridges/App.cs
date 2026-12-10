@@ -100,10 +100,10 @@ namespace ABBridges
 
             var data = new RibbonPanelSource { Title = "Bridge Data" };
             tab.Panels.Add(new RibbonPanel { Source = data });
-            data.Items.Add(Button("Extract Data", "_ABBRIDGES ", "AB_logo_256.png",
+            data.Items.Add(Button("Extract Data", "_ABBRIDGES ", "icon_ED.png",
                 "Extract Data",
                 "Stations at axes, diaphragms, D1/D2, construction joints, corbels and divisions; levels from the design surface(s); Excel + feature lines."));
-            data.Items.Add(Button("Export Base Point", "_ABBASEPOINT ", "icon_BP.png",
+            data.Items.Add(Button("Export Base Point", "_ABBASEPOINT ", "icon_EB.png",
                 "Export Base Point",
                 "Pick a point near the bridge and type its Z. It is kept in the drawing, written into the Super Structure sheet, and used in Revit as the survey point / project base point and the (0,0,0) of the deck family."));
 

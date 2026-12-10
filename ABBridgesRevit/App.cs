@@ -38,7 +38,7 @@ namespace ABBridgesRevit
                 civil.AddItem(new PushButtonData("AB_CivilSetup", "Civil 3D\nSetup", asm, typeof(CivilSetupCommand).FullName)
                 {
                     ToolTip = "Page 1: bridge name (saved in this project), Civil DWG and Excel folder, then Next: the AB Bridges dialog opens over Revit (Setup ... Sections, Parameters) and Generate Excel makes the Excel (bridge name) in the folder. Keep Civil 3D open (minimized) with AB Bridges loaded.",
-                    LargeImage = Icon("icon_BP.png", 32), Image = Icon("icon_BP.png", 16)
+                    LargeImage = Icon("icon_CS.png", 32), Image = Icon("icon_CS.png", 16)
                 });
                 RibbonPanel create = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Create") ?? app.CreateRibbonPanel(Tab, "Create");
                 RibbonPanel link = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Revit Link") ?? app.CreateRibbonPanel(Tab, "Revit Link");
@@ -48,27 +48,27 @@ namespace ABBridgesRevit
                 sheets.AddItem(new PushButtonData("AB_CreateSheets", "Create\nSheets", asm, typeof(CreateSheetsCommand).FullName)
                 {
                     ToolTip = "Sections of the deck at every axis (diaphragm, support, side view, typical) with their view templates, placed on the sheet \"Deck Sections Dimensional Details\".",
-                    LargeImage = Icon("icon_RF.png", 32), Image = Icon("icon_RF.png", 16)
+                    LargeImage = Icon("icon_SH.png", 32), Image = Icon("icon_SH.png", 16)
                 });
                 excel.AddItem(new PushButtonData("AB_ImportExcel", "Import\nExcel", asm, typeof(ImportExcelCommand).FullName)
                 {
                     ToolTip = "Opens the Excel (sheet To Revit), select the tables with the mouse (Ctrl for more than one), press Done: each one becomes a table in a drafting view, black and white.",
-                    LargeImage = Icon("icon_RF.png", 32), Image = Icon("icon_RF.png", 16)
+                    LargeImage = Icon("icon_IE.png", 32), Image = Icon("icon_IE.png", 16)
                 });
                 excel.AddItem(new PushButtonData("AB_UpdateExcel", "Update\nExcel", asm, typeof(UpdateExcelCommand).FullName)
                 {
                     ToolTip = "Reads every imported table again from its Excel file and range, and redraws it in place.",
-                    LargeImage = Icon("icon_PD.png", 32), Image = Icon("icon_PD.png", 16)
+                    LargeImage = Icon("icon_UE.png", 32), Image = Icon("icon_UE.png", 16)
                 });
                 tendon.AddItem(new PushButtonData("AB_TendonExcel", "Tendon\nExcel", asm, typeof(TendonExcelCommand).FullName)
                 {
                     ToolTip = "Step 1: choose the bridge Excel, the number of paths and of splits per path. Makes the sheet Tendon Profile again (Anchor1, empty rows, Anchor2 and the data); you type every X and Y.",
-                    LargeImage = Icon("icon_RF.png", 32), Image = Icon("icon_RF.png", 16)
+                    LargeImage = Icon("icon_TE.png", 32), Image = Icon("icon_TE.png", 16)
                 });
                 tendon.AddItem(new PushButtonData("AB_CreateTendon", "Draw\nTendon", asm, typeof(CreateTendonCommand).FullName)
                 {
                     ToolTip = "Step 2: reads the sheet Tendon Profile, you choose the split(s) of every path, then it draws one long view per path cut by crop boxes into its stages, the 3D tendons and the sheets (one per stage). Run again to redraw: the sheets stay.",
-                    LargeImage = Icon("icon_CD.png", 32), Image = Icon("icon_CD.png", 16)
+                    LargeImage = Icon("icon_DT.png", 32), Image = Icon("icon_DT.png", 16)
                 });
 
                 create.AddItem(new PushButtonData("AB_CreateDeck", "Create\nDeck", asm, typeof(CreateDeckCommand).FullName)

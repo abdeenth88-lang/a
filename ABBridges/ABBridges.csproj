@@ -37,9 +37,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="Resources\icon_F.png" />
-    <EmbeddedResource Include="Resources\icon_PL.png" />
-    <EmbeddedResource Include="Resources\icon_BP.png" />
+    <EmbeddedResource Include="Resources\icon_*.png" />
     <EmbeddedResource Include="AB_logo_256.png" />
     <EmbeddedResource Include="AB.ico" />
     <None Update="PackageContents.xml" CopyToOutputDirectory="PreserveNewest" />
