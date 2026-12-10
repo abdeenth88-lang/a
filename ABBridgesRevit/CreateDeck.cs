@@ -76,27 +76,20 @@ namespace ABBridgesRevit
 
             using (var form = new CreateForm(families, false))
             {
-                if (form.ShowDialog() != DialogResult.OK) return Result.Cancelled;
+                // the Project Base Point (shared, m): the origin of the deck family - no question, the project is not moved
+                XYZ pbpFt = BasePoint.GetProjectBasePoint(doc).SharedPosition;
+                double M(double ft) => UnitUtils.ConvertFromInternalUnits(ft, UnitTypeId.Meters);
+                double[] pbp = { M(pbpFt.X), M(pbpFt.Y), M(pbpFt.Z) };
 
-                // the base point of the Excel (Revit 0,0,0): asked once when the project is not on it yet
-                if (form.Excel.BasePoint.HasValue && File.Exists(CreateForm.LastExcel))
+                // 1. the families (Next)  2. the deck in 3D, nothing built yet (Create / Back)
+                while (true)
                 {
-                    var bp0 = form.Excel.BasePoint.Value;
-                    if (!ImportBasePointCommand.IsOn(doc, bp0.E, bp0.N, bp0.Z))
-                    {
-                        var q0 = new TaskDialog("AB Bridges")
-                        {
-                            MainInstruction = "Put the project base point on the base point of the Excel first?",
-                            MainContent = $"Base point in the Excel:  E {bp0.E:0.000}   N {bp0.N:0.000}   Z {bp0.Z:0.000}\n\n" +
-                                          "Yes: the internal origin, the survey point and the project base point go on it, then the deck is built (it sits on the origin).\n" +
-                                          "No: the deck is built at its coordinates without changing the project.",
-                            CommonButtons = TaskDialogCommonButtons.Yes | TaskDialogCommonButtons.No | TaskDialogCommonButtons.Cancel,
-                            DefaultButton = TaskDialogResult.Yes
-                        };
-                        TaskDialogResult ans0 = q0.Show();
-                        if (ans0 == TaskDialogResult.Cancel) return Result.Cancelled;
-                        if (ans0 == TaskDialogResult.Yes && ImportBasePointCommand.Apply(doc, CreateForm.LastExcel, false) != Result.Succeeded) return Result.Cancelled;
-                    }
+                    if (form.ShowDialog() != DialogResult.OK) return Result.Cancelled;
+                    DeckProgress.Start(form.Excel, form.Chosen.Count, form.Chosen.Select(g => g.FamilyName).ToList());
+                    DeckProgress.Ask ans = DeckProgress.WaitForCreate();
+                    if (ans == DeckProgress.Ask.Create) break;
+                    DeckProgress.CloseNow();
+                    if (ans == DeckProgress.Ask.Cancel) return Result.Cancelled;
                 }
 
                 string template = DeckBuilder.FindTemplate(uiapp.Application);
@@ -112,9 +105,8 @@ namespace ABBridgesRevit
                 // the same build as inside an adaptive family (one family with every group, so the cuts work), then
                 // loaded into the project and placed at its shared coordinates from the survey point
                 var log = new StringBuilder();
-                DeckProgress.Start(form.Excel, form.Chosen.Count);
                 DeckProgress.Step(0, "Reading the profile families…");
-                var fopt = new BuildOptions { Swap = form.Swap, Shared = false, Template = template };
+                var fopt = new BuildOptions { Swap = form.Swap, Shared = false, Template = template, Origin = pbp };
                 string tmpDir = Path.Combine(Path.GetTempPath(), "ABBridges");
                 Directory.CreateDirectory(tmpDir);
                 string famName = string.Concat($"AB {form.Excel.BridgeName} - Deck".Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
@@ -144,6 +136,13 @@ namespace ABBridgesRevit
                     fdoc = doc.EditFamily(existing);
                     bool ours = false;
                     try { ours = AbStore.Load(fdoc).Keys.Any(k => k.StartsWith("ITEM|", StringComparison.Ordinal)); } catch { }
+                    // built on another origin (not this Project Base Point): rebuilt, so every item sits on the same origin
+                    if (ours && DeckBuilder.StoredOrigin(fdoc, out double oe, out double on, out double oz) &&
+                        (Math.Abs(oe - pbp[0]) > 0.001 || Math.Abs(on - pbp[1]) > 0.001 || Math.Abs(oz - pbp[2]) > 0.001))
+                    {
+                        ours = false;
+                        log.AppendLine($"\"{famName}\" was built on another origin - built again on the Project Base Point (build every family you need).");
+                    }
                     if (ours) log.AppendLine($"Editing \"{famName}\" already in this project (only the checked items are replaced).");
                     else
                     {
@@ -286,7 +285,7 @@ namespace ABBridgesRevit
             }
 
             Controls.Add(new Panel { Location = new Point(0, 340), Size = new Size(600, 1), BackColor = Color.FromArgb(220, 224, 230) });
-            var ok = Btn("Create", new Point(394, 352), 100, true);
+            var ok = Btn("Next  ›", new Point(394, 352), 100, true);
             var close = Btn("Close", new Point(500, 352), 80, false);
             close.DialogResult = DialogResult.Cancel;
             ok.Click += (s, e) => OnOk();

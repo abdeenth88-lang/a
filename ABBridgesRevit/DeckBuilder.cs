@@ -26,6 +26,7 @@ namespace ABBridgesRevit
         public bool Swap;              // point 1 = left instead of right
         public bool Shared = true;     // Excel X/Y/Z are shared (survey) coordinates
         public string Template;        // adaptive family template (.rft)
+        public double[] Origin;        // shared E, N, Z (m) of the family origin (the Project Base Point); null: as before
     }
 
     internal static class DeckBuilder
@@ -120,8 +121,9 @@ namespace ABBridgesRevit
         //   1. the origin already kept in this family (so later runs - corbel, outrigger, ... - sit on the same points)
         //   2. the base point of the Excel (Export Base Point in Civil)
         //   3. the first left point of the bridge, Z = 0
-        private static (double e, double n, double z, string how) OriginFor(Document fdoc, BridgeExcel bx, Dictionary<string, string> map)
+        private static (double e, double n, double z, string how) OriginFor(Document fdoc, BridgeExcel bx, Dictionary<string, string> map, BuildOptions opt = null)
         {
+            if (opt?.Origin != null) return (opt.Origin[0], opt.Origin[1], opt.Origin[2], "Project Base Point of the Revit project");
             if (map.Keys.Any(k => k.StartsWith("ITEM|")) && TryReadOrigin(fdoc, out double fe, out double fn, out double fz))
                 return (fe, fn, fz, "kept in this family");
             if (bx.BasePoint.HasValue)
@@ -129,6 +131,8 @@ namespace ABBridgesRevit
             StationRow s0 = bx.Stations.Values.Where(x => x.HasPoints).OrderBy(x => x.No).First();
             return (s0.LX, s0.LY, 0, "first left point (no base point in the Excel - run Export Base Point in Civil)");
         }
+
+        public static bool StoredOrigin(Document fdoc, out double e, out double n, out double z) => TryReadOrigin(fdoc, out e, out n, out z);
 
         private static bool TryReadOrigin(Document fdoc, out double e, out double n, out double z)
         {
@@ -157,7 +161,7 @@ namespace ABBridgesRevit
             if (runs.Count == 0) return $"Family {grp.Number}: nothing to build (no checked instances with points).";
 
             var map = AbStore.Load(fdoc);
-            var (oE, oN, oZ, how) = OriginFor(fdoc, bx, map);
+            var (oE, oN, oZ, how) = OriginFor(fdoc, bx, map, opt);
             // every point is built as (E - E0, N - N0, Z - Z0): the origin of the family is the base point, same north
             XYZ P(double x, double y, double z) => new XYZ(Ft(x), Ft(y), Ft(z - oZ));
             XYZ origin = new XYZ(Ft(oE), Ft(oN), 0);
@@ -346,9 +350,8 @@ namespace ABBridgesRevit
 
             foreach (Sec s in secs) ReadLoops(s, s.Inst, false);
             Dump(secs);
-            // the real profiles to the progress window (the deck only: the box with voids)
-            if (grp.IsDeckKind && secs.Any(x => x.Voids.Count > 0))
-                DeckProgress.Profiles(secs.Where(x => x.Outer != null).Select(x => (x.St.No, x.L, x.Outer, x.Voids)).ToList());
+            // the real profiles to the progress window (every family: deck, barriers, asphalt, corbels ...)
+            DeckProgress.Profiles(secs.Where(x => x.Outer != null).Select(x => (x.St.No, x.L, x.Outer, x.Voids)).ToList());
 
             // diaphragm faces: read the void too (Yes/No forced on) so the void can stop exactly at the face
             var faces = secs.Where(s => s.St.Type == "Diaphragm face" && s.Voids.Count == 0).ToList();
@@ -791,7 +794,7 @@ namespace ABBridgesRevit
             if (DumpRefs == null && profs.Count > 0 && profs[0].src != null) DumpRefs = profs[0];
             var errs = new List<string>();
 
-            foreach (int mode in new[] { 1, 0, 2, 3 })
+            foreach (int mode in new[] { 1, 0, 2, 3, 4 })
             {
                 // 1: the profile's curves seen through the instance (what Create Form uses when the profile is picked
                 //    by hand - the joints between lines and arcs stay smooth)   0: the nested curves   2: copies   3: lines
@@ -812,7 +815,7 @@ namespace ABBridgesRevit
                             else
                             {
                                 allLinked = false;
-                                ra = mode <= 2 && hasCurves ? CurveCopies(fdoc, p.pts, p.src) : Profile(fdoc, p.pts);
+                                ra = mode <= 2 && hasCurves ? CurveCopies(fdoc, p.pts, p.src) : Profile(fdoc, p.pts, mode == 3);
                             }
                             arr.Append(ra);
                         }
@@ -824,7 +827,7 @@ namespace ABBridgesRevit
                     }
                     catch (Exception ex)
                     {
-                        errs.Add($"{(mode == 0 ? "own refs" : mode == 1 ? "refs via instance" : mode == 2 ? "copies" : "lines")}: {ex.Message}");
+                        errs.Add($"{(mode == 0 ? "own refs" : mode == 1 ? "refs via instance" : mode == 2 ? "copies" : mode == 3 ? "lines + arcs" : "lines")}: {ex.Message}");
                         err = string.Join(" | ", errs);
                         st.RollBack();
                     }
@@ -851,8 +854,10 @@ namespace ABBridgesRevit
             return refs;
         }
 
-        // model lines of one closed profile on its own sketch plane; returns their references
-        private static ReferenceArray Profile(Document fdoc, List<XYZ> loop)
+        // the last way (no profile curves): one closed profile on its own sketch plane from the points read.
+        // Points that lie on one line make ONE line and points on a circle ONE arc (else every short piece of a fillet
+        // became its own edge along the whole loft - the dense lines)
+        private static ReferenceArray Profile(Document fdoc, List<XYZ> loop, bool simplify = true)
         {
             int n = loop.Count;
             Plane pl = Plane.CreateByThreePoints(loop[0], loop[n / 3], loop[(2 * n) / 3]);
@@ -860,13 +865,47 @@ namespace ABBridgesRevit
             XYZ nrm = pl.Normal, po = pl.Origin;
             XYZ On(XYZ p) => p - nrm * nrm.DotProduct(p - po);
 
-            var refs = new ReferenceArray();
-            for (int i = 0; i < n; i++)
+            var pts = new List<XYZ>();
+            foreach (XYZ q in loop.Select(On)) if (pts.Count == 0 || pts[pts.Count - 1].DistanceTo(q) >= 0.003) pts.Add(q);
+            if (pts.Count > 2 && pts[pts.Count - 1].DistanceTo(pts[0]) < 0.003) pts.RemoveAt(pts.Count - 1);
+            pts.Add(pts[0]);                                        // closed
+            int m = pts.Count;
+            const double tol = 0.005;                               // ft (1.5 mm)
+            bool Fits(Curve c, int a, int b)
             {
-                XYZ a = On(loop[i]), b = On(loop[(i + 1) % n]);
-                if (a.DistanceTo(b) < 0.003) continue;
-                ModelCurve mc = fdoc.FamilyCreate.NewModelCurve(Line.CreateBound(a, b), sp);
+                for (int k = a + 1; k < b; k++) if (c.Distance(pts[k]) > tol) return false;
+                return true;
+            }
+
+            var refs = new ReferenceArray();
+            if (!simplify)
+            {
+                for (int a = 0; a < m - 1; a++)
+                    refs.Append(fdoc.FamilyCreate.NewModelCurve(Line.CreateBound(pts[a], pts[a + 1]), sp).GeometryCurve.Reference);
+                return refs;
+            }
+            int i = 0;
+            while (i < m - 1)
+            {
+                int best = i + 1;
+                Curve bestC = Line.CreateBound(pts[i], pts[i + 1]);
+                for (int j = i + 2; j < m; j++)
+                {
+                    if (pts[i].DistanceTo(pts[j]) < 0.003) break;
+                    Curve c = Line.CreateBound(pts[i], pts[j]);
+                    if (!Fits(c, i, j)) break;
+                    best = j; bestC = c;
+                }
+                for (int j = i + 3; j < m; j++)
+                {
+                    Curve c = null;
+                    try { if (pts[i].DistanceTo(pts[j]) >= 0.003) c = Arc.Create(pts[i], pts[j], pts[(i + j) / 2]); } catch { c = null; }
+                    if (c == null || !Fits(c, i, j)) { if (j > i + 4) break; continue; }
+                    if (j > best) { best = j; bestC = c; }
+                }
+                ModelCurve mc = fdoc.FamilyCreate.NewModelCurve(bestC, sp);
                 refs.Append(mc.GeometryCurve.Reference);
+                i = best;
             }
             return refs;
         }

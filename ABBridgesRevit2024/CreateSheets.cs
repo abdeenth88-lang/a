@@ -521,8 +521,65 @@ namespace ABBridgesRevit
                 {
                     try { Category c = Category.GetCategory(d, bic); if (c != null && v.CanCategoryBeHidden(c.Id)) v.SetCategoryHidden(c.Id, true); } catch { }
                 }
+                // the crop on the real deck cut by this view (wherever the deck is): across + up/down for the cross
+                // sections, up/down for the side views
+                FitCrop(d, v, deckId, it.Kind == SecKind.Side, Ft(st.Above), Ft(st.Below), it.Name, log);
                 return v;
             }
+        }
+
+        // the crop of a new view on the deck itself: the deck solids cut between the cut plane and the far clip,
+        // their extent in the view (x across / along, y up). Nothing cut: the view is left as made, and the report says so
+        private static void FitCrop(Document d, ViewSection v, ElementId deckId, bool side, double above, double below, string name, StringBuilder log)
+        {
+            Element deck = deckId == ElementId.InvalidElementId ? null : d.GetElement(deckId);
+            if (deck == null) return;
+            try
+            {
+                d.Regenerate();
+                BoundingBoxXYZ cb = v.CropBox;
+                Transform tr = cb.Transform, inv = tr.Inverse;
+                XYZ vz = tr.BasisZ;
+                Plane near = Plane.CreateByNormalAndOrigin(vz.Negate(), tr.OfPoint(new XYZ(0, 0, cb.Max.Z)));
+                Plane far = Plane.CreateByNormalAndOrigin(vz, tr.OfPoint(new XYZ(0, 0, cb.Min.Z)));
+
+                var solids = new List<Solid>();
+                void Collect(GeometryElement ge)
+                {
+                    if (ge == null) return;
+                    foreach (GeometryObject go in ge)
+                    {
+                        if (go is Solid so && so.Volume > 1e-9) solids.Add(so);
+                        else if (go is GeometryInstance gi) Collect(gi.GetInstanceGeometry());
+                    }
+                }
+                Collect(deck.get_Geometry(new Options { DetailLevel = ViewDetailLevel.Fine }));
+
+                double x0 = double.MaxValue, x1 = double.MinValue, y0 = double.MaxValue, y1 = double.MinValue;
+                foreach (Solid so in solids)
+                {
+                    try
+                    {
+                        Solid a = BooleanOperationsUtils.CutWithHalfSpace(so, near);
+                        if (a == null || a.Volume < 1e-9) continue;
+                        Solid b = BooleanOperationsUtils.CutWithHalfSpace(a, far);
+                        if (b == null || b.Volume < 1e-9) continue;
+                        foreach (Edge ed in b.Edges)
+                            foreach (XYZ p in ed.Tessellate())
+                            {
+                                XYZ q = inv.OfPoint(p);
+                                x0 = Math.Min(x0, q.X); x1 = Math.Max(x1, q.X); y0 = Math.Min(y0, q.Y); y1 = Math.Max(y1, q.Y);
+                            }
+                    }
+                    catch { }
+                }
+                if (x0 > x1) { log.AppendLine(name + ": the deck is not cut by this view (crop left as made)."); return; }
+                double m = UnitUtils.ConvertToInternalUnits(1.0, UnitTypeId.Meters), m3 = UnitUtils.ConvertToInternalUnits(0.3, UnitTypeId.Meters);
+                double top = y1 + above, bot = Math.Min(y1 - below, y0 - m3);
+                double left = side ? cb.Min.X : x0 - m, right = side ? cb.Max.X : x1 + m;
+                v.CropBox = new BoundingBoxXYZ { Transform = tr, Min = new XYZ(left, bot, cb.Min.Z), Max = new XYZ(right, top, cb.Max.Z) };
+            }
+            catch (Exception ex) { log.AppendLine(name + ": crop not fitted (" + ex.Message + ")."); }
         }
 
         // the layers of the deck profiles off, and every "AB <profile>" subcategory except the deck ("AB Deck")
@@ -547,6 +604,20 @@ namespace ABBridgesRevit
             deckId = ElementId.InvalidElementId;
             StationRow s0 = bx.Stations.Values.Where(r => r.HasPoints).OrderBy(r => r.No).FirstOrDefault();
             FamilyInstance best = null; double bestD = double.MaxValue, bE = 0, bN = 0, bZ = 0;
+            // 1. the deck family of this bridge by its name ("AB <bridge> - Deck", as Create Deck names it)
+            string famName = string.Concat($"AB {bx.BridgeName} - Deck".Select(ch => System.IO.Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
+            foreach (FamilyInstance fi in new FilteredElementCollector(doc).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>())
+            {
+                if (fi.Symbol?.FamilyName != famName) continue;
+                string s1 = null;
+                try { s1 = fi.Symbol?.LookupParameter(DeckBuilder.OriginParam)?.AsString(); } catch { }
+                if (!PlaceDeckCommand.TryParseOrigin(s1, out double e1, out double n1, out double z1)) continue;
+                deckId = fi.Id;
+                Transform t1 = fi.GetTotalTransform();
+                log.AppendLine($"Placed on the deck \"{famName}\" (id {fi.Id}).");
+                return (x, y, z) => t1.OfPoint(new XYZ(Ft(x - e1), Ft(y - n1), Ft(z - z1)));
+            }
+            // 2. otherwise the deck whose origin is the nearest to the first station
             foreach (FamilyInstance fi in new FilteredElementCollector(doc).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>())
             {
                 string s = null;
