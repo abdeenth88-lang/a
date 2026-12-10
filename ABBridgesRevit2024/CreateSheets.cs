@@ -53,6 +53,7 @@ namespace ABBridgesRevit
         public BridgeExcel Excel; public string Bridge = "";
         public string TitleBlock = ""; public int Scale = 50; public string SheetName = "Deck Sections Dimensional Details";
         public double Above = 1.5, Below = 4.0, Extra = 1.0;
+        public string ViewTemplate = SheetsForm.VtDefault;
         public List<AxisItem> Axes = new List<AxisItem>();
         public SecItem Typical;
     }
@@ -126,6 +127,8 @@ namespace ABBridgesRevit
         private readonly List<AxisItem> _axes = new List<AxisItem>();
         private static readonly string[] PageNames = { "Deck Sections Dimensions" };
         private const string OtherExcel = "Other Excel file…";
+        public const string VtDefault = "AB - default per kind", VtNone = "<None>";
+        private readonly ComboBox _cbVt;
         private string _otherPath;
 
         public SheetsForm(Document doc, List<string> titleBlocks, string tbDefault, Dictionary<string, string> map)
@@ -141,7 +144,7 @@ namespace ABBridgesRevit
 
             // ---- page 1: Deck Sections Dimensions
             var p1 = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 10, 12, 6), BackColor = LinkTheme.Page };
-            var top = new Panel { Dock = DockStyle.Top, Height = 116, BackColor = LinkTheme.Page };
+            var top = new Panel { Dock = DockStyle.Top, Height = 150, BackColor = LinkTheme.Page };
             top.Controls.Add(LinkTheme.Lbl("Bridge", 0, 4, 90));
             _cbBridge = new ComboBox { Location = new Point(96, 4), Size = new Size(250, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
             foreach (BridgeRec r in BridgeStore.All(doc)) _cbBridge.Items.Add(r.Name);
@@ -174,6 +177,16 @@ namespace ABBridgesRevit
             top.Controls.Add(LinkTheme.Lbl("Side view: after D2 +", 372, 76, 170));
             _nExtra = Num(546, 76, Get(map, "SHEETS|EXTRA", "1.0"));
             top.Controls.Add(_nExtra);
+            top.Controls.Add(LinkTheme.Lbl("View template", 0, 112, 95));
+            _cbVt = new ComboBox { Location = new Point(96, 112), Size = new Size(400, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
+            _cbVt.Items.Add(VtDefault); _cbVt.Items.Add(VtNone);
+            foreach (string n in new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>()
+                         .Where(v => v.IsTemplate && v.ViewType == ViewType.Section).Select(v => v.Name).Distinct().OrderBy(n => n))
+                _cbVt.Items.Add(n);
+            _cbVt.SelectedItem = Get(map, "SHEETS|VT", VtDefault);
+            if (_cbVt.SelectedIndex < 0) _cbVt.SelectedIndex = 0;
+            top.Controls.Add(_cbVt);
+            top.Controls.Add(new Label { Text = "applied to all the views", Location = new Point(504, 116), AutoSize = true, ForeColor = Color.DimGray });
             top.Controls.Add(new Label { Text = "m  (heights of the cross sections; side views run D1 + D2 + this beyond the diaphragm)", Location = new Point(632, 80), AutoSize = true, ForeColor = Color.DimGray });
 
             var typ = new Panel { Dock = DockStyle.Bottom, Height = 34, BackColor = LinkTheme.Page };
@@ -301,6 +314,7 @@ namespace ABBridgesRevit
             {
                 Excel = _bx, Bridge = _cbBridge.SelectedItem as string == OtherExcel ? Path.GetFileNameWithoutExtension(_otherPath ?? "") : _cbBridge.SelectedItem as string ?? "",
                 TitleBlock = _cbTb.SelectedItem as string, Scale = int.TryParse(sc, out int s0) ? s0 : 50,
+                ViewTemplate = _cbVt.SelectedItem as string ?? VtDefault,
                 SheetName = _tbSheet.Text.Trim() == "" ? "Deck Sections Dimensional Details" : _tbSheet.Text.Trim(),
                 Above = (double)_nAbove.Value, Below = (double)_nBelow.Value, Extra = (double)_nExtra.Value,
                 Axes = _axes,
@@ -365,8 +379,18 @@ namespace ABBridgesRevit
                     catch (Exception ex) { log.AppendLine(it.Name + ": " + ex.Message); }
                 }
 
-                // view templates: one per kind (made from the first view of the kind when missing)
-                foreach (var g in made.GroupBy(m => m.it.Template))
+                // view templates: the one chosen for all the views, none, or one per kind (made from the first view of the kind when missing)
+                if (st.ViewTemplate == SheetsForm.VtNone)
+                {
+                    foreach (var m in made) { try { m.v.ViewTemplateId = ElementId.InvalidElementId; } catch { } }
+                }
+                else if (st.ViewTemplate != SheetsForm.VtDefault)
+                {
+                    View one = new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>().FirstOrDefault(x => x.IsTemplate && x.Name == st.ViewTemplate);
+                    if (one == null) log.AppendLine("View template not found: " + st.ViewTemplate);
+                    else foreach (var m in made) { try { m.v.ViewTemplateId = one.Id; } catch (Exception ex) { log.AppendLine(m.it.Name + ": template not applied (" + ex.Message + ")"); } }
+                }
+                else foreach (var g in made.GroupBy(m => m.it.Template))
                 {
                     View tmpl = new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>().FirstOrDefault(x => x.IsTemplate && x.Name == g.Key);
                     if (tmpl == null)
@@ -381,6 +405,7 @@ namespace ABBridgesRevit
                 map[sk] = AbStore.Ids(sheets.Select(s => s.Id));
                 map["SHEETS|TB"] = st.TitleBlock; map["SHEETS|SCALE"] = st.Scale.ToString(CI); map["SHEETS|NAME"] = st.SheetName;
                 map["SHEETS|ABOVE"] = st.Above.ToString(CI); map["SHEETS|BELOW"] = st.Below.ToString(CI); map["SHEETS|EXTRA"] = st.Extra.ToString(CI);
+                map["SHEETS|VT"] = st.ViewTemplate;
                 map["SHEETS|TYP"] = st.Typical != null ? "1" : "0";
                 AbStore.Save(doc, map);
                 t.Commit();
