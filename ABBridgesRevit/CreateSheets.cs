@@ -124,6 +124,8 @@ namespace ABBridgesRevit
         private BridgeExcel _bx;
         private readonly List<AxisItem> _axes = new List<AxisItem>();
         private static readonly string[] PageNames = { "Deck Sections Dimensions" };
+        private const string OtherExcel = "Other Excel file…";
+        private string _otherPath;
 
         public SheetsForm(Document doc, List<string> titleBlocks, string tbDefault, Dictionary<string, string> map)
         {
@@ -142,6 +144,7 @@ namespace ABBridgesRevit
             top.Controls.Add(LinkTheme.Lbl("Bridge", 0, 4, 90));
             _cbBridge = new ComboBox { Location = new Point(96, 4), Size = new Size(250, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
             foreach (BridgeRec r in BridgeStore.All(doc)) _cbBridge.Items.Add(r.Name);
+            _cbBridge.Items.Add(OtherExcel);
             _cbBridge.SelectedIndexChanged += (s, e) => LoadBridge();
             top.Controls.Add(_cbBridge);
             top.Controls.Add(LinkTheme.Lbl("Title block", 366, 4, 90));
@@ -201,8 +204,8 @@ namespace ABBridgesRevit
 
             string cur = BridgeStore.Current(doc);
             int bi = _cbBridge.Items.IndexOf(cur);
-            if (_cbBridge.Items.Count > 0) _cbBridge.SelectedIndex = bi >= 0 ? bi : 0;
-            else _msg.Text = "No saved bridge in this project: make one with Civil 3D Setup first.";
+            if (_cbBridge.Items.Count > 1) _cbBridge.SelectedIndex = bi >= 0 ? bi : 0;
+            else _msg.Text = "No saved bridge in this project: choose \"Other Excel file…\" or make one with Civil 3D Setup.";
             DarkMode.Apply(this);
             Shown += (s, e) => DarkMode.Apply(this);
         }
@@ -226,8 +229,17 @@ namespace ABBridgesRevit
         private void LoadBridge()
         {
             _axes.Clear(); _list.Controls.Clear(); _bx = null;
-            BridgeRec rec = BridgeStore.Get(_doc, _cbBridge.SelectedItem as string);
-            string x = BridgeStore.ExcelOf(rec);
+            string x;
+            if (_cbBridge.SelectedItem as string == OtherExcel)
+            {
+                using (var d = new OpenFileDialog { Filter = "AB Bridges Excel (*.xlsx)|*.xlsx" })
+                {
+                    if (d.ShowDialog(this) != DialogResult.OK) { _msg.Text = "Choose a bridge or an Excel."; return; }
+                    _otherPath = d.FileName;
+                }
+                x = _otherPath;
+            }
+            else x = BridgeStore.ExcelOf(BridgeStore.Get(_doc, _cbBridge.SelectedItem as string));
             if (x == null) { _msg.Text = "This bridge has no Excel yet (Civil 3D Setup > Next > Generate Excel)."; return; }
             try { _bx = BridgeExcel.Load(x, false); }
             catch (Exception ex) { _msg.Text = "Could not read the Excel: " + ex.Message; return; }
@@ -286,7 +298,7 @@ namespace ABBridgesRevit
             string sc = (_cbScale.SelectedItem as string ?? "1 : 50").Replace("1 : ", "");
             Result = new SheetsSettings
             {
-                Excel = _bx, Bridge = _cbBridge.SelectedItem as string ?? "",
+                Excel = _bx, Bridge = _cbBridge.SelectedItem as string == OtherExcel ? Path.GetFileNameWithoutExtension(_otherPath ?? "") : _cbBridge.SelectedItem as string ?? "",
                 TitleBlock = _cbTb.SelectedItem as string, Scale = int.TryParse(sc, out int s0) ? s0 : 50,
                 SheetName = _tbSheet.Text.Trim() == "" ? "Deck Sections Dimensional Details" : _tbSheet.Text.Trim(),
                 Above = (double)_nAbove.Value, Below = (double)_nBelow.Value, Extra = (double)_nExtra.Value,
