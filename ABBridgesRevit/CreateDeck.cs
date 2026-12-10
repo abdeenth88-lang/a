@@ -30,6 +30,7 @@ namespace ABBridgesRevit
             try { return Run(data, ref message); }
             catch (Exception ex)
             {
+                DeckProgress.Finish("Error: " + ex.Message + "\n\n" + ex);
                 var td = new TaskDialog("AB Bridges - error")
                 {
                     MainInstruction = ex.GetType().Name + ": " + ex.Message,
@@ -57,14 +58,18 @@ namespace ABBridgesRevit
                     if (form.ShowDialog() != DialogResult.OK) return Result.Cancelled;
                     var fopt = new BuildOptions { Swap = form.Swap, Shared = false };
                     var flog = new StringBuilder();
+                    DeckProgress.Start(form.Excel, form.Chosen.Count);
+                    int fgi = 0;
                     foreach (FamilyGroup g in form.Chosen)
                     {
+                        DeckProgress.Group(fgi++, g.FamilyName);
                         Family profile = families.FirstOrDefault(f => f.Name == g.FamilyName);
                         if (profile == null) { flog.AppendLine($"Family {g.Number}: \"{g.FamilyName}\" is not loaded in this family - load it first (Insert > Load Family)."); continue; }
                         try { flog.AppendLine(DeckBuilder.BuildHere(doc, form.Excel, g, profile, fopt)); }
                         catch (Exception ex) { flog.AppendLine($"Family {g.Number} ({g.FamilyName}) failed: {ex.Message}"); }
                     }
-                    new TaskDialog("AB Bridges") { MainInstruction = "Create Deck (in this family)", MainContent = flog.ToString() }.Show();
+                    if (!DeckProgress.Finish(flog.ToString()))
+                        new TaskDialog("AB Bridges") { MainInstruction = "Create Deck (in this family)", MainContent = flog.ToString() }.Show();
                 }
                 return Result.Succeeded;
             }
@@ -107,6 +112,8 @@ namespace ABBridgesRevit
                 // the same build as inside an adaptive family (one family with every group, so the cuts work), then
                 // loaded into the project and placed at its shared coordinates from the survey point
                 var log = new StringBuilder();
+                DeckProgress.Start(form.Excel, form.Chosen.Count);
+                DeckProgress.Step(0, "Reading the profile families…");
                 var fopt = new BuildOptions { Swap = form.Swap, Shared = false, Template = template };
                 string tmpDir = Path.Combine(Path.GetTempPath(), "ABBridges");
                 Directory.CreateDirectory(tmpDir);
@@ -162,13 +169,17 @@ namespace ABBridgesRevit
                         }
                         t.Commit();
                     }
+                    int gi = 0;
                     foreach (FamilyGroup g in form.Chosen)
                     {
+                        DeckProgress.Group(gi++, g.FamilyName);
                         if (!inFam.TryGetValue(g.FamilyName, out Family prof)) continue;
                         try { log.AppendLine(DeckBuilder.BuildHere(fdoc, form.Excel, g, prof, fopt)); }
                         catch (Exception ex) { log.AppendLine($"Family {g.Number} ({g.FamilyName}) failed: {ex.Message}"); }
                     }
+                    DeckProgress.Tail(0.05, "Saving the deck family…");
                     fdoc.SaveAs(famPath, new SaveAsOptions { OverwriteExistingFile = true });
+                    DeckProgress.Tail(0.4, "Loading it into the project…");
                     loaded = fdoc.LoadFamily(doc, new DeckBuilder.LoadOpts());
                 }
                 finally { fdoc.Close(false); }
@@ -188,12 +199,14 @@ namespace ABBridgesRevit
                         log.AppendLine("The deck family has no origin - not placed.");
                     else
                     {
+                        DeckProgress.Tail(0.8, "Placing the deck…");
                         log.AppendLine().AppendLine(PlaceDeckCommand.PlaceAt(doc, sym, e, n, z));
                         log.AppendLine().AppendLine(PlaceDeckCommand.Check(doc, sym, e, n, z, form.Excel));
                     }
                 }
 
-                new TaskDialog("AB Bridges") { MainInstruction = "Create Deck", MainContent = log.ToString() }.Show();
+                if (!DeckProgress.Finish(log.ToString()))
+                    new TaskDialog("AB Bridges") { MainInstruction = "Create Deck", MainContent = log.ToString() }.Show();
             }
             return Result.Succeeded;
         }

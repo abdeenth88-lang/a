@@ -172,8 +172,10 @@ namespace ABBridgesRevit
 
                 int solids = 0, voids = 0, cuts = 0, replaced = 0;
                 DiaphragmSolids.Clear();
+                int runI = 0;
                 foreach (var run in runs)
                 {
+                    DeckProgress.Runs(runI++, runs.Count);
                     // re-running an item replaces only that item
                     string key = $"ITEM|{grp.FamilyName}|{run.name}";       // by family name: the group may move in the sheet
                     if (map.TryGetValue(key, out string old))
@@ -312,9 +314,11 @@ namespace ABBridgesRevit
             var leftPts = new ReferencePointArray();
             var rightPts = new ReferencePointArray();
 
+            int stI = 0;
             foreach (int no in nos)
             {
                 StationRow s = bx.Stations[no];
+                DeckProgress.Step(0.3 * stI++ / Math.Max(1, nos.Count), "Profile at " + s.Remark);
                 XYZ l = P(s.LX, s.LY, s.LZ) - origin, r = P(s.RX, s.RY, s.RZ) - origin;
                 ReferencePoint rl = fdoc.FamilyCreate.NewReferencePoint(l), rr = fdoc.FamilyCreate.NewReferencePoint(r);
                 try { rl.Visible = false; rr.Visible = false; } catch { }     // not shown when the family is in a project
@@ -396,23 +400,31 @@ namespace ABBridgesRevit
             // like Create Form by hand: the SOLIDS are made from the profiles with their voids hidden (only the outer
             // lines shown), then the voids are shown again and the VOIDS are made from the void lines
             Reread(fdoc, secs, voidsOn: false);
+            int pcI = 0;
             foreach (var pc in pieces)
             {
                 string name = $"{pc[0].St.Remark} → {pc[pc.Count - 1].St.Remark}";
+                DeckProgress.Step(0.3 + 0.4 * pcI++ / Math.Max(1, pieces.Count), "Solid " + name);
+                DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 0);
                 if (pc.Any(x => x.Outer == null)) { log.AppendLine($"  Solid {name}: a profile has no closed outer loop - not made."); continue; }
                 Form solidForm = Loft(fdoc, true, pc.Select(x => (x.Outer, x.OuterSrc, true)).ToList(), out string err);
                 if (solidForm != null && deck)
                     foreach (Sec ax in pc.Where(x => x.St.Type == "Axis")) DiaphragmSolids[ax.St.No] = solidForm.Id;   // the diaphragm at this axis
+                if (solidForm != null) DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 1);
                 if (solidForm != null) { solidForms.Add(solidForm); RunSolids.Add(solidForm.Id); solids++; if (LastLoftLinked) linked++; else log.AppendLine($"  Solid {name}: NOT linked to the profiles ({err ?? "copies used"})."); }
                 else log.AppendLine($"  Solid {name} failed: {err}");
             }
 
+            DeckProgress.Step(0.7, deck ? "Voids…" : "Solids done");
             Reread(fdoc, secs, voidsOn: true);
+            int vI = 0;
             foreach (var pc in pieces)
             {
                 if (!deck) break;                                       // corbel / outrigger / barriers / asphalt: all solid
                 string name = $"{pc[0].St.Remark} → {pc[pc.Count - 1].St.Remark}";
+                DeckProgress.Step(0.7 + 0.25 * vI++ / Math.Max(1, pieces.Count), "Void " + name);
                 bool diaphragm = pc.Any(x => x.St.Type == "Axis");     // [face, axis, face]: its void is made but does not cut
+                if (IsInternalPiece(pc)) continue;                       // [ID L, ID R]: an internal diaphragm is solid, no void
                 if (!pc.Any(x => x.Voids.Count > 0)) continue;
                 var vs = pc.Select(x => x.Voids).ToList();
                 var vsrc = pc.Select(x => x.VoidSrc).ToList();
@@ -427,12 +439,14 @@ namespace ABBridgesRevit
                     for (int k = 0; k < vs.Count; k++)
                         prof.Add((vs[k][v], vsrc[k] != null && v < vsrc[k].Count ? vsrc[k][v] : null, true));
                     Form voidForm = Loft(fdoc, false, prof, out string verr);
+                    if (voidForm != null) DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 2);
                     if (voidForm != null) { voidForms.Add((voidForm, !diaphragm)); voidsMade++; if (LastLoftLinked) linked++; else log.AppendLine($"  Void {name}: NOT linked to the profiles ({verr ?? "copies used"})."); }
                     else log.AppendLine($"  Void {name} failed: {verr}");
                 }
             }
 
             // every void cuts the solids it touches
+            DeckProgress.Step(0.95, "Cutting the voids…");
             fdoc.Regenerate();
             int cuts = 0;
             foreach (var (vd, cutsIt) in voidForms)
@@ -462,9 +476,29 @@ namespace ABBridgesRevit
                 }
             }
             if (voidForms.Any(v => v.cuts) && cuts == 0) log.AppendLine("  Note: the voids could not be set to cut the solids.");
+            // every form of this run on its own subcategory: "AB Deck" for the deck (box with voids), "AB <profile>" for the others
+            // (barrier, asphalt, corbel, outrigger ...) - Create Sheets shows the deck only
+            SetSubcategory(fdoc, deck ? DeckSubcat : "AB " + grp.FamilyName, solidForms.Concat(voidForms.Select(x => x.form)));
             log.AppendLine($"  {linked} of {solids + voidsMade} form(s) are made from the profile lines themselves (they follow the profiles).");
             DumpRefsFile(fdoc);
             return (solids, voidsMade);
+        }
+
+        public const string DeckSubcat = "AB Deck";
+
+        private static void SetSubcategory(Document fdoc, string name, IEnumerable<Element> forms)
+        {
+            try
+            {
+                Category fc = fdoc.OwnerFamily.FamilyCategory;
+                Category sub = fc.SubCategories.Cast<Category>().FirstOrDefault(c => c.Name == name)
+                               ?? fdoc.Settings.Categories.NewSubcategory(fc, name);
+                foreach (Element e in forms)
+                {
+                    try { if (e is GenericForm gf) gf.Subcategory = sub; } catch { }
+                }
+            }
+            catch { }
         }
 
         // switch the Void... Yes/No of every profile and read the lines again (fresh references)
@@ -499,11 +533,23 @@ namespace ABBridgesRevit
             }
         }
 
+        // [ID L, ..., ID R] of the same internal diaphragm
+        private static bool IsInternalPiece(List<Sec> pc)
+        {
+            Sec a = pc[0], b = pc[pc.Count - 1];
+            if (!IsInternal(a) || !IsInternal(b)) return false;
+            string Base(string r) { r = (r ?? "").Trim(); return r.Length > 2 && (r.EndsWith(" L") || r.EndsWith(" R")) ? r.Substring(0, r.Length - 2) : r; }
+            return Base(a.St.Remark) == Base(b.St.Remark);
+        }
+
+        private static bool IsInternal(Sec s) => s.St.Type.StartsWith("Internal", StringComparison.OrdinalIgnoreCase);
+
         // a loft piece ends here: a diaphragm face, or the near-diaphragm station farthest from the face (D2)
         private static bool IsBreak(List<Sec> secs, int q)
         {
             string t = secs[q].St.Type;
             if (t == "Diaphragm face") return true;
+            if (IsInternal(secs[q])) return true;          // an internal diaphragm face: its own piece between its two faces
             if (t != "Near diaphragm") return false;
             bool Near(int k) => k >= 0 && k < secs.Count && (secs[k].St.Type == "Near diaphragm" || secs[k].St.Type == "Diaphragm face");
             return !Near(q - 1) || !Near(q + 1);

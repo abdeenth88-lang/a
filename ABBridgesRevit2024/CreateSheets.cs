@@ -336,7 +336,7 @@ namespace ABBridgesRevit
             BridgeExcel bx = st.Excel;
             // the same place as the deck: through the placed deck instance (its family is built as E-E0, N-N0, Z-Z0),
             // otherwise from the survey point the same way as Place Deck / Substructure
-            Func<double, double, double, XYZ> P = Mapper(doc, bx, log);
+            Func<double, double, double, XYZ> P = Mapper(doc, bx, log, out ElementId deckId);
             XYZ L(StationRow r) => P(r.LX, r.LY, r.LZ);
             XYZ R(StationRow r) => P(r.RX, r.RY, r.RZ);
             XYZ C(StationRow r) => (L(r) + R(r)) / 2;
@@ -399,6 +399,23 @@ namespace ABBridgesRevit
                     }
                     if (tmpl != null) foreach (var m in g) { try { m.v.ViewTemplateId = tmpl.Id; } catch { } }
                 }
+
+                doc.Regenerate();
+                // the deck only: the profile layers off, every other generic model hidden (barrier, asphalt, corbel, outrigger ...)
+                foreach (var m in made)
+                {
+                    try
+                    {
+                        if (m.v.ViewTemplateId != ElementId.InvalidElementId && doc.GetElement(m.v.ViewTemplateId) is View tv && tv.Name.StartsWith("AB - "))
+                            HideDeckLayers(doc, tv);
+                        else HideDeckLayers(doc, m.v);
+                        var others = new FilteredElementCollector(doc, m.v.Id).OfCategory(BuiltInCategory.OST_GenericModel).WhereElementIsNotElementType()
+                            .Where(e => e.Id != deckId && e.CanBeHidden(m.v)).Select(e => e.Id).ToList();
+                        if (others.Count > 0) m.v.HideElements(others);
+                    }
+                    catch (Exception ex) { log.AppendLine(m.it.Name + ": hide - " + ex.Message); }
+                }
+                doc.Regenerate();
 
                 // sheets: cross sections three per row, side views two per row
                 var sheets = Place(doc, tb, st, made.Where(m => m.it.Kind != SecKind.Side).Select(m => m.v).ToList(), made.Where(m => m.it.Kind == SecKind.Side).Select(m => m.v).ToList(), log);
@@ -499,6 +516,7 @@ namespace ABBridgesRevit
                 var hide = new List<BuiltInCategory> { BuiltInCategory.OST_Levels, BuiltInCategory.OST_Sections, BuiltInCategory.OST_Elev, BuiltInCategory.OST_Callouts,
                                                        BuiltInCategory.OST_CLines, BuiltInCategory.OST_ReferenceViewer, BuiltInCategory.OST_VolumeOfInterest };
                 if (it.Kind != SecKind.Side) hide.Add(BuiltInCategory.OST_Grids);
+                HideDeckLayers(d, v);
                 foreach (BuiltInCategory bic in hide)
                 {
                     try { Category c = Category.GetCategory(d, bic); if (c != null && v.CanCategoryBeHidden(c.Id)) v.SetCategoryHidden(c.Id, true); } catch { }
@@ -507,9 +525,26 @@ namespace ABBridgesRevit
             }
         }
 
-        // shared E / N / Z (m) -> internal point, exactly where Create Deck put the deck
-        private static Func<double, double, double, XYZ> Mapper(Document doc, BridgeExcel bx, StringBuilder log)
+        // the layers of the deck profiles off, and every "AB <profile>" subcategory except the deck ("AB Deck")
+        private static readonly string[] DeckLayers = { "Bottom External", "Bottom Internal", "Center Point", "Top External", "Top Internal" };
+        private static void HideDeckLayers(Document doc, View v)
         {
+            Category gm = Category.GetCategory(doc, BuiltInCategory.OST_GenericModel);
+            if (gm == null) return;
+            foreach (Category sc in gm.SubCategories)
+            {
+                string n = sc.Name.Trim();
+                bool off = DeckLayers.Any(x => n.Equals(x, StringComparison.OrdinalIgnoreCase))
+                           || (n.StartsWith("AB ", StringComparison.Ordinal) && n != DeckBuilder.DeckSubcat);
+                if (!off) continue;
+                try { if (v.CanCategoryBeHidden(sc.Id)) v.SetCategoryHidden(sc.Id, true); } catch { }
+            }
+        }
+
+        // shared E / N / Z (m) -> internal point, exactly where Create Deck put the deck
+        private static Func<double, double, double, XYZ> Mapper(Document doc, BridgeExcel bx, StringBuilder log, out ElementId deckId)
+        {
+            deckId = ElementId.InvalidElementId;
             StationRow s0 = bx.Stations.Values.Where(r => r.HasPoints).OrderBy(r => r.No).FirstOrDefault();
             FamilyInstance best = null; double bestD = double.MaxValue, bE = 0, bN = 0, bZ = 0;
             foreach (FamilyInstance fi in new FilteredElementCollector(doc).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>())
@@ -523,6 +558,7 @@ namespace ABBridgesRevit
             }
             if (best != null)
             {
+                deckId = best.Id;
                 Transform t = best.GetTotalTransform();
                 log.AppendLine($"Placed on the deck \"{best.Symbol.FamilyName}\" (id {best.Id}).");
                 return (x, y, z) => t.OfPoint(new XYZ(Ft(x - bE), Ft(y - bN), Ft(z - bZ)));

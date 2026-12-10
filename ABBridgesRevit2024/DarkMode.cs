@@ -85,7 +85,7 @@ namespace ABBridgesRevit
                     if (dark && (Same(c.BackColor, Color.FromArgb(255, 255, 255)) || Same(c.BackColor, Color.FromArgb(240, 240, 240)))) c.BackColor = DInput;
                     else if (!dark && Same(c.BackColor, DInput)) c.BackColor = Color.White;
                     c.ForeColor = MapFore(c.ForeColor, dark);
-                    if (c is ComboBox cb) cb.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard;
+                    if (c is ComboBox cb) { cb.FlatStyle = dark ? FlatStyle.Flat : FlatStyle.Standard; SearchCombo.Attach(cb); }
                     if (c is TextBoxBase tb && tb.BorderStyle == BorderStyle.Fixed3D && dark) tb.BorderStyle = BorderStyle.FixedSingle;
                 }
                 else if (c is DataGridView g) Grid(g, dark);
