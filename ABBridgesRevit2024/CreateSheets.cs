@@ -33,6 +33,7 @@ using Control = System.Windows.Forms.Control;
 using Rectangle = System.Drawing.Rectangle;
 using Grid = Autodesk.Revit.DB.Grid;
 using Line = Autodesk.Revit.DB.Line;
+using View = Autodesk.Revit.DB.View;
 
 namespace ABBridgesRevit
 {
@@ -319,9 +320,11 @@ namespace ABBridgesRevit
         {
             var log = new StringBuilder();
             BridgeExcel bx = st.Excel;
-            Transform toInt = doc.ActiveProjectLocation.GetTotalTransform().Inverse;
-            XYZ L(StationRow r) => toInt.OfPoint(new XYZ(Ft(r.LX), Ft(r.LY), Ft(r.LZ)));
-            XYZ R(StationRow r) => toInt.OfPoint(new XYZ(Ft(r.RX), Ft(r.RY), Ft(r.RZ)));
+            // the same place as the deck: through the placed deck instance (its family is built as E-E0, N-N0, Z-Z0),
+            // otherwise from the survey point the same way as Place Deck / Substructure
+            Func<double, double, double, XYZ> P = Mapper(doc, bx, log);
+            XYZ L(StationRow r) => P(r.LX, r.LY, r.LZ);
+            XYZ R(StationRow r) => P(r.RX, r.RY, r.RZ);
             XYZ C(StationRow r) => (L(r) + R(r)) / 2;
             XYZ H(XYZ v) { var h = new XYZ(v.X, v.Y, 0); return h.GetLength() < 1e-9 ? XYZ.BasisX : h.Normalize(); }
 
@@ -477,6 +480,31 @@ namespace ABBridgesRevit
                 }
                 return v;
             }
+        }
+
+        // shared E / N / Z (m) -> internal point, exactly where Create Deck put the deck
+        private static Func<double, double, double, XYZ> Mapper(Document doc, BridgeExcel bx, StringBuilder log)
+        {
+            StationRow s0 = bx.Stations.Values.Where(r => r.HasPoints).OrderBy(r => r.No).FirstOrDefault();
+            FamilyInstance best = null; double bestD = double.MaxValue, bE = 0, bN = 0, bZ = 0;
+            foreach (FamilyInstance fi in new FilteredElementCollector(doc).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>())
+            {
+                string s = null;
+                try { s = fi.Symbol?.LookupParameter(DeckBuilder.OriginParam)?.AsString(); } catch { }
+                if (!PlaceDeckCommand.TryParseOrigin(s, out double e, out double n, out double z)) continue;
+                // the deck of this Excel: its origin is the nearest to the first station (and within 5 km)
+                double d = s0 == null ? 0 : Math.Sqrt((s0.LX - e) * (s0.LX - e) + (s0.LY - n) * (s0.LY - n));
+                if (d < bestD && d < 5000) { bestD = d; best = fi; bE = e; bN = n; bZ = z; }
+            }
+            if (best != null)
+            {
+                Transform t = best.GetTotalTransform();
+                log.AppendLine($"Placed on the deck \"{best.Symbol.FamilyName}\" (id {best.Id}).");
+                return (x, y, z) => t.OfPoint(new XYZ(Ft(x - bE), Ft(y - bN), Ft(z - bZ)));
+            }
+            log.AppendLine("No deck of this Excel in the project (run Create Deck first) - placed by the shared coordinates.");
+            var geo = new Geo(doc);
+            return (x, y, z) => geo.ToInternal(x, y, z);
         }
 
         // a grid with the axis name on the axis line (kept when it is already there)
