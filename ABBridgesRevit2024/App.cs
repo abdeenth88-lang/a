@@ -44,6 +44,12 @@ namespace ABBridgesRevit
                 RibbonPanel link = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Revit Link") ?? app.CreateRibbonPanel(Tab, "Revit Link");
                 RibbonPanel tendon = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Tendon Profile") ?? app.CreateRibbonPanel(Tab, "Tendon Profile");
                 RibbonPanel excel = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Excel") ?? app.CreateRibbonPanel(Tab, "Excel");
+                RibbonPanel sheets = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Sheets") ?? app.CreateRibbonPanel(Tab, "Sheets");
+                sheets.AddItem(new PushButtonData("AB_CreateSheets", "Create\nSheets", asm, typeof(CreateSheetsCommand).FullName)
+                {
+                    ToolTip = "Sections of the deck at every axis (diaphragm, support, side view, typical) with their view templates, placed on the sheet \"Deck Sections Dimensional Details\".",
+                    LargeImage = Icon("icon_RF.png", 32), Image = Icon("icon_RF.png", 16)
+                });
                 excel.AddItem(new PushButtonData("AB_ImportExcel", "Import\nExcel", asm, typeof(ImportExcelCommand).FullName)
                 {
                     ToolTip = "Opens the Excel (sheet To Revit), select the tables with the mouse (Ctrl for more than one), press Done: each one becomes a table in a drafting view, black and white.",

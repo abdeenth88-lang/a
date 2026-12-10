@@ -1,0 +1,578 @@
+// AB Bridges for Revit - Create Sheets.
+// A dialog of pages (same look as the AB Bridges dialog). Page 1 "Deck Sections Dimensions": for every axis of the
+// bridge (from the Excel of a saved bridge) three sections, each can be switched off and renamed:
+//   Section at Diaphragm <axis>            : cut on the axis line (along the axis), looking along the bridge
+//   Section at Support at Pier/Abutment <axis>: cut just outside the diaphragm face, looking into the span
+//   Side View at <axis>                    : long cut on the bridge centre, from D2 + extra before to D2 + extra after
+// plus one Typical Section (middle of the first span). One view template per kind (made if missing). The views go
+// on the sheet "Deck Sections Dimensional Details" (more sheets "(2)" ... when they do not fit): cross sections three
+// per row, side views two per row. A grid with the axis name is used (made at the axis when missing).
+
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows.Forms;
+using Autodesk.Revit.Attributes;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.UI;
+using TaskDialog = Autodesk.Revit.UI.TaskDialog;
+using Form = System.Windows.Forms.Form;
+using Color = System.Drawing.Color;
+using Point = System.Drawing.Point;
+using TextBox = System.Windows.Forms.TextBox;
+using Label = System.Windows.Forms.Label;
+using ComboBox = System.Windows.Forms.ComboBox;
+using CheckBox = System.Windows.Forms.CheckBox;
+using Panel = System.Windows.Forms.Panel;
+using Control = System.Windows.Forms.Control;
+using Rectangle = System.Drawing.Rectangle;
+using Grid = Autodesk.Revit.DB.Grid;
+using Line = Autodesk.Revit.DB.Line;
+
+namespace ABBridgesRevit
+{
+    internal enum SecKind { Diaphragm, Support, Side, Typical }
+
+    internal sealed class SecItem
+    {
+        public string Axis; public SecKind Kind; public bool On = true; public string Name;
+        public string KindText => Kind == SecKind.Diaphragm ? "along the axis" : Kind == SecKind.Support ? "diaphragm face" : Kind == SecKind.Side ? "across the axis" : "middle of span 1";
+        public string Template => Kind == SecKind.Diaphragm ? "AB - Section at Diaphragm" : Kind == SecKind.Support ? "AB - Section at Support" : Kind == SecKind.Side ? "AB - Side View" : "AB - Typical Section";
+    }
+
+    internal sealed class AxisItem { public string Name; public bool Abutment; public bool On = true; public List<SecItem> Secs = new List<SecItem>(); }
+
+    internal sealed class SheetsSettings
+    {
+        public BridgeExcel Excel; public string Bridge = "";
+        public string TitleBlock = ""; public int Scale = 50; public string SheetName = "Deck Sections Dimensional Details";
+        public double Above = 1.5, Below = 4.0, Extra = 1.0;
+        public List<AxisItem> Axes = new List<AxisItem>();
+        public SecItem Typical;
+    }
+
+    // ================================================================ header with the pages (same look as the Civil dialog)
+    internal sealed class PagesHeader : Panel
+    {
+        private readonly List<(Rectangle r, string num, string text)> _chips = new List<(Rectangle, string, string)>();
+        private readonly string[] _pages;
+        public int Active;
+        public event Action<int> PageClicked;
+
+        public PagesHeader(string title, params string[] pages)
+        {
+            _pages = pages;
+            Dock = DockStyle.Top; Height = 48; BackColor = Brand.Navy; DoubleBuffered = true;
+            Controls.Add(new PictureBox { Image = Brand.Logo(28), Size = new Size(28, 28), Location = new Point(10, 10), SizeMode = PictureBoxSizeMode.Zoom });
+            Controls.Add(new Label { Text = "AB Bridges", ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(44, 13), BackColor = Color.Transparent });
+            Controls.Add(new Label { Text = title, ForeColor = Color.FromArgb(175, 192, 214), Font = new Font("Segoe UI", 9f), AutoSize = true, Location = new Point(146, 17), BackColor = Color.Transparent });
+            var dark = new DarkSwitch();
+            Controls.Add(dark);
+            Layout += (s, e) => dark.Location = new Point(Width - dark.Width - 10, (Height - dark.Height) / 2);
+            MouseClick += (s, e) => { for (int i = 0; i < _chips.Count; i++) if (_chips[i].r.Contains(e.Location)) PageClicked?.Invoke(i); };
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            _chips.Clear();
+            int x = 250;
+            using (var fb = new Font("Segoe UI Semibold", 9f))
+                for (int i = 0; i < _pages.Length; i++)
+                {
+                    string num = (i + 1).ToString(CultureInfo.InvariantCulture);
+                    int w = TextRenderer.MeasureText(_pages[i], fb).Width + TextRenderer.MeasureText(num, fb).Width + 18;
+                    var r = new Rectangle(x, 9, w, 30);
+                    bool on = i == Active;
+                    using (var p = new GraphicsPath())
+                    {
+                        int d = 8; p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure();
+                        if (on) using (var b = new SolidBrush(Color.White)) g.FillPath(b, p);
+                        using (var pen = new Pen(on ? Color.White : Color.FromArgb(79, 106, 140))) g.DrawPath(pen, p);
+                    }
+                    TextRenderer.DrawText(g, num, fb, new Point(r.X + 7, r.Y + 7), Brand.Accent);
+                    TextRenderer.DrawText(g, _pages[i], fb, new Point(r.X + 9 + TextRenderer.MeasureText(num, fb).Width, r.Y + 7), on ? Brand.Navy : Color.FromArgb(175, 192, 214));
+                    _chips.Add((r, num, _pages[i]));
+                    x += w + 6;
+                }
+        }
+    }
+
+    // ================================================================ the dialog
+    internal sealed class SheetsForm : Form
+    {
+        private readonly Document _doc;
+        private readonly PagesHeader _head;
+        private readonly Panel[] _pages;
+        private int _page;
+        private readonly ComboBox _cbBridge, _cbTb, _cbScale;
+        private readonly TextBox _tbSheet;
+        private readonly NumericUpDown _nAbove, _nBelow, _nExtra;
+        private readonly CheckBox _chkTyp;
+        private readonly TextBox _tbTyp;
+        private readonly FlowLayoutPanel _list;
+        private readonly Label _msg;
+        private readonly LinkButton _bBack, _bGo;
+        public SheetsSettings Result;
+        private BridgeExcel _bx;
+        private readonly List<AxisItem> _axes = new List<AxisItem>();
+        private static readonly string[] PageNames = { "Deck Sections Dimensions" };
+
+        public SheetsForm(Document doc, List<string> titleBlocks, string tbDefault, Dictionary<string, string> map)
+        {
+            _doc = doc;
+            Text = "AB Bridges - Create Sheets";
+            StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(900, 680); MinimumSize = new Size(760, 560);
+            Font = LinkTheme.Body; BackColor = LinkTheme.Page;
+            Brand.SetIcon(this);
+
+            _head = new PagesHeader("Create Sheets", PageNames);
+            _head.PageClicked += i => ShowPage(i);
+
+            // ---- page 1: Deck Sections Dimensions
+            var p1 = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 10, 12, 6), BackColor = LinkTheme.Page };
+            var top = new Panel { Dock = DockStyle.Top, Height = 116, BackColor = LinkTheme.Page };
+            top.Controls.Add(LinkTheme.Lbl("Bridge", 0, 4, 90));
+            _cbBridge = new ComboBox { Location = new Point(96, 4), Size = new Size(250, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
+            foreach (BridgeRec r in BridgeStore.All(doc)) _cbBridge.Items.Add(r.Name);
+            _cbBridge.SelectedIndexChanged += (s, e) => LoadBridge();
+            top.Controls.Add(_cbBridge);
+            top.Controls.Add(LinkTheme.Lbl("Title block", 366, 4, 90));
+            _cbTb = new ComboBox { Location = new Point(460, 4), Size = new Size(400, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
+            foreach (string t in titleBlocks) _cbTb.Items.Add(t);
+            int ti = titleBlocks.IndexOf(tbDefault);
+            if (_cbTb.Items.Count > 0) _cbTb.SelectedIndex = ti >= 0 ? ti : 0;
+            top.Controls.Add(_cbTb);
+
+            top.Controls.Add(LinkTheme.Lbl("Sheet", 0, 40, 90));
+            _tbSheet = new TextBox { Location = new Point(96, 40), Size = new Size(400, 26), Font = LinkTheme.Body, Text = Get(map, "SHEETS|NAME", "Deck Sections Dimensional Details") };
+            top.Controls.Add(_tbSheet);
+            top.Controls.Add(LinkTheme.Lbl("Scale", 516, 40, 50));
+            _cbScale = new ComboBox { Location = new Point(570, 40), Size = new Size(90, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
+            foreach (int sc in new[] { 20, 25, 50, 75, 100, 150, 200 }) _cbScale.Items.Add("1 : " + sc);
+            _cbScale.SelectedItem = "1 : " + Get(map, "SHEETS|SCALE", "50");
+            if (_cbScale.SelectedIndex < 0) _cbScale.SelectedItem = "1 : 50";
+            top.Controls.Add(_cbScale);
+
+            top.Controls.Add(LinkTheme.Lbl("Above deck", 0, 76, 90));
+            _nAbove = Num(96, 76, Get(map, "SHEETS|ABOVE", "1.5"));
+            top.Controls.Add(_nAbove);
+            top.Controls.Add(LinkTheme.Lbl("Below deck", 186, 76, 90));
+            _nBelow = Num(280, 76, Get(map, "SHEETS|BELOW", "4.0"));
+            top.Controls.Add(_nBelow);
+            top.Controls.Add(LinkTheme.Lbl("Side view: after D2 +", 372, 76, 170));
+            _nExtra = Num(546, 76, Get(map, "SHEETS|EXTRA", "1.0"));
+            top.Controls.Add(_nExtra);
+            top.Controls.Add(new Label { Text = "m  (heights of the cross sections; side views run D1 + D2 + this beyond the diaphragm)", Location = new Point(632, 80), AutoSize = true, ForeColor = Color.DimGray });
+
+            var typ = new Panel { Dock = DockStyle.Bottom, Height = 34, BackColor = LinkTheme.Page };
+            _chkTyp = new CheckBox { Text = "", Checked = Get(map, "SHEETS|TYP", "1") == "1", Location = new Point(4, 8), AutoSize = true };
+            typ.Controls.Add(_chkTyp);
+            _tbTyp = new TextBox { Location = new Point(26, 5), Size = new Size(300, 26), Font = LinkTheme.Body, Text = "Typical Section" };
+            typ.Controls.Add(_tbTyp);
+            typ.Controls.Add(new Label { Text = "middle of the first span", Location = new Point(334, 9), AutoSize = true, ForeColor = Color.DimGray });
+
+            _list = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = LinkTheme.Page, Padding = new Padding(0, 4, 0, 4) };
+            _list.Resize += (s, e) => { foreach (Control c in _list.Controls) c.Width = Math.Max(300, _list.ClientSize.Width - 8); };
+            p1.Controls.Add(_list); p1.Controls.Add(typ); p1.Controls.Add(top);
+            _pages = new[] { p1 };
+
+            // ---- footer
+            var foot = new Panel { Dock = DockStyle.Bottom, Height = 46, BackColor = Color.White };
+            _msg = new Label { Location = new Point(14, 15), AutoSize = true, ForeColor = Color.DimGray };
+            var close = new LinkButton("Close", 0, 9, 90) { Anchor = AnchorStyles.Top | AnchorStyles.Right, DialogResult = DialogResult.Cancel };
+            _bBack = new LinkButton("‹  Back", 0, 9, 90) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            _bGo = new LinkButton("Create sheet", 0, 9, 130, LinkLook.Primary) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            _bBack.Click += (s, e) => ShowPage(_page - 1);
+            _bGo.Click += (s, e) => Go();
+            foot.Controls.AddRange(new Control[] { _msg, close, _bBack, _bGo });
+            foot.Layout += (s, e) => { close.Left = foot.Width - 102; _bGo.Left = close.Left - 138; _bBack.Left = _bGo.Left - 98; };
+            CancelButton = close;
+
+            Controls.Add(p1); Controls.Add(foot); Controls.Add(_head);
+            ShowPage(0);
+
+            string cur = BridgeStore.Current(doc);
+            int bi = _cbBridge.Items.IndexOf(cur);
+            if (_cbBridge.Items.Count > 0) _cbBridge.SelectedIndex = bi >= 0 ? bi : 0;
+            else _msg.Text = "No saved bridge in this project: make one with Civil 3D Setup first.";
+            DarkMode.Apply(this);
+            Shown += (s, e) => DarkMode.Apply(this);
+        }
+
+        private static string Get(Dictionary<string, string> m, string k, string d) => m.TryGetValue(k, out string v) && v != "" ? v : d;
+
+        private static NumericUpDown Num(int x, int y, string v) =>
+            new NumericUpDown { Location = new Point(x, y), Size = new Size(80, 26), DecimalPlaces = 2, Increment = 0.1m, Minimum = 0, Maximum = 100,
+                                Value = decimal.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal d) ? Math.Min(100, Math.Max(0, d)) : 1, Font = LinkTheme.Body };
+
+        private void ShowPage(int i)
+        {
+            if (i < 0 || i >= _pages.Length) return;
+            _page = i;
+            for (int k = 0; k < _pages.Length; k++) _pages[k].Visible = k == i;
+            _head.Active = i; _head.Invalidate();
+            _bBack.Enabled = i > 0;
+            _bGo.Text = i == _pages.Length - 1 ? "Create sheet" : "Next  ›";
+        }
+
+        private void LoadBridge()
+        {
+            _axes.Clear(); _list.Controls.Clear(); _bx = null;
+            BridgeRec rec = BridgeStore.Get(_doc, _cbBridge.SelectedItem as string);
+            string x = BridgeStore.ExcelOf(rec);
+            if (x == null) { _msg.Text = "This bridge has no Excel yet (Civil 3D Setup > Next > Generate Excel)."; return; }
+            try { _bx = BridgeExcel.Load(x, false); }
+            catch (Exception ex) { _msg.Text = "Could not read the Excel: " + ex.Message; return; }
+            List<StationRow> ax = _bx.Stations.Values.Where(r => r.Type.Equals("Axis", StringComparison.OrdinalIgnoreCase) && r.HasPoints).OrderBy(r => r.No).ToList();
+            for (int i = 0; i < ax.Count; i++)
+            {
+                string n = ax[i].Remark.Trim();
+                bool abut = i == 0 || i == ax.Count - 1;
+                var a = new AxisItem { Name = n, Abutment = abut };
+                a.Secs.Add(new SecItem { Axis = n, Kind = SecKind.Diaphragm, Name = "Section at Diaphragm " + n });
+                a.Secs.Add(new SecItem { Axis = n, Kind = SecKind.Support, Name = "Section at Support at " + (abut ? "Abutment " : "Pier ") + n });
+                a.Secs.Add(new SecItem { Axis = n, Kind = SecKind.Side, Name = "Side View at " + n });
+                _axes.Add(a);
+                _list.Controls.Add(AxisBox(a, i == 0));
+            }
+            _msg.Text = $"{ax.Count} axes  ·  {Path.GetFileName(x)}";
+            DarkMode.Apply(_list);
+        }
+
+        // one axis: header (open / close, on / off) and its three sections
+        private Control AxisBox(AxisItem a, bool open)
+        {
+            var box = new Panel { Width = Math.Max(300, _list.ClientSize.Width - 8), Height = open ? 30 + 3 * 30 + 6 : 30, BackColor = Color.White, Margin = new Padding(0, 0, 0, 6) };
+            box.Paint += (s, e) => { using (var p = new Pen(DarkMode.Dark ? DarkMode.DLine : Color.FromArgb(217, 222, 229))) e.Graphics.DrawRectangle(p, 0, 0, box.Width - 1, box.Height - 1); };
+            var arrow = new Label { Text = open ? "▾" : "▸", Location = new Point(8, 6), AutoSize = true, Font = new Font("Segoe UI", 10f), ForeColor = Brand.Navy, Cursor = Cursors.Hand };
+            var on = new CheckBox { Checked = a.On, Location = new Point(28, 8), AutoSize = true };
+            var name = new Label { Text = a.Name + "  ·  " + (a.Abutment ? "Abutment" : "Pier"), Location = new Point(50, 7), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy, Cursor = Cursors.Hand };
+            var count = new Label { Location = new Point(300, 8), AutoSize = true, ForeColor = Color.DimGray, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            void Count() { count.Text = a.Secs.Count(s => s.On) + " of 3 sections"; count.Left = box.Width - count.PreferredWidth - 12; }
+            box.Resize += (s, e) => Count();
+            on.CheckedChanged += (s, e) => a.On = on.Checked;
+            void Toggle() { bool o = box.Height <= 30; box.Height = o ? 30 + 3 * 30 + 6 : 30; arrow.Text = o ? "▾" : "▸"; }
+            arrow.Click += (s, e) => Toggle(); name.Click += (s, e) => Toggle();
+            box.Controls.AddRange(new Control[] { arrow, on, name, count });
+            for (int k = 0; k < a.Secs.Count; k++)
+            {
+                SecItem it = a.Secs[k];
+                int y = 34 + k * 30;
+                var c = new CheckBox { Checked = it.On, Location = new Point(50, y + 4), AutoSize = true };
+                var t = new TextBox { Text = it.Name, Location = new Point(72, y), Size = new Size(360, 26), Font = LinkTheme.Body };
+                var kd = new Label { Text = it.KindText, Location = new Point(444, y + 4), AutoSize = true, ForeColor = Color.DimGray };
+                c.CheckedChanged += (s, e) => { it.On = c.Checked; Count(); };
+                t.TextChanged += (s, e) => it.Name = t.Text;
+                box.Controls.AddRange(new Control[] { c, t, kd });
+            }
+            Count();
+            return box;
+        }
+
+        private void Go()
+        {
+            if (_page < _pages.Length - 1) { ShowPage(_page + 1); return; }
+            if (_bx == null) { MessageBox.Show(this, "Choose a bridge that has an Excel.", "AB Bridges"); return; }
+            if (_cbTb.SelectedItem == null) { MessageBox.Show(this, "There is no title block in the project: load one first.", "AB Bridges"); return; }
+            if (!_axes.Any(a => a.On && a.Secs.Any(s => s.On)) && !_chkTyp.Checked) { MessageBox.Show(this, "Nothing is checked.", "AB Bridges"); return; }
+            string sc = (_cbScale.SelectedItem as string ?? "1 : 50").Replace("1 : ", "");
+            Result = new SheetsSettings
+            {
+                Excel = _bx, Bridge = _cbBridge.SelectedItem as string ?? "",
+                TitleBlock = _cbTb.SelectedItem as string, Scale = int.TryParse(sc, out int s0) ? s0 : 50,
+                SheetName = _tbSheet.Text.Trim() == "" ? "Deck Sections Dimensional Details" : _tbSheet.Text.Trim(),
+                Above = (double)_nAbove.Value, Below = (double)_nBelow.Value, Extra = (double)_nExtra.Value,
+                Axes = _axes,
+                Typical = _chkTyp.Checked ? new SecItem { Axis = "", Kind = SecKind.Typical, Name = _tbTyp.Text.Trim() == "" ? "Typical Section" : _tbTyp.Text.Trim() } : null
+            };
+            DialogResult = DialogResult.OK; Close();
+        }
+    }
+
+    // ================================================================ the views and the sheets
+    internal static class SheetsRun
+    {
+        private static double Ft(double m) => UnitUtils.ConvertToInternalUnits(m, UnitTypeId.Meters);
+        private static readonly CultureInfo CI = CultureInfo.InvariantCulture;
+
+        public static string Run(Document doc, SheetsSettings st, Dictionary<string, string> map)
+        {
+            var log = new StringBuilder();
+            BridgeExcel bx = st.Excel;
+            Transform toInt = doc.ActiveProjectLocation.GetTotalTransform().Inverse;
+            XYZ L(StationRow r) => toInt.OfPoint(new XYZ(Ft(r.LX), Ft(r.LY), Ft(r.LZ)));
+            XYZ R(StationRow r) => toInt.OfPoint(new XYZ(Ft(r.RX), Ft(r.RY), Ft(r.RZ)));
+            XYZ C(StationRow r) => (L(r) + R(r)) / 2;
+            XYZ H(XYZ v) { var h = new XYZ(v.X, v.Y, 0); return h.GetLength() < 1e-9 ? XYZ.BasisX : h.Normalize(); }
+
+            List<StationRow> rows = bx.Stations.Values.Where(r => r.HasPoints).OrderBy(r => r.No).ToList();
+            StationRow Row(string remark) => rows.FirstOrDefault(r => r.Remark.Trim().Equals(remark, StringComparison.OrdinalIgnoreCase));
+            XYZ Tangent(StationRow r)
+            {
+                int i = rows.IndexOf(r);
+                StationRow a = rows[Math.Max(0, i - 1)], b = rows[Math.Min(rows.Count - 1, i + 1)];
+                return H(C(b) - C(a));
+            }
+
+            ViewFamilyType secT = new FilteredElementCollector(doc).OfClass(typeof(ViewFamilyType)).Cast<ViewFamilyType>().FirstOrDefault(x => x.ViewFamily == ViewFamily.Section);
+            if (secT == null) return "There is no section view type in the project.";
+            FamilySymbol tb = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_TitleBlocks).OfClass(typeof(FamilySymbol))
+                .Cast<FamilySymbol>().FirstOrDefault(x => x.FamilyName + " : " + x.Name == st.TitleBlock);
+
+            var made = new List<(SecItem it, ViewSection v)>();
+            using (var t = new Transaction(doc, "AB Bridges - Create Sheets"))
+            {
+                t.Start();
+                // the sheets made the last time for this bridge go (their views are made again)
+                string sk = "SHEETS|DS|" + st.Bridge;
+                if (map.TryGetValue(sk, out string old)) foreach (ElementId id in AbStore.Ids(old)) { try { doc.Delete(id); } catch { } }
+
+                var items = new List<SecItem>();
+                foreach (AxisItem a in st.Axes.Where(a => a.On)) items.AddRange(a.Secs.Where(s => s.On));
+                if (st.Typical != null) items.Add(st.Typical);
+
+                foreach (SecItem it in items)
+                {
+                    try
+                    {
+                        ViewSection v = Make(doc, secT, it);
+                        if (v == null) { log.AppendLine("Skipped (no data in the Excel): " + it.Name); continue; }
+                        made.Add((it, v));
+                    }
+                    catch (Exception ex) { log.AppendLine(it.Name + ": " + ex.Message); }
+                }
+
+                // view templates: one per kind (made from the first view of the kind when missing)
+                foreach (var g in made.GroupBy(m => m.it.Template))
+                {
+                    View tmpl = new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>().FirstOrDefault(x => x.IsTemplate && x.Name == g.Key);
+                    if (tmpl == null)
+                    {
+                        try { tmpl = g.First().v.CreateViewTemplate(); tmpl.Name = g.Key; log.AppendLine("View template made: " + g.Key); } catch { }
+                    }
+                    if (tmpl != null) foreach (var m in g) { try { m.v.ViewTemplateId = tmpl.Id; } catch { } }
+                }
+
+                // sheets: cross sections three per row, side views two per row
+                var sheets = Place(doc, tb, st, made.Where(m => m.it.Kind != SecKind.Side).Select(m => m.v).ToList(), made.Where(m => m.it.Kind == SecKind.Side).Select(m => m.v).ToList(), log);
+                map[sk] = AbStore.Ids(sheets.Select(s => s.Id));
+                map["SHEETS|TB"] = st.TitleBlock; map["SHEETS|SCALE"] = st.Scale.ToString(CI); map["SHEETS|NAME"] = st.SheetName;
+                map["SHEETS|ABOVE"] = st.Above.ToString(CI); map["SHEETS|BELOW"] = st.Below.ToString(CI); map["SHEETS|EXTRA"] = st.Extra.ToString(CI);
+                map["SHEETS|TYP"] = st.Typical != null ? "1" : "0";
+                AbStore.Save(doc, map);
+                t.Commit();
+                log.Insert(0, $"{made.Count} view(s) on {sheets.Count} sheet(s): {st.SheetName}.\n");
+            }
+            return log.ToString();
+
+            // ---------------------------------------------------------------- one view
+            ViewSection Make(Document d, ViewFamilyType vt, SecItem it)
+            {
+                double above = Ft(st.Above), below = Ft(st.Below);
+                if (it.Kind == SecKind.Typical)
+                {
+                    // the division nearest the middle of the first span
+                    List<StationRow> axes = rows.Where(r => r.Type.Equals("Axis", StringComparison.OrdinalIgnoreCase)).ToList();
+                    if (axes.Count < 2) return null;
+                    double mid = (axes[0].Sta + axes[1].Sta) / 2;
+                    StationRow m = rows.Where(r => r.Sta > axes[0].Sta && r.Sta < axes[1].Sta).OrderBy(r => Math.Abs(r.Sta - mid)).FirstOrDefault();
+                    if (m == null) return null;
+                    return Cross(d, vt, it, m, C(m), Tangent(m), 0.25, above, below);
+                }
+                StationRow ax = Row(it.Axis);
+                if (ax == null) return null;
+                XYZ T = Tangent(ax);
+                bool first = rows.Where(r => r.Type.Equals("Axis", StringComparison.OrdinalIgnoreCase)).FirstOrDefault() == ax;
+                switch (it.Kind)
+                {
+                    case SecKind.Diaphragm:
+                        return Cross(d, vt, it, ax, C(ax), T, 0.25, above, below);
+                    case SecKind.Support:
+                    {
+                        // just outside the diaphragm, looking into the span (first axis and piers: after face; last axis: before face)
+                        bool last = rows.Where(r => r.Type.Equals("Axis", StringComparison.OrdinalIgnoreCase)).LastOrDefault() == ax;
+                        StationRow face = Row(it.Axis + (last ? " Before" : " After")) ?? ax;
+                        XYZ look = last ? -T : T;
+                        XYZ o = C(face) + look * (Ft(0.10) + (face == ax ? Ft(0.5) : 0));
+                        return Cross(d, vt, it, face, o, look, 0.35, above, below);
+                    }
+                    case SecKind.Side:
+                    {
+                        // from (furthest station before the axis: D2) - extra to (furthest after) + extra
+                        double sa = ax.Sta;
+                        var near = rows.Where(r => r.Remark.Trim().StartsWith(it.Axis + " ", StringComparison.OrdinalIgnoreCase) && !double.IsNaN(r.Sta)).ToList();
+                        double lo = near.Where(r => r.Sta < sa).Select(r => r.Sta - sa).DefaultIfEmpty(0).Min();
+                        double hi = near.Where(r => r.Sta > sa).Select(r => r.Sta - sa).DefaultIfEmpty(0).Max();
+                        double x0 = lo < -1e-6 ? lo - st.Extra : -0.5, x1 = hi > 1e-6 ? hi + st.Extra : 0.5;
+                        if (first && lo > -1e-6) x0 = -1.0;
+                        XYZ o = C(ax);
+                        var tr = Transform.Identity;
+                        tr.Origin = o;
+                        tr.BasisY = XYZ.BasisZ;
+                        tr.BasisX = T;
+                        tr.BasisZ = T.CrossProduct(XYZ.BasisZ);                   // looks along -BasisZ
+                        var box = new BoundingBoxXYZ { Transform = tr, Min = new XYZ(Ft(x0), -below, -Ft(0.25)), Max = new XYZ(Ft(x1), above, 0) };
+                        ViewSection v = New(d, vt, it, box, 0.25);
+                        Grids(d, it.Axis, L(ax), R(ax), log);
+                        return v;
+                    }
+                }
+                return null;
+            }
+
+            // a cross section on the line of a station (left edge -> right edge), looking along "look"
+            ViewSection Cross(Document d, ViewFamilyType vt, SecItem it, StationRow r, XYZ origin, XYZ look, double depth, double above, double below)
+            {
+                XYZ a = H(R(r) - L(r));
+                XYZ n = H(XYZ.BasisZ.CrossProduct(a));
+                if (n.DotProduct(look) < 0) n = -n;                                // the view looks along n (normal to the station line)
+                var tr = Transform.Identity;
+                tr.Origin = origin;
+                tr.BasisY = XYZ.BasisZ;
+                tr.BasisZ = -n;
+                tr.BasisX = tr.BasisY.CrossProduct(tr.BasisZ);
+                double half = L(r).DistanceTo(R(r)) / 2 + Ft(1.0);
+                var box = new BoundingBoxXYZ { Transform = tr, Min = new XYZ(-half, -below, -Ft(depth)), Max = new XYZ(half, above, 0) };
+                return New(d, vt, it, box, depth);
+            }
+
+            ViewSection New(Document d, ViewFamilyType vt, SecItem it, BoundingBoxXYZ box, double depth)
+            {
+                // the view of the same name is made again
+                foreach (View ov in new FilteredElementCollector(d).OfClass(typeof(ViewSection)).Cast<View>().Where(x => !x.IsTemplate && x.Name == it.Name).ToList())
+                    try { d.Delete(ov.Id); } catch { }
+                ViewSection v = ViewSection.CreateSection(d, vt.Id, box);
+                try { v.Name = it.Name; } catch { }
+                try { v.Scale = st.Scale; } catch { }
+                try { v.DetailLevel = ViewDetailLevel.Fine; } catch { }
+                try { v.get_Parameter(BuiltInParameter.VIEWER_BOUND_OFFSET_FAR)?.Set(Ft(depth)); } catch { }
+                try { v.CropBoxActive = true; v.CropBoxVisible = true; } catch { }
+                try { v.get_Parameter(BuiltInParameter.VIEW_DESCRIPTION)?.Set(it.Name.ToUpperInvariant()); } catch { }
+                var hide = new List<BuiltInCategory> { BuiltInCategory.OST_Levels, BuiltInCategory.OST_Sections, BuiltInCategory.OST_Elev, BuiltInCategory.OST_Callouts,
+                                                       BuiltInCategory.OST_CLines, BuiltInCategory.OST_ReferenceViewer, BuiltInCategory.OST_VolumeOfInterest };
+                if (it.Kind != SecKind.Side) hide.Add(BuiltInCategory.OST_Grids);
+                foreach (BuiltInCategory bic in hide)
+                {
+                    try { Category c = Category.GetCategory(d, bic); if (c != null && v.CanCategoryBeHidden(c.Id)) v.SetCategoryHidden(c.Id, true); } catch { }
+                }
+                return v;
+            }
+        }
+
+        // a grid with the axis name on the axis line (kept when it is already there)
+        private static void Grids(Document doc, string name, XYZ l, XYZ r, StringBuilder log)
+        {
+            if (new FilteredElementCollector(doc).OfClass(typeof(Grid)).Cast<Grid>().Any(g => g.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return;
+            try
+            {
+                XYZ a = new XYZ(l.X, l.Y, 0), b = new XYZ(r.X, r.Y, 0), d = (b - a).Normalize();
+                Grid g = Grid.Create(doc, Line.CreateBound(a - d * Ft(3), b + d * Ft(3)));
+                try { g.Name = name; } catch { }
+                log.AppendLine("Grid made: " + name);
+            }
+            catch (Exception ex) { log.AppendLine("Grid " + name + " not made: " + ex.Message); }
+        }
+
+        // the views on the sheets: cross sections three per row, then side views two per row; more sheets when full
+        private static List<ViewSheet> Place(Document doc, FamilySymbol tb, SheetsSettings st, List<ViewSection> cross, List<ViewSection> side, StringBuilder log)
+        {
+            var sheets = new List<ViewSheet>();
+            ViewSheet sheet = null;
+            double W = 0, Hh = 0, x0 = 0, x1 = 0, yTop = 0, yBot = 0, y = 0;
+            void NewSheet()
+            {
+                sheet = ViewSheet.Create(doc, tb?.Id ?? ElementId.InvalidElementId);
+                int n = sheets.Count + 1;
+                try { sheet.Name = st.SheetName + (n > 1 ? $" ({n})" : ""); } catch { }
+                try { sheet.SheetNumber = "AB-DSD-" + n.ToString("00", CI) + (string.IsNullOrEmpty(st.Bridge) ? "" : "-" + st.Bridge); } catch { }
+                sheets.Add(sheet);
+                doc.Regenerate();
+                BoundingBoxUV o = sheet.Outline;
+                W = o.Max.U - o.Min.U; Hh = o.Max.V - o.Min.V;
+                if (W < Ft(0.2)) { o = new BoundingBoxUV(0, 0, Ft(0.841), Ft(0.594)); W = Ft(0.841); Hh = Ft(0.594); }
+                x0 = o.Min.U + W * 0.03; x1 = o.Min.U + W * 0.80;            // the title block strip is on the right
+                yTop = o.Max.V - Hh * 0.04; yBot = o.Min.V + Hh * 0.05;
+                y = yTop;
+            }
+            void Rows(List<ViewSection> views, int perRow)
+            {
+                for (int i = 0; i < views.Count; i += perRow)
+                {
+                    List<ViewSection> row = views.Skip(i).Take(perRow).ToList();
+                    if (sheet == null) NewSheet();
+                    var vps = new List<Viewport>();
+                    foreach (ViewSection v in row)
+                    {
+                        if (!Viewport.CanAddViewToSheet(doc, sheet.Id, v.Id)) { log.AppendLine("Not placed: " + v.Name); continue; }
+                        vps.Add(Viewport.Create(doc, sheet.Id, v.Id, new XYZ(x0, y, 0)));
+                    }
+                    doc.Regenerate();
+                    double h = vps.Select(p => { Outline b = p.GetBoxOutline(); return b.MaximumPoint.Y - b.MinimumPoint.Y; }).DefaultIfEmpty(0).Max() + Ft(0.012);
+                    if (y - h < yBot && y < yTop - 1e-6)
+                    {
+                        // full: this row goes on a new sheet
+                        foreach (Viewport p in vps) { try { doc.Delete(p.Id); } catch { } }
+                        NewSheet();
+                        vps.Clear();
+                        foreach (ViewSection v in row) if (Viewport.CanAddViewToSheet(doc, sheet.Id, v.Id)) vps.Add(Viewport.Create(doc, sheet.Id, v.Id, new XYZ(x0, y, 0)));
+                        doc.Regenerate();
+                    }
+                    double cell = (x1 - x0) / perRow;
+                    for (int k = 0; k < vps.Count; k++) vps[k].SetBoxCenter(new XYZ(x0 + cell * (k + 0.5), y - h / 2, 0));
+                    y -= h;
+                }
+            }
+            Rows(cross, 3);
+            Rows(side, 2);
+            if (sheet == null) NewSheet();
+            return sheets;
+        }
+    }
+
+    // ================================================================ command
+    [Transaction(TransactionMode.Manual)]
+    public class CreateSheetsCommand : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
+        {
+            Document doc = data.Application.ActiveUIDocument?.Document;
+            if (doc == null || doc.IsFamilyDocument) { message = "Open the bridge project first."; return Result.Failed; }
+            try
+            {
+                Dictionary<string, string> map = AbStore.Load(doc);
+                List<string> tbs = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_TitleBlocks).OfClass(typeof(FamilySymbol))
+                    .Cast<FamilySymbol>().Select(s => s.FamilyName + " : " + s.Name).OrderBy(n => n).ToList();
+                // default: the title block used last (by this tool, else the newest one placed in the project)
+                string tbDef = map.TryGetValue("SHEETS|TB", out string tl) ? tl : null;
+                if (tbDef == null || !tbs.Contains(tbDef))
+                {
+                    FamilyInstance lastTb = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_TitleBlocks).OfClass(typeof(FamilyInstance))
+                        .Cast<FamilyInstance>().OrderByDescending(f => f.Id.Value).FirstOrDefault();
+                    if (lastTb != null) tbDef = lastTb.Symbol.FamilyName + " : " + lastTb.Symbol.Name;
+                }
+                SheetsSettings st;
+                using (var f = new SheetsForm(doc, tbs, tbDef, map))
+                {
+                    if (f.ShowDialog() != DialogResult.OK) return Result.Cancelled;
+                    st = f.Result;
+                }
+                string log = SheetsRun.Run(doc, st, AbStore.Load(doc));
+                TaskDialog.Show("AB Bridges - Create Sheets", log);
+                return Result.Succeeded;
+            }
+            catch (Exception ex)
+            {
+                new TaskDialog("AB Bridges - error") { MainInstruction = ex.GetType().Name + ": " + ex.Message, ExpandedContent = ex.ToString() }.Show();
+                return Result.Failed;
+            }
+        }
+    }
+}
