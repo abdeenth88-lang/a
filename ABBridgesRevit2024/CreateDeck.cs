@@ -716,8 +716,12 @@ namespace ABBridgesRevit
             {
                 f.Controls.Add(new Label { Text = $"Built before from {excel}:", Font = LinkTheme.Bold, Location = new Point(18, 16), AutoSize = true });
                 f.Controls.Add(new Label { Text = string.Join(", ", fams), Location = new Point(18, 42), Size = new Size(484, 40), AutoEllipsis = true });
-                var up = new RadioButton { Text = "Update  -  the previous one is deleted and built again", Location = new Point(18, 88), AutoSize = true, Checked = true };
-                var add = new RadioButton { Text = "Add to the previous  -  the previous one stays, the new one is added", Location = new Point(18, 116), AutoSize = true };
+                // two boxes with a tick (the round buttons could not be told apart in dark); one of them is always ticked
+                var up = new CheckBox { Text = "Update  -  the previous one is deleted and built again", Location = new Point(18, 86), AutoSize = true, Checked = true, Font = LinkTheme.Bold };
+                var add = new CheckBox { Text = "Add to the previous  -  the previous one stays, the new one is added", Location = new Point(18, 118), AutoSize = true, Font = LinkTheme.Bold };
+                bool sync = false;
+                up.CheckedChanged += (s, e) => { if (sync) return; sync = true; add.Checked = !up.Checked; sync = false; };
+                add.CheckedChanged += (s, e) => { if (sync) return; sync = true; up.Checked = !add.Checked; sync = false; };
                 f.Controls.Add(up); f.Controls.Add(add);
                 var ok = new LinkButton("OK", 300, 180, 100, LinkLook.Primary) { DialogResult = DialogResult.OK };
                 var cancel = new LinkButton("Cancel", 410, 180, 92) { DialogResult = DialogResult.Cancel };

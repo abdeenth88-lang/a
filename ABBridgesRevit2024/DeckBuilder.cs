@@ -204,6 +204,27 @@ namespace ABBridgesRevit
                 fdoc.Regenerate();
 
                 int solids = 0, voids = 0, cuts = 0, replaced = 0;
+                // Update (not Add): also what an older build left without a record - the profiles of this family and its forms
+                if (!grp.PerInstance && !(opt?.AddFams != null && opt.AddFams.Contains(grp.FamilyName ?? "")))
+                {
+                    try
+                    {
+                        var profs = new FilteredElementCollector(fdoc).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>()
+                            .Where(fi => fi.Symbol?.FamilyName == grp.FamilyName).ToList();
+                        bool hasVoid = profs.Any(fi => fi.Parameters.Cast<Parameter>().Any(pp => { try { return pp.Definition.Name.TrimStart().StartsWith("void", StringComparison.OrdinalIgnoreCase); } catch { return false; } }))
+                                       || (opt?.Roles != null && opt.Roles.TryGetValue(grp.FamilyName ?? "", out var rv) && rv.voids.Count > 0);
+                        string sub = grp.IsDeckKind && hasVoid ? DeckSubcat : "AB " + grp.FamilyName;
+                        var forms = new FilteredElementCollector(fdoc).OfClass(typeof(GenericForm)).Cast<GenericForm>()
+                            .Where(g => g.Subcategory?.Name == sub).Select(g => g.Id).ToList();
+                        var combos = new FilteredElementCollector(fdoc).OfClass(typeof(GeomCombination)).Cast<GeomCombination>()
+                            .Where(gc => { try { return gc.AllMembers.Cast<CombinableElement>().Any(m => forms.Contains(m.Id)); } catch { return false; } }).Select(gc => gc.Id).ToList();
+                        var gone = combos.Concat(forms).Concat(profs.Select(fi => fi.Id)).Where(id => fdoc.GetElement(id) != null).ToList();
+                        int n0 = 0;
+                        foreach (ElementId id in gone) { try { if (fdoc.GetElement(id) != null) { fdoc.Delete(id); n0++; } } catch { } }
+                        if (n0 > 0) { fdoc.Regenerate(); log.AppendLine($"  Update: {n0} element(s) of the previous {grp.FamilyName} removed."); }
+                    }
+                    catch (Exception ex) { log.AppendLine("  Update: the previous one could not be cleared (" + ex.Message + ")."); }
+                }
                 DiaphragmSolids.Clear();
                 int runI = 0;
                 foreach (var run in runs)
@@ -425,7 +446,7 @@ namespace ABBridgesRevit
             int solids = 0, voidsMade = 0, linked = 0;
             var solidForms = new List<Element>();
             var voidForms = new List<(Element form, bool cuts, List<Sec> pc)>();
-            var solidOf = new Dictionary<List<Sec>, Element>(ReferenceEqualityComparer.Instance);   // the solid of each piece (its voids cut it)
+            var solidOf = new Dictionary<List<Sec>, List<Element>>(ReferenceEqualityComparer.Instance);   // the solid of each piece (its voids cut it)
 
             foreach (Sec s in secs)
                 if (s.Outer == null) log.AppendLine($"  {s.St.Remark}: profile not read ({s.Why ?? "no lines"}) - skipped.");
@@ -504,11 +525,20 @@ namespace ABBridgesRevit
                 DeckProgress.Step(0.3 + 0.3 * pcI++ / Math.Max(1, pieces.Count), "Solid " + name);
                 DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 0, deck ? PieceKind(pc) : grp.FamilyName);
                 if (pc.Any(x => x.Outer == null)) { log.AppendLine($"  Solid {name}: a profile has no closed outer loop - not made."); continue; }
-                Form solidForm = Loft(fdoc, true, pc.Select(x => (x.Outer, x.OuterSrc, true)).ToList(), out string err);
+                // a long loft that Revit refuses is made in parts (split in two until each part goes)
+                var sParts = LoftParts(fdoc, true, pc.Select(x => (x.Outer, x.OuterSrc, true)).ToList(), pc, out string err, out int sLinked);
+                Form solidForm = sParts.Count > 0 ? sParts[0].f : null;
                 if (solidForm != null && deck)
-                    foreach (Sec ax in pc.Where(x => x.St.Type == "Axis")) DiaphragmSolids[ax.St.No] = solidForm.Id;   // the diaphragm at this axis
+                    foreach (Sec ax in pc.Where(x => x.St.Type == "Axis")) DiaphragmSolids[ax.St.No] = (sParts.FirstOrDefault(q => q.secs.Contains(ax)).f ?? solidForm).Id;   // the diaphragm at this axis
                 if (solidForm != null) DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 1, deck ? PieceKind(pc) : grp.FamilyName);
-                if (solidForm != null) { solidForms.Add(solidForm); solidOf[pc] = solidForm; RunSolids.Add(solidForm.Id); solids++; if (LastLoftLinked) linked++; else log.AppendLine($"  Solid {name}: NOT linked to the profiles ({err ?? "copies used"})."); }
+                if (solidForm != null)
+                {
+                    foreach (var q in sParts) { solidForms.Add(q.f); RunSolids.Add(q.f.Id); }
+                    solidOf[pc] = sParts.Select(q => (Element)q.f).ToList();
+                    solids += sParts.Count; linked += sLinked;
+                    if (sParts.Count > 1) log.AppendLine($"  Solid {name}: made in {sParts.Count} parts (one loft through all the stations was refused by Revit); they are combined.");
+                    if (sLinked < sParts.Count) log.AppendLine($"  Solid {name}: NOT linked to the profiles ({err ?? "copies used"}).");
+                }
                 else log.AppendLine($"  Solid {name} failed: {err}");
             }
             // the voids are made AFTER the solids: a void form made over a solid cuts it (made before, it cut nothing)
@@ -544,9 +574,16 @@ namespace ABBridgesRevit
                     var miss = pc.Where(x => !shape.ContainsKey(x)).ToList();
                     if (miss.Count > 0) { log.AppendLine($"  {vn} {name}: no closed shape at {string.Join(", ", miss.Select(m => m.St.Remark))} - not made."); continue; }
                     var prof = pc.Select(x => (shape[x].lp, shape[x].src, true)).ToList();
-                    Form voidForm = Loft(fdoc, false, prof, out string verr);
-                    if (voidForm != null) DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 2, PieceKind(pc));
-                    if (voidForm != null) { voidForms.Add((voidForm, cutOf.TryGetValue(pc, out bool cutSet) ? cutSet : !diaphragm, pc)); voidsMade++; if (LastLoftLinked) linked++; else log.AppendLine($"  {vn} {name}: NOT linked to the profiles ({verr ?? "copies used"})."); }
+                    var vParts = LoftParts(fdoc, false, prof, pc, out string verr, out int vLinked);
+                    if (vParts.Count > 0)
+                    {
+                        DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 2, PieceKind(pc));
+                        bool cutIt = cutOf.TryGetValue(pc, out bool cutSet) ? cutSet : !diaphragm;
+                        foreach (var q in vParts) voidForms.Add((q.f, cutIt, pc));
+                        voidsMade += vParts.Count; linked += vLinked;
+                        if (vParts.Count > 1) log.AppendLine($"  {vn} {name}: made in {vParts.Count} parts.");
+                        if (vLinked < vParts.Count) log.AppendLine($"  {vn} {name}: NOT linked to the profiles ({verr ?? "copies used"}).");
+                    }
                     else log.AppendLine($"  {vn} {name} failed: {verr}");
                 }
             }
@@ -561,7 +598,7 @@ namespace ABBridgesRevit
             int cuts = 0;
             // the voids of each piece cut the solid of that piece (and any other solid they touch):
             //   1. the Cut Geometry tool (solid-solid cut)   2. else the voids are combined with the solid (Combine: void cuts solid)
-            var combine = new Dictionary<Element, List<Element>>();
+            var combine = new Dictionary<List<Sec>, List<Element>>(ReferenceEqualityComparer.Instance);   // piece -> its voids to combine with its solid(s)
             string why = null;
             foreach (var (vd, cutsIt, vpc) in voidForms)
             {
@@ -576,9 +613,12 @@ namespace ABBridgesRevit
                 try { Parameter cg = vd.LookupParameter("Cuts Geometry"); if (cg != null && !cg.IsReadOnly) cg.Set(1); } catch { }
                 BoundingBoxXYZ vb = vd.get_BoundingBox(null);
                 bool ownCut = false;
-                solidOf.TryGetValue(vpc, out Element own);
-                foreach (Element sd in solidForms)
+                solidOf.TryGetValue(vpc, out List<Element> ownL);
+                ownL = ownL ?? new List<Element>();
+                bool multi = ownL.Count > 1;                                // a solid in parts: combined with its voids (the cut tool would cut one part only)
+                foreach (Element sd in multi ? new List<Element>() : solidForms)
                 {
+                    Element own = ownL.FirstOrDefault();
                     BoundingBoxXYZ sb = sd.get_BoundingBox(null);
                     if (sd != own && vb != null && sb != null && (vb.Min.X > sb.Max.X || vb.Max.X < sb.Min.X || vb.Min.Y > sb.Max.Y || vb.Max.Y < sb.Min.Y || vb.Min.Z > sb.Max.Z || vb.Max.Z < sb.Min.Z)) continue;
                     try
@@ -594,9 +634,9 @@ namespace ABBridgesRevit
                     }
                     catch (Exception ex) { why = why ?? ex.Message; }
                 }
-                if (!ownCut && own != null)
+                if (!ownCut && ownL.Count > 0)
                 {
-                    if (!combine.TryGetValue(own, out var lst)) combine[own] = lst = new List<Element>();
+                    if (!combine.TryGetValue(vpc, out var lst)) combine[vpc] = lst = new List<Element>();
                     lst.Add(vd);
                 }
             }
@@ -609,7 +649,9 @@ namespace ABBridgesRevit
                     {
                         st.Start();
                         var arr = new CombinableElementArray();
-                        if (kv.Key is CombinableElement ce) arr.Append(ce); else { st.RollBack(); continue; }
+                        int nSol = 0;
+                        foreach (Element so in solidOf[kv.Key]) if (so is CombinableElement ce) { arr.Append(ce); nSol++; }
+                        if (nSol == 0) { st.RollBack(); continue; }
                         foreach (Element v in kv.Value) if (v is CombinableElement cv) arr.Append(cv);
                         fdoc.CombineElements(arr);
                         fdoc.Regenerate();
@@ -1073,6 +1115,24 @@ namespace ABBridgesRevit
 
         // a loft through the profiles: first through the profile family's own curves (no copies, stays linked to
         // the profiles), then through copies of those curves, then through straight lines between the points
+        // one loft through the profiles; if Revit refuses it, two lofts (split at the middle station, sharing it), and so on
+        private static List<(Form f, List<Sec> secs)> LoftParts(Document fdoc, bool solid,
+            List<(List<XYZ> pts, List<(Curve c, Reference r, Reference r2)> src, bool useRefs)> profs, List<Sec> secs, out string err, out int linkedN)
+        {
+            var r = new List<(Form, List<Sec>)>();
+            linkedN = 0;
+            Form f = Loft(fdoc, solid, profs, out err);
+            if (f != null) { r.Add((f, secs)); if (LastLoftLinked) linkedN++; return r; }
+            if (profs.Count < 3) return r;
+            int mid = profs.Count / 2;
+            var a = LoftParts(fdoc, solid, profs.GetRange(0, mid + 1), secs.GetRange(0, mid + 1), out string ea, out int la);
+            var b = LoftParts(fdoc, solid, profs.GetRange(mid, profs.Count - mid), secs.GetRange(mid, secs.Count - mid), out string eb, out int lb);
+            r.AddRange(a); r.AddRange(b);
+            linkedN = la + lb;
+            if (a.Count == 0 || b.Count == 0) err = ea ?? eb ?? err; else err = ea ?? eb;
+            return r;
+        }
+
         private static Form Loft(Document fdoc, bool solid, List<(List<XYZ> pts, List<(Curve c, Reference r, Reference r2)> src, bool useRefs)> profs, out string err)
         {
             err = null;
