@@ -27,6 +27,14 @@ namespace ABBridgesRevit
         public bool Shared = true;     // Excel X/Y/Z are shared (survey) coordinates
         public string Template;        // adaptive family template (.rft)
         public double[] Origin;        // shared E, N, Z (m) of the family origin (the Project Base Point); null: as before
+        public List<PieceSpec> Pieces; // the pieces of the deck (box with voids) set on the Pieces page; null: the default
+    }
+
+    // one loft piece of the deck: from station No to station No, and whether its voids cut the solid
+    internal sealed class PieceSpec
+    {
+        public int From, To;
+        public bool Cut;
     }
 
     internal static class DeckBuilder
@@ -402,6 +410,17 @@ namespace ABBridgesRevit
                 }
             }
             if (cur.Count >= 2) pieces.Add(cur);
+            // the pieces set on the Pieces page (the deck only)
+            var cutOf = new Dictionary<List<Sec>, bool>(ReferenceEqualityComparer.Instance);
+            if (deck && opt?.Pieces != null && opt.Pieces.Count > 0)
+            {
+                pieces = new List<List<Sec>>();
+                foreach (PieceSpec ps in opt.Pieces)
+                {
+                    var pc = good.Where(x => x.St.No >= ps.From && x.St.No <= ps.To).ToList();
+                    if (pc.Count >= 2) { pieces.Add(pc); cutOf[pc] = ps.Cut; }
+                }
+            }
 
             // like Create Form by hand, one shape at a time:
             //   1. every void on its own: only Void N shown (Solid and the other voids off) -> its closed shape -> one void per piece
@@ -453,7 +472,7 @@ namespace ABBridgesRevit
                     var prof = pc.Select(x => (shape[x].lp, shape[x].src, true)).ToList();
                     Form voidForm = Loft(fdoc, false, prof, out string verr);
                     if (voidForm != null) DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 2, PieceKind(pc));
-                    if (voidForm != null) { voidForms.Add((voidForm, !diaphragm)); voidsMade++; if (LastLoftLinked) linked++; else log.AppendLine($"  {vn} {name}: NOT linked to the profiles ({verr ?? "copies used"})."); }
+                    if (voidForm != null) { voidForms.Add((voidForm, cutOf.TryGetValue(pc, out bool cutSet) ? cutSet : !diaphragm)); voidsMade++; if (LastLoftLinked) linked++; else log.AppendLine($"  {vn} {name}: NOT linked to the profiles ({verr ?? "copies used"})."); }
                     else log.AppendLine($"  {vn} {name} failed: {verr}");
                 }
             }
@@ -684,6 +703,59 @@ namespace ABBridgesRevit
             bool bothD2 = (a.St.Remark ?? "").Trim().EndsWith("D2", StringComparison.OrdinalIgnoreCase) && (b.St.Remark ?? "").Trim().EndsWith("D2", StringComparison.OrdinalIgnoreCase);
             if (Near(a) && Near(b) && !bothD2) return DeckProgress.KNear;
             return DeckProgress.KSpan;
+        }
+
+        // ---- the same rules on the stations (the Pieces page)
+        public static List<PieceSpec> DefaultPieces(List<StationRow> good)
+        {
+            var r = new List<PieceSpec>();
+            if (good == null || good.Count < 2) return r;
+            int from = 0;
+            for (int q = 1; q < good.Count; q++)
+            {
+                bool last = q == good.Count - 1;
+                if (last || (q - from >= 1 && IsBreakSt(good, q)))
+                {
+                    var pc = good.GetRange(from, q - from + 1);
+                    r.Add(new PieceSpec { From = good[from].No, To = good[q].No, Cut = !pc.Any(x => x.Type == "Axis") });
+                    from = q;
+                }
+            }
+            return r;
+        }
+
+        public static string KindOf(List<StationRow> pc)
+        {
+            if (pc.Count == 0) return DeckProgress.KSpan;
+            if (pc.Any(x => x.Type == "Axis")) return DeckProgress.KDiaphragm;
+            if (IsInternalPieceSt(pc[0], pc[pc.Count - 1])) return DeckProgress.KInternal;
+            bool Near(StationRow x)
+            {
+                string rm = (x.Remark ?? "").Trim();
+                return x.Type == "Diaphragm face" || rm.EndsWith("D1", StringComparison.OrdinalIgnoreCase) || rm.EndsWith("D2", StringComparison.OrdinalIgnoreCase);
+            }
+            StationRow a = pc[0], b = pc[pc.Count - 1];
+            bool bothD2 = (a.Remark ?? "").Trim().EndsWith("D2", StringComparison.OrdinalIgnoreCase) && (b.Remark ?? "").Trim().EndsWith("D2", StringComparison.OrdinalIgnoreCase);
+            if (Near(a) && Near(b) && !bothD2) return DeckProgress.KNear;
+            return DeckProgress.KSpan;
+        }
+
+        public static bool IsInternalPieceSt(StationRow a, StationRow b)
+        {
+            bool In(StationRow s) => (s.Type ?? "").StartsWith("Internal", StringComparison.OrdinalIgnoreCase);
+            if (!In(a) || !In(b)) return false;
+            string Base(string r) { r = (r ?? "").Trim(); return r.Length > 2 && (r.EndsWith(" L") || r.EndsWith(" R")) ? r.Substring(0, r.Length - 2) : r; }
+            return Base(a.Remark) == Base(b.Remark);
+        }
+
+        private static bool IsBreakSt(List<StationRow> st, int q)
+        {
+            string t = st[q].Type;
+            if (t == "Diaphragm face") return true;
+            if ((t ?? "").StartsWith("Internal", StringComparison.OrdinalIgnoreCase)) return true;
+            if (t != "Near diaphragm") return false;
+            bool Near(int k) => k >= 0 && k < st.Count && (st[k].Type == "Near diaphragm" || st[k].Type == "Diaphragm face");
+            return !Near(q - 1) || !Near(q + 1);
         }
 
         // [ID L, ..., ID R] of the same internal diaphragm

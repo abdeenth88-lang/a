@@ -108,7 +108,7 @@ namespace ABBridgesRevit
                 // loaded into the project and placed at its shared coordinates from the survey point
                 var log = new StringBuilder();
                 DeckProgress.Step(0, "Reading the profile families…");
-                var fopt = new BuildOptions { Swap = form.Swap, Shared = false, Template = template, Origin = pbp };
+                var fopt = new BuildOptions { Swap = form.Swap, Shared = false, Template = template, Origin = pbp, Pieces = DeckProgress.PiecesSet };
                 string tmpDir = Path.Combine(Path.GetTempPath(), "ABBridges");
                 Directory.CreateDirectory(tmpDir);
                 string famName = string.Concat($"AB {form.Excel.BridgeName} - Deck".Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));

@@ -22,7 +22,13 @@ namespace ABBridgesRevit
         private readonly Dictionary<int, int> _ix = new Dictionary<int, int>();
         private List<string> _names;
         // page 1 (the bridge and the families: the Create Deck form inside this window) and page 2 (the 3D)
-        private Panel _page1, _page2, _foot1;
+        private Panel _page1, _page2, _foot1, _pageP;
+        private PiecesBox _pbox;
+        private Label _pTitle;
+        private List<PieceSpec> _pcs;
+        private int _backTo = 2;
+        // the pieces set on the Pieces page (null: the default)
+        public static List<PieceSpec> PiecesSet => Current?._pcs;
         private PagesHeader _head;
         private CreateForm _form;
         // per family (group index): station index -> profile (offsets in m from the left point of the station)
@@ -55,7 +61,7 @@ namespace ABBridgesRevit
             [KDiaphragm] = Color.FromArgb(196, 64, 64), [KNear] = Color.FromArgb(0, 160, 175), [KSpan] = Color.FromArgb(40, 116, 210),
             [KInternal] = Color.FromArgb(140, 98, 210)
         };
-        private static Color KColor(string kind)
+        internal static Color KColor(string kind)
         {
             if (kind == null) return Pal[0];
             if (KindCol.TryGetValue(kind, out Color c)) return c;
@@ -140,8 +146,15 @@ namespace ABBridgesRevit
             _page2.Controls.Add(left);
             _page2.Controls.Add(right);
             Controls.Add(_page2);
-            _head = new PagesHeader("Create Deck", "Bridge and families", "3D") { Active = 1 };
-            _head.PageClicked += i => { if (_running || _done) return; if (i == 0 && _page1 != null && !_page1.Visible) _ask = Ask.Back; else if (i == 1 && _page1 != null && _page1.Visible) _form?.PressNext(); };
+            _head = new PagesHeader("Create Deck", "Bridge and families", "Pieces", "3D") { Active = 2 };
+            _head.PageClicked += i =>
+            {
+                if (_running || _done || _page1 == null) return;
+                bool on1 = _page1.Visible, onP = _pageP != null && _pageP.Visible, on3 = _page2.Visible;
+                if (i == 0) { if (on3) { _backTo = 1; _ask = Ask.Back; } else if (onP) ShowPage(1); }
+                else if (i == 1) { if (on1) _form?.PressNext(); else if (on3) { _backTo = 2; _ask = Ask.Back; } }
+                else if (i == 2) { if (onP) To3D(); else if (on1) _form?.PressNext(); }
+            };
             Controls.Add(_head);
             FormClosing += (s, e) =>
             {
@@ -185,7 +198,8 @@ namespace ABBridgesRevit
                 p.Controls.Add(p._foot1);
                 p._page1.BringToFront();
                 p._head.SendToBack();
-                form.NextPressed += () => p.To3D();
+                p.BuildPiecesPage();
+                form.NextPressed += () => p.ToPieces();
                 form.Show();
                 p.ShowPage(1);
                 p.Show();
@@ -194,12 +208,54 @@ namespace ABBridgesRevit
             catch { Current = null; }
         }
 
+        // 1 = bridge and families, 2 = pieces, 3 = 3D
         private void ShowPage(int page)
         {
-            bool one = page == 1;
-            if (_page1 != null) { _page1.Visible = one; _foot1.Visible = one; }
-            _page2.Visible = !one;
-            _head.Active = one ? 0 : 1; _head.Invalidate();
+            if (_page1 != null) { _page1.Visible = page == 1; _foot1.Visible = page == 1; }
+            if (_pageP != null) _pageP.Visible = page == 2;
+            _page2.Visible = page == 3;
+            _head.Active = page - 1; _head.Invalidate();
+        }
+
+        // ---------------------------------------------------------------- page 2: the pieces of the deck
+        private void BuildPiecesPage()
+        {
+            _pageP = new Panel { Dock = DockStyle.Fill, BackColor = LinkTheme.Page, Visible = false, Padding = new Padding(16, 10, 16, 0) };
+            _pTitle = new Label { Dock = DockStyle.Top, Height = 46, Font = LinkTheme.Bold };
+            _pbox = new PiecesBox { Dock = DockStyle.Fill };
+            var foot = new Panel { Dock = DockStyle.Bottom, Height = 46, BackColor = Color.White };
+            var next = new LinkButton("Next  ›", 0, 9, 120, LinkLook.Primary) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            var back = new LinkButton("‹  Back", 0, 9, 100) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            var reset = new LinkButton("Reset", 12, 9, 90);
+            next.Click += (s, e) => To3D();
+            back.Click += (s, e) => ShowPage(1);
+            reset.Click += (s, e) => { if (_form?.Excel != null) { _pcs = DeckBuilder.DefaultPieces(DeckStations()); _pbox.Set(DeckStations(), _pcs); } };
+            foot.Controls.AddRange(new Control[] { next, back, reset });
+            foot.Layout += (s, e) => { next.Left = foot.Width - 132; back.Left = next.Left - 112; };
+            _pageP.Controls.Add(_pbox);
+            _pageP.Controls.Add(_pTitle);
+            _pageP.Controls.Add(foot);
+            Controls.Add(_pageP);
+            _pageP.BringToFront();
+            _head.SendToBack();
+        }
+
+        // the deck stations (no corbels: no deck over the corbels)
+        private List<StationRow> DeckStations() =>
+            _form?.Excel == null ? new List<StationRow>() :
+            _form.Excel.Stations.Values.Where(r => r.HasPoints && r.Type != "Corbel").OrderBy(r => r.No).ToList();
+
+        // Next on page 1: the pieces, from the default every time (nothing kept)
+        private void ToPieces()
+        {
+            if (_form?.Excel == null) return;
+            var st = DeckStations();
+            _pcs = DeckBuilder.DefaultPieces(st);
+            _pbox.Set(st, _pcs);
+            string fam = _form.Chosen.Select(g => g.FamilyName).FirstOrDefault() ?? "";
+            _pTitle.Text = $"Pieces of the deck - {fam}  ({_pcs.Count} pieces)\r\n" +
+                           "Drag the end of a piece to move it.  ☑ Cut = the voids cut the solid;  ☐ = the voids are made but do not cut.";
+            ShowPage(2);
         }
 
         // Next on page 1: the 3D of the chosen bridge, nothing built (Create / Back)
@@ -216,7 +272,7 @@ namespace ABBridgesRevit
             _lStep.Text = $"{_names.Count} famil{(_names.Count == 1 ? "y" : "ies")}: " + string.Join(", ", _names);
             _create.Visible = _back.Visible = true; _close.Enabled = true;
             _legend.Invalidate();
-            ShowPage(2);
+            ShowPage(3);
             _plan.Invalidate();
         }
 
@@ -236,7 +292,7 @@ namespace ABBridgesRevit
                 }
                 a = p.IsDisposed && p._ask == Ask.None ? Ask.Cancel : p._ask;
                 // the families page is in this window: Back shows it again (nothing closes)
-                if (a == Ask.Back && p._page1 != null && !p.IsDisposed) { p._ask = Ask.None; p.ShowPage(1); continue; }
+                if (a == Ask.Back && p._page1 != null && !p.IsDisposed) { p._ask = Ask.None; p.ShowPage(p._pageP != null ? p._backTo : 1); p._backTo = 2; continue; }
                 break;
             }
             if (a == Ask.Create && !p.IsDisposed)
@@ -743,6 +799,152 @@ namespace ABBridgesRevit
 
                 Color hint = dark ? Color.FromArgb(120, 140, 160) : Color.Gray;
                 TextRenderer.DrawText(g, "left: turn · right: move · wheel: zoom · double click: back" + (F > 1.01 ? $"   ·   sections ×{F:0} (length true)" : ""), Font, new Point(8, Height - 20), hint);
+            }
+        }
+    }
+
+    // ================================================================ the Pieces page: the loft pieces of the deck as bars on two rows
+    // (piece 1 up, 2 down, 3 up ...), coloured by kind; drag the end of a piece to move it (snaps to a station);
+    // the box on a bar = Cut (the voids cut the solid) - an internal diaphragm has no void
+    internal sealed class PiecesBox : Control
+    {
+        private List<StationRow> _st = new List<StationRow>();
+        private List<PieceSpec> _pcs = new List<PieceSpec>();
+        private readonly Dictionary<int, int> _ix = new Dictionary<int, int>();
+        private int _drag = -1;            // the boundary being dragged: between piece _drag and _drag + 1
+        private const int Ml = 40, Mr = 40, LabelH = 120, BarH = 44, RowGap = 14;
+
+        public PiecesBox()
+        {
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.ResizeRedraw | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
+            Font = LinkTheme.Body;
+        }
+
+        public void Set(List<StationRow> st, List<PieceSpec> pcs)
+        {
+            _st = st ?? new List<StationRow>();
+            _pcs = pcs ?? new List<PieceSpec>();
+            _ix.Clear();
+            for (int i = 0; i < _st.Count; i++) _ix[_st[i].No] = i;
+            Invalidate();
+        }
+
+        private float X(int i) => _st.Count < 2 ? Ml : Ml + i * (float)(Width - Ml - Mr) / (_st.Count - 1);
+        private int I(int no) => _ix.TryGetValue(no, out int i) ? i : 0;
+        private int Top0 => LabelH + 20;
+        private Rectangle Bar(int k)
+        {
+            float a = X(I(_pcs[k].From)), b = X(I(_pcs[k].To));
+            int y = Top0 + (k % 2) * (BarH + RowGap);
+            return new Rectangle((int)a, y, Math.Max(4, (int)(b - a)), BarH);
+        }
+        private Rectangle Box(int k) { Rectangle r = Bar(k); return new Rectangle(r.X + 6, r.Y + (r.Height - 14) / 2, 14, 14); }
+        private bool Internal(int k) => DeckBuilder.IsInternalPieceSt(_st[I(_pcs[k].From)], _st[I(_pcs[k].To)]);
+        private List<StationRow> StOf(int k) => _st.GetRange(I(_pcs[k].From), I(_pcs[k].To) - I(_pcs[k].From) + 1);
+
+        // the boundary under the mouse (the end of piece k = the start of piece k + 1)
+        private int Boundary(Point p)
+        {
+            if (p.Y < Top0 - 6 || p.Y > Top0 + 2 * BarH + RowGap + 6) return -1;
+            for (int k = 0; k < _pcs.Count - 1; k++)
+                if (Math.Abs(X(I(_pcs[k].To)) - p.X) <= 6) return k;
+            return -1;
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left || _st.Count < 2) return;
+            for (int k = 0; k < _pcs.Count; k++)
+                if (!Internal(k) && Box(k).Contains(e.Location) && Bar(k).Width > 40) { _pcs[k].Cut = !_pcs[k].Cut; Invalidate(); return; }
+            _drag = Boundary(e.Location);
+            if (_drag >= 0) Capture = true;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (_st.Count < 2) return;
+            if (_drag < 0) { Cursor = Boundary(e.Location) >= 0 ? Cursors.SizeWE : Cursors.Default; return; }
+            int lo = I(_pcs[_drag].From) + 1, hi = I(_pcs[_drag + 1].To) - 1;
+            if (lo > hi) return;
+            float step = (float)(Width - Ml - Mr) / (_st.Count - 1);
+            int i = (int)Math.Round((e.X - Ml) / step);
+            i = Math.Max(lo, Math.Min(hi, i));
+            int no = _st[i].No;
+            if (_pcs[_drag].To != no)
+            {
+                _pcs[_drag].To = no; _pcs[_drag + 1].From = no;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            _drag = -1; Capture = false;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            bool dark = DarkMode.Dark;
+            Color bg = dark ? Color.FromArgb(30, 32, 36) : Color.White, fg = dark ? Color.Gainsboro : Color.FromArgb(40, 40, 40),
+                  grid = dark ? Color.FromArgb(70, 74, 80) : Color.FromArgb(215, 220, 228);
+            g.Clear(bg);
+            if (_st.Count < 2) { TextRenderer.DrawText(g, "No stations.", Font, new Point(12, 12), fg); return; }
+
+            // stations: a tick and the remark (turned) above
+            using (var pen = new Pen(grid) { DashStyle = DashStyle.Dot })
+            using (var fb = new SolidBrush(fg))
+            using (var fs = new Font(Font.FontFamily, 8f))
+                for (int i = 0; i < _st.Count; i++)
+                {
+                    float x = X(i);
+                    g.DrawLine(pen, x, LabelH + 6, x, Top0 + 2 * BarH + RowGap + 8);
+                    var st = g.Save();
+                    g.TranslateTransform(x - 6, LabelH);
+                    g.RotateTransform(-90);
+                    g.DrawString(_st[i].Remark ?? _st[i].No.ToString(), fs, fb, 0, 0);
+                    g.Restore(st);
+                }
+
+            // the pieces
+            using (var fb = new Font(Font.FontFamily, 8.5f, FontStyle.Bold))
+                for (int k = 0; k < _pcs.Count; k++)
+                {
+                    Rectangle r = Bar(k);
+                    var stOf = StOf(k);
+                    string kind = DeckBuilder.KindOf(stOf);
+                    Color c = DeckProgress.KColor(kind);
+                    using (var b = new SolidBrush(Color.FromArgb(dark ? 150 : 110, c))) g.FillRectangle(b, r);
+                    using (var p = new Pen(c, 2f)) g.DrawRectangle(p, r);
+                    // the ends (drag handles)
+                    using (var p = new Pen(dark ? Color.White : Brand.Navy, 3f)) { g.DrawLine(p, r.Left, r.Top + 6, r.Left, r.Bottom - 6); g.DrawLine(p, r.Right, r.Top + 6, r.Right, r.Bottom - 6); }
+                    bool inner = Internal(k);
+                    int tx = r.X + 6;
+                    if (!inner && r.Width > 40)
+                    {
+                        Rectangle bx = Box(k);
+                        ControlPaint.DrawCheckBox(g, bx, (_pcs[k].Cut ? ButtonState.Checked : ButtonState.Normal) | ButtonState.Flat);
+                        TextRenderer.DrawText(g, "Cut", Font, new Point(bx.Right + 3, bx.Y - 1), fg);
+                        tx = bx.Right + 32;
+                    }
+                    string txt = inner ? "no void" : $"{stOf[0].Remark} → {stOf[stOf.Count - 1].Remark}";
+                    var tr = new Rectangle(tx, r.Y, Math.Max(0, r.Right - tx - 4), r.Height);
+                    TextRenderer.DrawText(g, txt, fb, tr, fg, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+                }
+
+            // legend
+            int lx = Ml, ly = Top0 + 2 * BarH + RowGap + 26;
+            foreach (string kd in new[] { DeckProgress.KDiaphragm, DeckProgress.KNear, DeckProgress.KSpan, DeckProgress.KInternal })
+            {
+                using (var b = new SolidBrush(DeckProgress.KColor(kd))) g.FillRectangle(b, lx, ly + 3, 12, 12);
+                TextRenderer.DrawText(g, kd, Font, new Point(lx + 16, ly), fg);
+                lx += TextRenderer.MeasureText(kd, Font).Width + 34;
             }
         }
     }
