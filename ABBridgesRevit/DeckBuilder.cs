@@ -526,9 +526,24 @@ namespace ABBridgesRevit
                 DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 0, deck ? PieceKind(pc) : grp.FamilyName);
                 if (pc.Any(x => x.Outer == null)) { log.AppendLine($"  Solid {name}: a profile has no closed outer loop - not made."); continue; }
                 // a long loft that Revit refuses is made in parts (split in two until each part goes)
-                LastGaps.Clear();
-                var sParts = LoftParts(fdoc, true, pc.Select(x => (x.Outer, x.OuterSrc, true)).ToList(), pc, out string err, out int sLinked);
-                if (LastGaps.Count > 0) log.AppendLine($"  Solid {name}: NOT made between {string.Join(", ", LastGaps)} ({err}).");
+                // a piece longer than the default ones is made of the default lofts (each known to go) and combined into one
+                var sParts = new List<(Form f, List<Sec> secs)>();
+                string err = null; int sLinked = 0;
+                for (int pass = 0; pass < 2 && sParts.Count == 0; pass++)
+                {
+                    // barrier / asphalt: one loft from end to end; if Revit refuses it, the default lofts
+                    bool whole = continuous && pass == 0;
+                    if (pass == 1 && !continuous) break;
+                    var failed = new List<string>();
+                    foreach (var sub in SplitAtBreaks(pc, good, whole))
+                    {
+                        Form sf = Loft(fdoc, true, sub.Select(x => (x.Outer, x.OuterSrc, true)).ToList(), out string e1);
+                        if (sf != null) { sParts.Add((sf, sub)); if (LastLoftLinked) sLinked++; }
+                        else { err = err ?? e1; failed.Add($"{sub[0].St.Remark} → {sub[sub.Count - 1].St.Remark}: {e1}"); }
+                    }
+                    if (whole && sParts.Count == 0) continue;                        // try again in parts
+                    foreach (string f in failed) log.AppendLine("  Solid NOT made between " + f);
+                }
                 Form solidForm = sParts.Count > 0 ? sParts[0].f : null;
                 if (solidForm != null && deck)
                     foreach (Sec ax in pc.Where(x => x.St.Type == "Axis")) DiaphragmSolids[ax.St.No] = (sParts.FirstOrDefault(q => q.secs.Contains(ax)).f ?? solidForm).Id;   // the diaphragm at this axis
@@ -538,7 +553,7 @@ namespace ABBridgesRevit
                     foreach (var q in sParts) { solidForms.Add(q.f); RunSolids.Add(q.f.Id); }
                     solidOf[pc] = sParts.Select(q => (Element)q.f).ToList();
                     solids += sParts.Count; linked += sLinked;
-                    if (sParts.Count > 1) log.AppendLine($"  Solid {name}: made in {sParts.Count} parts (one loft through all the stations was refused by Revit); they are combined.");
+                    if (sParts.Count > 1) log.AppendLine($"  Solid {name}: {sParts.Count} lofts, combined into one.");
                     if (sLinked < sParts.Count) log.AppendLine($"  Solid {name}: NOT linked to the profiles ({err ?? "copies used"}).");
                 }
                 else log.AppendLine($"  Solid {name} failed: {err}");
@@ -587,16 +602,22 @@ namespace ABBridgesRevit
                     var vpc = pc.Where(x => shape.ContainsKey(x)).ToList();
                     if (vpc.Count < 2) { log.AppendLine($"  {vn} {name}: no void shape here - not made."); continue; }
                     var prof = vpc.Select(x => (shape[x].lp, shape[x].src, true)).ToList();
-                    LastGaps.Clear();
-                    var vParts = LoftParts(fdoc, false, prof, vpc, out string verr, out int vLinked);
-                    if (LastGaps.Count > 0) log.AppendLine($"  {vn} {name}: NOT made between {string.Join(", ", LastGaps)} ({verr}).");
+                    var vParts = new List<(Form f, List<Sec> secs)>();
+                    string verr = null; int vLinked = 0;
+                    foreach (var sub in SplitAtBreaks(vpc, good, false))
+                    {
+                        if (sub.Count < 2 || IsInternalPiece(sub)) continue;          // an internal diaphragm stays solid
+                        Form vf = Loft(fdoc, false, sub.Select(x => (shape[x].lp, shape[x].src, true)).ToList(), out string e2);
+                        if (vf != null) { vParts.Add((vf, sub)); if (LastLoftLinked) vLinked++; }
+                        else { verr = verr ?? e2; log.AppendLine($"  {vn} NOT made between {sub[0].St.Remark} → {sub[sub.Count - 1].St.Remark}: {e2}"); }
+                    }
                     if (vParts.Count > 0)
                     {
                         DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 2, PieceKind(pc));
                         bool cutIt = cutOf.TryGetValue(pc, out bool cutSet) ? cutSet : !diaphragm;
                         foreach (var q in vParts) voidForms.Add((q.f, cutIt, pc));
                         voidsMade += vParts.Count; linked += vLinked;
-                        if (vParts.Count > 1) log.AppendLine($"  {vn} {name}: made in {vParts.Count} parts.");
+
                         if (vLinked < vParts.Count) log.AppendLine($"  {vn} {name}: NOT linked to the profiles ({verr ?? "copies used"}).");
                     }
                     else log.AppendLine($"  {vn} {name} failed: {verr}");
@@ -1131,6 +1152,22 @@ namespace ABBridgesRevit
         // a loft through the profiles: first through the profile family's own curves (no copies, stays linked to
         // the profiles), then through copies of those curves, then through straight lines between the points
         // one loft through the profiles; if Revit refuses it, two lofts (split at the middle station, sharing it), and so on
+        // the stations of a piece cut where the deck is split by default (diaphragm faces, D2, internal diaphragms)
+        private static List<List<Sec>> SplitAtBreaks(List<Sec> pc, List<Sec> good, bool continuous)
+        {
+            var r = new List<List<Sec>>();
+            if (continuous || pc.Count < 3) { r.Add(pc); return r; }
+            var cur = new List<Sec> { pc[0] };
+            for (int i = 1; i < pc.Count; i++)
+            {
+                cur.Add(pc[i]);
+                int gi = good.IndexOf(pc[i]);
+                if (i < pc.Count - 1 && gi > 0 && IsBreak(good, gi)) { r.Add(cur); cur = new List<Sec> { pc[i] }; }
+            }
+            if (cur.Count >= 2) r.Add(cur);
+            return r;
+        }
+
         private static readonly List<string> LastGaps = new List<string>();   // station ranges no loft could be made through
         private static List<(Form f, List<Sec> secs)> LoftParts(Document fdoc, bool solid,
             List<(List<XYZ> pts, List<(Curve c, Reference r, Reference r2)> src, bool useRefs)> profs, List<Sec> secs, out string err, out int linkedN)
