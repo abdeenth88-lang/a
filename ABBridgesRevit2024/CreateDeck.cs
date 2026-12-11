@@ -453,7 +453,7 @@ namespace ABBridgesRevit
         private void BuildCards()
         {
             SuspendLayout();
-            foreach (Control c in Controls.Cast<Control>().ToList()) Controls.Remove(c);
+            foreach (System.Windows.Forms.Control c in Controls.Cast<System.Windows.Forms.Control>().ToList()) Controls.Remove(c);
             BackColor = LinkTheme.Page;
             Padding = new Padding(8);
 
@@ -472,7 +472,7 @@ namespace ABBridgesRevit
             _tb.Location = new Point(96, 40); _tb.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             _browseB.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _info.Location = new Point(96, 74); _info.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; _info.AutoEllipsis = true;
-            bb.Controls.AddRange(new Control[] { lb1, lb2, _cbBridge, _tb, _browseB, _info });
+            bb.Controls.AddRange(new System.Windows.Forms.Control[] { lb1, lb2, _cbBridge, _tb, _browseB, _info });
             bb.Layout += (s, e) =>
             {
                 _browseB.Location = new Point(bb.Width - _browseB.Width, 38);
@@ -586,7 +586,7 @@ namespace ABBridgesRevit
         {
             var r = _roles[_rolesFam];
             _rolesBody.SuspendLayout();
-            foreach (Control c in _rolesBody.Controls.Cast<Control>().ToList()) { _rolesBody.Controls.Remove(c); c.Dispose(); }
+            foreach (System.Windows.Forms.Control c in _rolesBody.Controls.Cast<System.Windows.Forms.Control>().ToList()) { _rolesBody.Controls.Remove(c); c.Dispose(); }
             int y = 2;
             void Section(string title, List<string> list)
             {
@@ -619,7 +619,7 @@ namespace ABBridgesRevit
         }
 
         // the profile drawn: the solid lines in one colour, each void in its own, the other lines pale
-        internal sealed class RolesPreview : Control
+        internal sealed class RolesPreview : System.Windows.Forms.Control
         {
             private ProfileLines _pl; private List<string> _s, _v;
             private static readonly Color[] VoidCol = { Color.FromArgb(0, 170, 190), Color.FromArgb(150, 100, 220), Color.FromArgb(60, 180, 90), Color.FromArgb(220, 120, 40), Color.FromArgb(210, 70, 140) };
