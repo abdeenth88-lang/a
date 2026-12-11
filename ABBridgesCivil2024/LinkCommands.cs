@@ -245,6 +245,7 @@ namespace ABBridges
                 BridgeForm.LinkChosen = null;
                 BridgeForm.LinkOpenExcel = Get(req, "openx") == "1";
                 BridgeForm.LinkBp = Get(req, "bp");
+                if (req.ContainsKey("dark")) DarkMode.Set(Get(req, "dark") == "1");   // the dialog over Revit as dark / light as Revit
                 try
                 {
                     using (var form = new BridgeForm(doc))
@@ -264,6 +265,7 @@ namespace ABBridges
                 put("left", BridgeSettings.LeftIds); put("right", BridgeSettings.RightIds); put("axes", BridgeSettings.AxisIds);
                 res["name"] = BridgeSettings.BridgeName ?? "";
                 res["bp"] = BridgeForm.LinkBp ?? "";
+                res["dark"] = DarkMode.Dark ? "1" : "0";
                 res["ok"] = "1";
                 if (!string.IsNullOrEmpty(LastExcel) && File.Exists(LastExcel))
                 {

@@ -411,12 +411,12 @@ namespace ABBridgesRevit
             {
                 string name = $"{pc[0].St.Remark} → {pc[pc.Count - 1].St.Remark}";
                 DeckProgress.Step(0.3 + 0.4 * pcI++ / Math.Max(1, pieces.Count), "Solid " + name);
-                DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 0);
+                DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 0, deck ? PieceKind(pc) : grp.FamilyName);
                 if (pc.Any(x => x.Outer == null)) { log.AppendLine($"  Solid {name}: a profile has no closed outer loop - not made."); continue; }
                 Form solidForm = Loft(fdoc, true, pc.Select(x => (x.Outer, x.OuterSrc, true)).ToList(), out string err);
                 if (solidForm != null && deck)
                     foreach (Sec ax in pc.Where(x => x.St.Type == "Axis")) DiaphragmSolids[ax.St.No] = solidForm.Id;   // the diaphragm at this axis
-                if (solidForm != null) DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 1);
+                if (solidForm != null) DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 1, deck ? PieceKind(pc) : grp.FamilyName);
                 if (solidForm != null) { solidForms.Add(solidForm); RunSolids.Add(solidForm.Id); solids++; if (LastLoftLinked) linked++; else log.AppendLine($"  Solid {name}: NOT linked to the profiles ({err ?? "copies used"})."); }
                 else log.AppendLine($"  Solid {name} failed: {err}");
             }
@@ -445,7 +445,7 @@ namespace ABBridgesRevit
                     for (int k = 0; k < vs.Count; k++)
                         prof.Add((vs[k][v], vsrc[k] != null && v < vsrc[k].Count ? vsrc[k][v] : null, true));
                     Form voidForm = Loft(fdoc, false, prof, out string verr);
-                    if (voidForm != null) DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 2);
+                    if (voidForm != null) DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 2, PieceKind(pc));
                     if (voidForm != null) { voidForms.Add((voidForm, !diaphragm)); voidsMade++; if (LastLoftLinked) linked++; else log.AppendLine($"  Void {name}: NOT linked to the profiles ({verr ?? "copies used"})."); }
                     else log.AppendLine($"  Void {name} failed: {verr}");
                 }
@@ -577,6 +577,23 @@ namespace ABBridgesRevit
             {
                 try { Parameter p = inst.LookupParameter(n); if (p != null && !p.IsReadOnly && p.AsInteger() != value) p.Set(value); } catch { }
             }
+        }
+
+        // the kind of a deck piece, for the colours of the progress window
+        private static string PieceKind(List<Sec> pc)
+        {
+            if (pc.Any(x => x.St.Type == "Axis")) return DeckProgress.KDiaphragm;
+            if (IsInternalPiece(pc)) return DeckProgress.KInternal;
+            bool Near(Sec x)
+            {
+                string r = (x.St.Remark ?? "").Trim();
+                return x.St.Type == "Diaphragm face" || r.EndsWith("D1", StringComparison.OrdinalIgnoreCase) || r.EndsWith("D2", StringComparison.OrdinalIgnoreCase);
+            }
+            Sec a = pc[0], b = pc[pc.Count - 1];
+            // face -> D1, D1 -> D2 (both ends near the diaphragm, not D2 -> D2 across a span)
+            bool bothD2 = (a.St.Remark ?? "").Trim().EndsWith("D2", StringComparison.OrdinalIgnoreCase) && (b.St.Remark ?? "").Trim().EndsWith("D2", StringComparison.OrdinalIgnoreCase);
+            if (Near(a) && Near(b) && !bothD2) return DeckProgress.KNear;
+            return DeckProgress.KSpan;
         }
 
         // [ID L, ..., ID R] of the same internal diaphragm

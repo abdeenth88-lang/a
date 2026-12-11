@@ -130,6 +130,10 @@ namespace ABBridgesRevit
         public const string VtDefault = "AB - default per kind", VtNone = "<None>";
         private readonly ComboBox _cbVt;
         private string _otherPath;
+        private readonly Panel _prevPanel;
+        private readonly SheetsPreviewBox _prev;
+        private readonly LinkButton _bPrev;
+        private const int PrevW = 520;
 
         public SheetsForm(Document doc, List<string> titleBlocks, string tbDefault, Dictionary<string, string> map)
         {
@@ -209,11 +213,23 @@ namespace ABBridgesRevit
             _bGo = new LinkButton("Create sheet", 0, 9, 130, LinkLook.Primary) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
             _bBack.Click += (s, e) => ShowPage(_page - 1);
             _bGo.Click += (s, e) => Go();
-            foot.Controls.AddRange(new Control[] { _msg, close, _bBack, _bGo });
-            foot.Layout += (s, e) => { close.Left = foot.Width - 102; _bGo.Left = close.Left - 138; _bBack.Left = _bGo.Left - 98; };
+            _bPrev = new LinkButton("Preview", 0, 9, 100) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            _bPrev.Click += (s, e) => TogglePreview();
+            foot.Controls.AddRange(new Control[] { _msg, close, _bBack, _bGo, _bPrev });
+            foot.Layout += (s, e) => { close.Left = foot.Width - 102; _bGo.Left = close.Left - 138; _bBack.Left = _bGo.Left - 98; _bPrev.Left = _bBack.Left - 108; };
+
+            // ---- the plan (Preview): the deck family, the axes and the checked sections
+            _prevPanel = new Panel { Dock = DockStyle.Right, Width = PrevW, Visible = false, Padding = new Padding(1, 0, 0, 0), BackColor = Color.FromArgb(220, 224, 230) };
+            _prev = new SheetsPreviewBox { Dock = DockStyle.Fill, Font = LinkTheme.Body };
+            _prev.Items = () => _axes.Where(a => a.On).SelectMany(a => a.Secs.Where(x => x.On))
+                                     .Concat(_chkTyp.Checked ? new[] { new SecItem { Axis = "", Kind = SecKind.Typical, Name = "Typical" } } : new SecItem[0]);
+            _prev.Extra = () => (double)_nExtra.Value;
+            _prevPanel.Controls.Add(_prev);
+            _nExtra.ValueChanged += (s, e) => _prev.Invalidate();
+            _chkTyp.CheckedChanged += (s, e) => _prev.Invalidate();
             CancelButton = close;
 
-            Controls.Add(p1); Controls.Add(foot); Controls.Add(_head);
+            Controls.Add(p1); Controls.Add(_prevPanel); Controls.Add(foot); Controls.Add(_head);
             ShowPage(0);
 
             string cur = BridgeStore.Current(doc);
@@ -240,9 +256,25 @@ namespace ABBridgesRevit
             _bGo.Text = i == _pages.Length - 1 ? "Create sheet" : "Next  ›";
         }
 
+        private void TogglePreview()
+        {
+            bool show = !_prevPanel.Visible;
+            if (show && _prev.Geom == null && _bx != null)
+            {
+                Cursor = Cursors.WaitCursor;
+                try { _prev.Geom = new SheetsGeom(_doc, _bx); } catch (Exception ex) { _msg.Text = "Preview: " + ex.Message; }
+                Cursor = Cursors.Default;
+            }
+            _prevPanel.Visible = show;
+            ClientSize = new Size(ClientSize.Width + (show ? PrevW : -PrevW), ClientSize.Height);
+            _bPrev.Text = show ? "Hide preview" : "Preview";
+            _prev.Reset();
+        }
+
         private void LoadBridge()
         {
             _axes.Clear(); _list.Controls.Clear(); _bx = null;
+            if (_prev != null) { _prev.Geom = null; _prev.Invalidate(); }
             string x;
             if (_cbBridge.SelectedItem as string == OtherExcel)
             {
@@ -270,6 +302,11 @@ namespace ABBridgesRevit
                 _list.Controls.Add(AxisBox(a, i == 0));
             }
             _msg.Text = $"{ax.Count} axes  ·  {Path.GetFileName(x)}";
+            if (_prevPanel != null && _prevPanel.Visible)
+            {
+                try { _prev.Geom = new SheetsGeom(_doc, _bx); } catch { }
+                _prev.Reset();
+            }
             DarkMode.Apply(_list);
         }
 
@@ -284,7 +321,7 @@ namespace ABBridgesRevit
             var count = new Label { Location = new Point(300, 8), AutoSize = true, ForeColor = Color.DimGray, Anchor = AnchorStyles.Top | AnchorStyles.Right };
             void Count() { count.Text = a.Secs.Count(s => s.On) + " of 3 sections"; count.Left = box.Width - count.PreferredWidth - 12; }
             box.Resize += (s, e) => Count();
-            on.CheckedChanged += (s, e) => a.On = on.Checked;
+            on.CheckedChanged += (s, e) => { a.On = on.Checked; _prev?.Invalidate(); };
             void Toggle() { bool o = box.Height <= 30; box.Height = o ? 30 + 3 * 30 + 6 : 30; arrow.Text = o ? "▾" : "▸"; }
             arrow.Click += (s, e) => Toggle(); name.Click += (s, e) => Toggle();
             box.Controls.AddRange(new Control[] { arrow, on, name, count });
@@ -295,7 +332,7 @@ namespace ABBridgesRevit
                 var c = new CheckBox { Checked = it.On, Location = new Point(50, y + 4), AutoSize = true };
                 var t = new TextBox { Text = it.Name, Location = new Point(72, y), Size = new Size(360, 26), Font = LinkTheme.Body };
                 var kd = new Label { Text = it.KindText, Location = new Point(444, y + 4), AutoSize = true, ForeColor = Color.DimGray };
-                c.CheckedChanged += (s, e) => { it.On = c.Checked; Count(); };
+                c.CheckedChanged += (s, e) => { it.On = c.Checked; Count(); _prev?.Invalidate(); };
                 t.TextChanged += (s, e) => it.Name = t.Text;
                 box.Controls.AddRange(new Control[] { c, t, kd });
             }
@@ -329,6 +366,9 @@ namespace ABBridgesRevit
     {
         private static double Ft(double m) => UnitUtils.ConvertToInternalUnits(m, UnitTypeId.Meters);
         private static readonly CultureInfo CI = CultureInfo.InvariantCulture;
+
+        // the far clip offset of every view made (m): the views show what the cut plane cuts, nothing behind
+        private const double FarClip = 0.01;
 
         public static string Run(Document doc, SheetsSettings st, Dictionary<string, string> map)
         {
@@ -401,21 +441,6 @@ namespace ABBridgesRevit
                 }
 
                 doc.Regenerate();
-                // the deck only: the profile layers off, every other generic model hidden (barrier, asphalt, corbel, outrigger ...)
-                foreach (var m in made)
-                {
-                    try
-                    {
-                        if (m.v.ViewTemplateId != ElementId.InvalidElementId && doc.GetElement(m.v.ViewTemplateId) is View tv && tv.Name.StartsWith("AB - "))
-                            HideDeckLayers(doc, tv);
-                        else HideDeckLayers(doc, m.v);
-                        var others = new FilteredElementCollector(doc, m.v.Id).OfCategory(BuiltInCategory.OST_GenericModel).WhereElementIsNotElementType()
-                            .Where(e => e.Id != deckId && e.CanBeHidden(m.v)).Select(e => e.Id).ToList();
-                        if (others.Count > 0) m.v.HideElements(others);
-                    }
-                    catch (Exception ex) { log.AppendLine(m.it.Name + ": hide - " + ex.Message); }
-                }
-                doc.Regenerate();
 
                 // sheets: cross sections three per row, side views two per row
                 var sheets = Place(doc, tb, st, made.Where(m => m.it.Kind != SecKind.Side).Select(m => m.v).ToList(), made.Where(m => m.it.Kind == SecKind.Side).Select(m => m.v).ToList(), log);
@@ -442,7 +467,7 @@ namespace ABBridgesRevit
                     double mid = (axes[0].Sta + axes[1].Sta) / 2;
                     StationRow m = rows.Where(r => r.Sta > axes[0].Sta && r.Sta < axes[1].Sta).OrderBy(r => Math.Abs(r.Sta - mid)).FirstOrDefault();
                     if (m == null) return null;
-                    return Cross(d, vt, it, m, C(m), Tangent(m), 0.25, above, below);
+                    return Cross(d, vt, it, m, C(m), Tangent(m), FarClip, above, below);
                 }
                 StationRow ax = Row(it.Axis);
                 if (ax == null) return null;
@@ -451,15 +476,21 @@ namespace ABBridgesRevit
                 switch (it.Kind)
                 {
                     case SecKind.Diaphragm:
-                        return Cross(d, vt, it, ax, C(ax), T, 0.25, above, below);
+                    {
+                        // on the axis line itself (left -> right point of the axis station), cutting the diaphragm
+                        ViewSection vd = Cross(d, vt, it, ax, C(ax), T, FarClip, above, below);
+                        Grids(d, it.Axis, L(ax), R(ax), log);
+                        return vd;
+                    }
                     case SecKind.Support:
                     {
-                        // just outside the diaphragm, looking into the span (first axis and piers: after face; last axis: before face)
+                        // 1 cm outside the diaphragm face, its back to the face, looking into the span (the voids show)
+                        // (first axis and piers: after face; last axis: before face)
                         bool last = rows.Where(r => r.Type.Equals("Axis", StringComparison.OrdinalIgnoreCase)).LastOrDefault() == ax;
                         StationRow face = Row(it.Axis + (last ? " Before" : " After")) ?? ax;
                         XYZ look = last ? -T : T;
-                        XYZ o = C(face) + look * (Ft(0.10) + (face == ax ? Ft(0.5) : 0));
-                        return Cross(d, vt, it, face, o, look, 0.35, above, below);
+                        XYZ o = C(face) + look * (Ft(0.01) + (face == ax ? Ft(0.5) : 0));
+                        return Cross(d, vt, it, face, o, look, FarClip, above, below);
                     }
                     case SecKind.Side:
                     {
@@ -476,8 +507,8 @@ namespace ABBridgesRevit
                         tr.BasisY = XYZ.BasisZ;
                         tr.BasisX = T;
                         tr.BasisZ = T.CrossProduct(XYZ.BasisZ);                   // looks along -BasisZ
-                        var box = new BoundingBoxXYZ { Transform = tr, Min = new XYZ(Ft(x0), -below, -Ft(0.25)), Max = new XYZ(Ft(x1), above, 0) };
-                        ViewSection v = New(d, vt, it, box, 0.25);
+                        var box = new BoundingBoxXYZ { Transform = tr, Min = new XYZ(Ft(x0), -below, -Ft(FarClip)), Max = new XYZ(Ft(x1), above, 0) };
+                        ViewSection v = New(d, vt, it, box, FarClip);
                         Grids(d, it.Axis, L(ax), R(ax), log);
                         return v;
                     }
@@ -516,7 +547,6 @@ namespace ABBridgesRevit
                 var hide = new List<BuiltInCategory> { BuiltInCategory.OST_Levels, BuiltInCategory.OST_Sections, BuiltInCategory.OST_Elev, BuiltInCategory.OST_Callouts,
                                                        BuiltInCategory.OST_CLines, BuiltInCategory.OST_ReferenceViewer, BuiltInCategory.OST_VolumeOfInterest };
                 if (it.Kind != SecKind.Side) hide.Add(BuiltInCategory.OST_Grids);
-                HideDeckLayers(d, v);
                 foreach (BuiltInCategory bic in hide)
                 {
                     try { Category c = Category.GetCategory(d, bic); if (c != null && v.CanCategoryBeHidden(c.Id)) v.SetCategoryHidden(c.Id, true); } catch { }
@@ -599,7 +629,7 @@ namespace ABBridgesRevit
         }
 
         // shared E / N / Z (m) -> internal point, exactly where Create Deck put the deck
-        private static Func<double, double, double, XYZ> Mapper(Document doc, BridgeExcel bx, StringBuilder log, out ElementId deckId)
+        internal static Func<double, double, double, XYZ> Mapper(Document doc, BridgeExcel bx, StringBuilder log, out ElementId deckId)
         {
             deckId = ElementId.InvalidElementId;
             StationRow s0 = bx.Stations.Values.Where(r => r.HasPoints).OrderBy(r => r.No).FirstOrDefault();
@@ -642,10 +672,29 @@ namespace ABBridgesRevit
         // a grid with the axis name on the axis line (kept when it is already there)
         private static void Grids(Document doc, string name, XYZ l, XYZ r, StringBuilder log)
         {
-            if (new FilteredElementCollector(doc).OfClass(typeof(Grid)).Cast<Grid>().Any(g => g.Name.Equals(name, StringComparison.OrdinalIgnoreCase))) return;
+            XYZ a = new XYZ(l.X, l.Y, 0), b = new XYZ(r.X, r.Y, 0), d = (b - a).Normalize();
+            Grid old = new FilteredElementCollector(doc).OfClass(typeof(Grid)).Cast<Grid>().FirstOrDefault(g => g.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+            if (old != null)
+            {
+                // kept when it is on the axis; one off the axis (an older run, another place) is made again on it
+                bool on = false;
+                try
+                {
+                    if (old.Curve is Line gl)
+                    {
+                        XYZ gd = new XYZ(gl.Direction.X, gl.Direction.Y, 0).Normalize();
+                        XYZ m = (a + b) / 2, g0 = new XYZ(gl.GetEndPoint(0).X, gl.GetEndPoint(0).Y, 0);
+                        double off = Math.Abs((m - g0).CrossProduct(gd).Z);
+                        on = Math.Abs(gd.CrossProduct(d).Z) < 0.01 && off < Ft(0.02);
+                    }
+                }
+                catch { }
+                if (on) return;
+                try { doc.Delete(old.Id); log.AppendLine("Grid " + name + " was off the axis - made again on it."); }
+                catch { log.AppendLine("Grid " + name + " is off the axis and could not be moved."); return; }
+            }
             try
             {
-                XYZ a = new XYZ(l.X, l.Y, 0), b = new XYZ(r.X, r.Y, 0), d = (b - a).Normalize();
                 Grid g = Grid.Create(doc, Line.CreateBound(a - d * Ft(3), b + d * Ft(3)));
                 try { g.Name = name; } catch { }
                 log.AppendLine("Grid made: " + name);

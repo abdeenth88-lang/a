@@ -17,26 +17,10 @@ namespace ABBridges
         private static DateTime _stamp = DateTime.MinValue;
         private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ABBridges", "theme.txt");
 
-        public static bool Dark
-        {
-            get
-            {
-                // read every time: Revit and Civil 3D share the file, so a change in one is seen in the other (no stale copy)
-                try
-                {
-                    DateTime t = File.Exists(FilePath) ? File.GetLastWriteTimeUtc(FilePath) : DateTime.MinValue;
-                    if (_dark == null || t != _stamp) { _stamp = t; _dark = t != DateTime.MinValue && File.ReadAllText(FilePath).Contains("dark=1"); }
-                }
-                catch { if (_dark == null) _dark = false; }
-                return _dark.Value;
-            }
-        }
+        // dark when the program starts; a change (light / dark) holds for every window until the program is closed
+        public static bool Dark => _dark ?? true;
 
-        public static void Set(bool dark)
-        {
-            _dark = dark;
-            try { Directory.CreateDirectory(Path.GetDirectoryName(FilePath)); File.WriteAllText(FilePath, dark ? "dark=1" : "dark=0"); _stamp = File.GetLastWriteTimeUtc(FilePath); } catch { }
-        }
+        public static void Set(bool dark) { _dark = dark; }
 
         // the dark palette
         public static readonly Color DPage = Color.FromArgb(21, 28, 38), DCard = Color.FromArgb(28, 37, 49), DInput = Color.FromArgb(34, 45, 58),

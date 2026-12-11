@@ -144,7 +144,7 @@ namespace ABBridges
                 using (Stream s0 = asm.GetManifestResourceStream(name))
                 {
                     Stream s = s0;
-                    if (DarkMode.Dark)
+                    if (false && DarkMode.Dark)   // the ribbon keeps the icons as drawn (the dialogs start dark every session)
                     {
                         // dark mode: the dark lines of the icon made light (shows on the dark ribbon)
                         using (var src = new System.Drawing.Bitmap(s0))

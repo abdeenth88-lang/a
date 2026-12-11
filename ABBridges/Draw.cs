@@ -26,6 +26,7 @@ namespace ABBridges
         public const string LayerDiv = "BRG-DIVISION";
         public const string LayerLabel = "BRG-LABEL";
         public const string LayerSpan = "BRG-SPAN-CENTER";
+        public const string LayerEdge = "BRG-EDGE";
 
         private static readonly CultureInfo CI = CultureInfo.InvariantCulture;
 
@@ -70,6 +71,7 @@ namespace ABBridges
             EnsureLayer(tr, db, LayerDiv, 4);
             EnsureLayer(tr, db, LayerLabel, 7);
             EnsureLayer(tr, db, LayerSpan, 6);
+            EnsureLayer(tr, db, LayerEdge, 2);
 
             var ms = (BlockTableRecord)tr.GetObject(SymbolUtilityServices.GetBlockModelSpaceId(db), OpenMode.ForWrite);
             string runTag = DateTime.Now.ToString("HHmmss", CI);
@@ -87,6 +89,11 @@ namespace ABBridges
                     new Point3d(s.Left.X, s.Left.Y, zl),
                     new Point3d(s.Right.X, s.Right.Y, zr)
                 };
+                if (featureLines)
+                {
+                    // a short feature line on the centre: 1 m to the left and 1 m to the right of the centreline
+                    pts = new Point3dCollection { AtOffset(s, -1.0), AtOffset(s, 1.0) };
+                }
                 var p3d = new Polyline3d(Poly3dType.SimplePoly, pts, false) { Layer = layer };
                 ObjectId pid = ms.AppendEntity(p3d);
                 tr.AddNewlyCreatedDBObject(p3d, true);
@@ -109,6 +116,31 @@ namespace ABBridges
                     }
                 }
                 if (!done) created.Add(pid);
+            }
+
+            // the left and the right edge: one feature line each, the whole bridge, through every edge point (arcs between them)
+            if (featureLines)
+            {
+                var ord = sections.Where(x => x.HasEdges).OrderBy(x => x.Station).ToList();
+                foreach (bool left in new[] { true, false })
+                {
+                    var p3 = new List<Point3d>();
+                    foreach (Section x in ord)
+                    {
+                        Point3d q = left ? x.Left : x.Right;
+                        double z = left ? x.LeftZ : x.RightZ;
+                        if (double.IsNaN(z)) z = 0.0;
+                        var pq = new Point3d(q.X, q.Y, z);
+                        if (p3.Count == 0 || p3[p3.Count - 1].DistanceTo(pq) > 0.001) p3.Add(pq);
+                    }
+                    if (p3.Count < 2) continue;
+                    try
+                    {
+                        ObjectId eid = EdgeFeatureLine(tr, ms, p3, $"{bridgeName} {(left ? "Left" : "Right")} edge {runTag}");
+                        created.Add(eid);
+                    }
+                    catch { featureLineFailures++; }
+                }
             }
 
             // span lengths: the automatic center curve as a polyline, and the length next to the line
@@ -144,6 +176,77 @@ namespace ABBridges
                 t.AdjustAlignment(db);
             }
             return created;
+        }
+
+        // a point on the station line, `off` m from the centreline (+ right), its level from the edge / centre levels
+        private static Point3d AtOffset(Section s, double off)
+        {
+            Vector3d d = s.Dir.GetNormal();
+            Point3d c = s.ClPoint;
+            Point3d p = c + d * off;
+            double zc = s.CenterZ, zl = s.LeftZ, zr = s.RightZ;
+            double dl = new Point2d(c.X, c.Y).GetDistanceTo(new Point2d(s.Left.X, s.Left.Y));
+            double dr = new Point2d(c.X, c.Y).GetDistanceTo(new Point2d(s.Right.X, s.Right.Y));
+            double z;
+            if (!double.IsNaN(zc))
+            {
+                if (off < 0 && !double.IsNaN(zl) && dl > 1e-6) z = zc + (zl - zc) * (-off / dl);
+                else if (off > 0 && !double.IsNaN(zr) && dr > 1e-6) z = zc + (zr - zc) * (off / dr);
+                else z = zc;
+            }
+            else if (!double.IsNaN(zl) && !double.IsNaN(zr) && dl + dr > 1e-6) z = zl + (zr - zl) * ((dl + off) / (dl + dr));
+            else z = double.IsNaN(zl) ? (double.IsNaN(zr) ? 0.0 : zr) : zl;
+            return new Point3d(p.X, p.Y, z);
+        }
+
+        // a 2D polyline through the points with an arc between every two (the circle through the neighbours), made a
+        // feature line, then every point set to its level
+        private static ObjectId EdgeFeatureLine(Transaction tr, BlockTableRecord ms, List<Point3d> p3, string name)
+        {
+            int n = p3.Count;
+            var pl = new Polyline { Layer = LayerEdge };
+            for (int i = 0; i < n; i++) pl.AddVertexAt(i, new Point2d(p3[i].X, p3[i].Y), 0, 0, 0);
+            for (int i = 0; i < n - 1; i++)
+            {
+                // the circle through (i-1, i, i+1) or (i, i+1, i+2)
+                double b1 = i > 0 ? BulgeOn(p3[i - 1], p3[i], p3[i + 1], p3[i], p3[i + 1]) : double.NaN;
+                double b2 = i + 2 < n ? BulgeOn(p3[i], p3[i + 1], p3[i + 2], p3[i], p3[i + 1]) : double.NaN;
+                double b = double.IsNaN(b1) ? (double.IsNaN(b2) ? 0 : b2) : double.IsNaN(b2) ? b1 : (b1 + b2) / 2;
+                if (Math.Abs(b) < 1e-7) b = 0;
+                pl.SetBulgeAt(i, b);
+            }
+            ObjectId pid = ms.AppendEntity(pl);
+            tr.AddNewlyCreatedDBObject(pl, true);
+            ObjectId flId = CreateFeatureLine(name, pid);
+            var fl = (AcEntity)tr.GetObject(flId, OpenMode.ForWrite);
+            fl.Layer = LayerEdge;
+            pl.Erase();
+            // the levels: every point of the feature line (its vertices) at the level of its edge point
+            dynamic dfl = fl;
+            for (int i = 0; i < n; i++)
+            {
+                var at = new Point3d(p3[i].X, p3[i].Y, 0);
+                try { dfl.SetPointElevation(at, p3[i].Z); }
+                catch { try { dfl.SetPointElevation(i, p3[i].Z); } catch { } }
+            }
+            return flId;
+        }
+
+        // the bulge of the chord a -> b on the circle through p, q, r (NaN when the three points are on a line)
+        private static double BulgeOn(Point3d p, Point3d q, Point3d r, Point3d a, Point3d b)
+        {
+            double ax = p.X, ay = p.Y, bx = q.X, by = q.Y, cx = r.X, cy = r.Y;
+            double d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+            if (Math.Abs(d) < 1e-9) return double.NaN;
+            double ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d;
+            double uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d;
+            double rad = Math.Sqrt((ax - ux) * (ax - ux) + (ay - uy) * (ay - uy));
+            if (rad > 1e6) return double.NaN;
+            double chord = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
+            if (chord < 1e-9 || chord > 2 * rad) return double.NaN;
+            double theta = 2 * Math.Asin(chord / (2 * rad));                 // the angle of the minor arc
+            double cross = (q.X - p.X) * (r.Y - p.Y) - (q.Y - p.Y) * (r.X - p.X);   // > 0: left turn (counter-clockwise)
+            return Math.Sign(cross) * Math.Tan(theta / 4);
         }
 
         public static string KindName(SectionKind k)

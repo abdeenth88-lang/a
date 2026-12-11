@@ -614,7 +614,7 @@ namespace ABBridgesRevit
             string famFile = Path.Combine(Civil.Dir, job + ".fam");
             LinkFamilies.WriteNames(famFile, doc);
 
-            var req = new Dictionary<string, string> { ["name"] = rec.Name, ["folder"] = rec.Folder, ["famfile"] = famFile, ["fams"] = string.Join("|", rec.Families), ["openx"] = rec.OpenExcel ? "1" : "0", ["bp"] = string.IsNullOrWhiteSpace(rec.BasePoint) ? ProjectBp(doc) : rec.BasePoint };
+            var req = new Dictionary<string, string> { ["name"] = rec.Name, ["folder"] = rec.Folder, ["famfile"] = famFile, ["fams"] = string.Join("|", rec.Families), ["openx"] = rec.OpenExcel ? "1" : "0", ["bp"] = string.IsNullOrWhiteSpace(rec.BasePoint) ? ProjectBp(doc) : rec.BasePoint, ["dark"] = DarkMode.Dark ? "1" : "0" };
             foreach (string k in new[] { "alignment", "design", "ngl", "axes", "centerline", "roads", "left", "right" })
                 if (rec.Handles.TryGetValue(k, out string h) && h != "") req[k] = h;
             Dictionary<string, string> res = Civil.Ask(owner, job, rec.Dwg, "ABLINK_RUN", req,
@@ -630,6 +630,7 @@ namespace ABBridgesRevit
             string report = "";
             if (excel != "") rec.OpenExcel = Civil.Get(res, "open") == "1";
             if (res.ContainsKey("bp")) rec.BasePoint = Civil.Get(res, "bp");
+            if (res.ContainsKey("dark")) DarkMode.Set(Civil.Get(res, "dark") == "1");   // light / dark changed over Revit stays
             if (excel != "")
             {
                 rec.Excel = excel;

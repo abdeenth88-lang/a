@@ -23,7 +23,8 @@ namespace ABBridgesRevit
         private readonly List<string> _names;
         // per family (group index): station index -> profile (offsets in m from the left point of the station)
         private readonly Dictionary<int, Dictionary<int, Prof>> _prof = new Dictionary<int, Dictionary<int, Prof>>();
-        private readonly List<(int g, int a, int b, int state)> _pieces = new List<(int, int, int, int)>();   // 0 building, 1 solid, 2 solid + void
+        private readonly List<(int g, int a, int b, int state, string kind)> _pieces = new List<(int, int, int, int, string)>();   // 0 building, 1 solid, 2 solid + void
+        private readonly List<string> _kinds = new List<string>();
         private readonly PlanBox _plan;
         private readonly Label _lGroup, _lStep, _lPct;
         private readonly ProgressBar _bar;
@@ -37,7 +38,26 @@ namespace ABBridgesRevit
         private int _groups = 1, _group, _runs = 1, _run;
         private DateTime _last = DateTime.MinValue;
 
-        private static readonly Color CBuild = Color.FromArgb(245, 166, 35);
+        private static readonly Color CBuild = Color.FromArgb(255, 214, 0);
+        // one colour per kind of piece (the same in every run)
+        public const string KDiaphragm = "Diaphragm", KNear = "Diaphragm - D1 - D2", KSpan = "Span", KInternal = "Internal diaphragm";
+        private static readonly Dictionary<string, Color> KindCol = new Dictionary<string, Color>(StringComparer.OrdinalIgnoreCase)
+        {
+            [KDiaphragm] = Color.FromArgb(196, 64, 64), [KNear] = Color.FromArgb(0, 160, 175), [KSpan] = Color.FromArgb(40, 116, 210),
+            [KInternal] = Color.FromArgb(140, 98, 210)
+        };
+        private static Color KColor(string kind)
+        {
+            if (kind == null) return Pal[0];
+            if (KindCol.TryGetValue(kind, out Color c)) return c;
+            string k = kind.ToLowerInvariant();
+            if (k.Contains("corbel")) return Color.FromArgb(166, 104, 58);
+            if (k.Contains("outrig")) return Color.FromArgb(206, 84, 136);
+            if (k.Contains("barrier") || k.Contains("parapet")) return Color.FromArgb(132, 146, 160);
+            if (k.Contains("asphalt") || k.Contains("wearing")) return Color.FromArgb(84, 84, 92);
+            int h = 0; foreach (char ch in kind) h = h * 31 + ch;
+            return Pal[(Math.Abs(h) % (Pal.Length - 1)) + 1];
+        }
         private static readonly Color[] Pal =
         {
             Color.FromArgb(30, 110, 200), Color.FromArgb(120, 135, 150), Color.FromArgb(70, 70, 78), Color.FromArgb(160, 95, 50),
@@ -104,7 +124,7 @@ namespace ABBridgesRevit
 
             var left = new Panel { Dock = DockStyle.Fill };
             _plan = new PlanBox(this) { Dock = DockStyle.Fill };
-            _xray = new CheckBox { Text = "X-ray (see the voids)", AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(8, 4, 0, 0) };
+            _xray = new CheckBox { Text = "See-through (the voids)", Checked = true, AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(8, 4, 0, 0) };
             _xray.CheckedChanged += (s, e) => _plan.Invalidate();
             left.Controls.Add(_plan);
             left.Controls.Add(_xray);
@@ -170,15 +190,16 @@ namespace ABBridgesRevit
         // f: 0..1 inside the current run
         public static void Step(double f, string text) => Current?.Set(f, text, false);
 
-        public static void Piece(int fromNo, int toNo, int state)
+        public static void Piece(int fromNo, int toNo, int state, string kind = null)
         {
             var p = Current; if (p == null) return;
             if (!p._ix.TryGetValue(fromNo, out int a) || !p._ix.TryGetValue(toNo, out int b)) return;
             if (a > b) (a, b) = (b, a);
             int g = p._group;
             int k = p._pieces.FindIndex(x => x.g == g && x.a == a && x.b == b);
-            if (k >= 0) { if (p._pieces[k].state < state) p._pieces[k] = (g, a, b, state); }
-            else p._pieces.Add((g, a, b, state));
+            if (k >= 0) { var o = p._pieces[k]; if (o.state < state) p._pieces[k] = (g, a, b, state, kind ?? o.kind); }
+            else p._pieces.Add((g, a, b, state, kind));
+            if (kind != null && !p._kinds.Contains(kind)) { p._kinds.Add(kind); p._legend.Invalidate(); }
             p._plan.Invalidate();
         }
 
@@ -261,7 +282,7 @@ namespace ABBridgesRevit
             {
                 e.Graphics.Clear(Parent?.BackColor ?? BackColor);
                 var items = new List<(Color, string)> { (CBuild, "building") };
-                for (int g = 0; g < _p._names.Count; g++) items.Add((FamColor(g), _p._names[g]));
+                foreach (string kd in _p._kinds) items.Add((KColor(kd), kd));
                 int x = 0, y = 3;
                 foreach (var (c, t) in items)
                 {
@@ -343,16 +364,17 @@ namespace ABBridgesRevit
                     foreach (var w in Slab(i)) Grow(w, i);
                     foreach (int gi in groups) { var l = Loop(gi, i); if (l != null) foreach (var w in l) Grow(w, i); }
                 }
-                float m = 36;
-                float k = Math.Min((Width - 2 * m) / Math.Max(1e-3f, u1 - u0), (Height - 2 * m) / Math.Max(1e-3f, v1 - v0));
-                float ox = (Width - (u1 - u0) * k) / 2 - u0 * k, oy = (Height - (v1 - v0) * k) / 2 - v0 * k;
+                float m = 36, mt = 60;
+                float k = Math.Min((Width - 2 * m) / Math.Max(1e-3f, u1 - u0), (Height - m - mt) / Math.Max(1e-3f, v1 - v0));
+                float ox = (Width - (u1 - u0) * k) / 2 - u0 * k, oy = mt + (Height - m - mt - (v1 - v0) * k) / 2 - v0 * k;
                 PointF P(double[] w, int i) { PointF q = Raw(w, i); return new PointF(ox + q.X * k, oy + q.Y * k); }
                 double Yv(double[] w) => (w[0] - cx0) * nx + (w[1] - cy0) * ny;
 
-                int StateOf(int gi, int i)
+                int StateOf(int gi, int i, out string kind)
                 {
-                    int best = -1;
-                    foreach (var (pg, a, b, s) in _p._pieces.ToList()) if (pg == gi && i >= a && i + 1 <= b) best = Math.Max(best, s);
+                    int best = -1; kind = null;
+                    foreach (var (pg, a, b, s, kd) in _p._pieces.ToList())
+                        if (pg == gi && i >= a && i + 1 <= b && s > best) { best = s; kind = kd; }
                     return best;
                 }
 
@@ -361,12 +383,10 @@ namespace ABBridgesRevit
                 {
                     g.DrawLines(faint, Enumerable.Range(0, n).Select(i => P(new[] { st[i].LX, st[i].LY, st[i].LZ }, i)).ToArray());
                     g.DrawLines(faint, Enumerable.Range(0, n).Select(i => P(new[] { st[i].RX, st[i].RY, st[i].RZ }, i)).ToArray());
-                    for (int i = 0; i < n; i++)
-                    {
-                        bool any = false;
-                        foreach (int gi in groups) { var l = Loop(gi, i); if (l != null) { g.DrawPolygon(faint, l.Select(w => P(w, i)).ToArray()); any = true; } }
-                        if (!any) g.DrawPolygon(faint, Slab(i).Select(w => P(w, i)).ToArray());
-                    }
+                    // the deck still to build: a pale band (no outline at every station)
+                    var band = Enumerable.Range(0, n).Select(i => P(new[] { st[i].LX, st[i].LY, st[i].LZ }, i))
+                        .Concat(Enumerable.Range(0, n).Reverse().Select(i => P(new[] { st[i].RX, st[i].RY, st[i].RZ }, i))).ToArray();
+                    using (var pale = new SolidBrush(dark ? Color.FromArgb(40, 255, 255, 255) : Color.FromArgb(30, 30, 60, 110))) g.FillPolygon(pale, band);
                 }
 
                 void Faces(List<double[]> A, List<double[]> B, int i, Action<double, PointF[], double> add)
@@ -392,11 +412,11 @@ namespace ABBridgesRevit
                 foreach (int gi in groups)
                     for (int i = 0; i < n - 1; i++)
                     {
-                        int s = StateOf(gi, i);
+                        int s = StateOf(gi, i, out string kind);
                         if (s < 0) continue;
                         var A = Loop(gi, i); var B = Loop(gi, i + 1);
                         if (A == null || B == null || A.Count != B.Count) continue;
-                        Color c0 = s == 0 ? CBuild : FamColor(gi);
+                        Color c0 = s == 0 ? CBuild : KColor(kind ?? (gi < _p._names.Count ? _p._names[gi] : null));
                         bool hollow = s >= 2;                       // a piece with voids (not a diaphragm)
                         Faces(A, B, i, (key, pts, light) =>
                             solidFaces.Add((key, pts, Color.FromArgb(Cl(c0.R * light), Cl(c0.G * light), Cl(c0.B * light)), hollow)));
@@ -412,57 +432,66 @@ namespace ABBridgesRevit
                 if (!xray)
                 {
                     foreach (var f in solidFaces.OrderByDescending(x => x.key)) using (var b = new SolidBrush(f.c)) g.FillPolygon(b, f.pts);
-                    using (var edge = new Pen(Color.FromArgb(70, 0, 0, 0), 0.8f)) foreach (var f in solidFaces) g.DrawPolygon(edge, f.pts);
                 }
                 else
                 {
-                    // X-ray: the diaphragms closed (solid, darker), the voids as dark tubes, the rest see-through
+                    // see-through: the closed pieces (diaphragms) solid, the voids as dark tubes, the rest glass-like
                     foreach (var f in solidFaces.Where(x => !x.hollow).OrderByDescending(x => x.key))
-                        using (var b = new SolidBrush(Color.FromArgb(Cl(f.c.R * 0.75), Cl(f.c.G * 0.75), Cl(f.c.B * 0.75)))) g.FillPolygon(b, f.pts);
-                    using (var vb = new SolidBrush(Color.FromArgb(200, 150, 30, 40)))
+                        using (var b = new SolidBrush(f.c)) g.FillPolygon(b, f.pts);
+                    using (var vb = new SolidBrush(dark ? Color.FromArgb(235, 12, 16, 22) : Color.FromArgb(220, 40, 44, 52)))
                         foreach (var f in voidFaces.OrderByDescending(x => x.key)) g.FillPolygon(vb, f.pts);
                     foreach (var f in solidFaces.Where(x => x.hollow).OrderByDescending(x => x.key))
-                        using (var b = new SolidBrush(Color.FromArgb(60, f.c))) g.FillPolygon(b, f.pts);
-                    using (var edge = new Pen(Color.FromArgb(90, 0, 0, 0), 0.6f)) foreach (var f in solidFaces) g.DrawPolygon(edge, f.pts);
+                        using (var b = new SolidBrush(Color.FromArgb(110, f.c))) g.FillPolygon(b, f.pts);
                 }
 
                 // the cut face at the end of every built piece ("the tick"), the voids as holes
-                foreach (var (pg, a, b, s) in _p._pieces.ToList())
+                foreach (var (pg, a, b, s, kd) in _p._pieces.ToList())
                 {
                     if (b < 0 || b >= n) continue;
                     var l = Loop(pg, b);
                     if (l == null) continue;
                     var cap = l.Select(w => P(w, b)).ToArray();
-                    Color c0 = s == 0 ? CBuild : FamColor(pg);
+                    Color c0 = s == 0 ? CBuild : KColor(kd ?? (pg < _p._names.Count ? _p._names[pg] : null));
                     using (var br = new SolidBrush(Color.FromArgb(xray ? 120 : 255, Cl(c0.R * 0.8), Cl(c0.G * 0.8), Cl(c0.B * 0.8)))) g.FillPolygon(br, cap);
                     using (var pen = new Pen(dark ? Color.White : Color.FromArgb(30, 40, 55), 1.1f)) g.DrawPolygon(pen, cap);
                     if (s >= 2)
-                        using (var hole = new SolidBrush(xray ? Color.FromArgb(200, 150, 30, 40) : bg))
+                        using (var hole = new SolidBrush(dark ? Color.FromArgb(255, 12, 16, 22) : Color.FromArgb(255, 40, 44, 52)))
                             foreach (var v in Voids(pg, b)) g.FillPolygon(hole, v.Select(w => P(w, b)).ToArray());
                 }
 
-                // D at the bearing axes (red square + name), ID at the internal diaphragms (purple circle)
-                using (var f = new Font(Font.FontFamily, 7.5f, FontStyle.Bold))
-                using (var tb = new SolidBrush(dark ? Color.White : Color.FromArgb(30, 30, 40)))
+                // the axes: a line across the deck (all parallel), longer than the deck, the names in one row on top;
+                // ID: the internal diaphragms (a small circle). No D1 / D2 text.
+                float rowY = 26;
+                using (var ap = new Pen(Color.FromArgb(220, 70, 70), 1.6f))
+                using (var lead = new Pen(Color.FromArgb(150, 220, 70, 70), 1f) { DashStyle = DashStyle.Dot })
+                using (var f = new Font(Font.FontFamily, 8.5f, FontStyle.Bold))
                     for (int i = 0; i < n; i++)
                     {
                         StationRow s = st[i];
                         bool axis = string.Equals(s.Type, "Axis", StringComparison.OrdinalIgnoreCase);
                         bool id = (s.Type ?? "").StartsWith("Internal", StringComparison.OrdinalIgnoreCase) && (s.Remark ?? "").TrimEnd().EndsWith(" L");
                         if (!axis && !id) continue;
-                        double ztop = s.LZ;
+                        double ztop = Math.Max(s.LZ, s.RZ);
                         foreach (int gi in groups) { var l = Loop(gi, i); if (l != null) ztop = Math.Max(ztop, l.Max(w => w[2])); }
-                        PointF q = P(new[] { cen[i][0], cen[i][1], ztop }, i);
-                        q = new PointF(q.X, q.Y - 16);
                         if (axis)
                         {
-                            using (var rb = new SolidBrush(Color.FromArgb(200, 40, 40))) g.FillRectangle(rb, q.X - 8, q.Y - 8, 16, 16);
-                            TextRenderer.DrawText(g, "D", f, new Rectangle((int)q.X - 8, (int)q.Y - 8, 16, 16), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-                            g.DrawString(s.Remark ?? "", f, tb, q.X - 8, q.Y - 24);
+                            PointF a = P(new[] { s.LX, s.LY, ztop }, i), b = P(new[] { s.RX, s.RY, ztop }, i);
+                            float ux = b.X - a.X, uy = b.Y - a.Y, ul = (float)Math.Sqrt(ux * ux + uy * uy); if (ul < 1) ul = 1;
+                            a = new PointF(a.X - ux / ul * 12, a.Y - uy / ul * 12); b = new PointF(b.X + ux / ul * 12, b.Y + uy / ul * 12);
+                            g.DrawLine(ap, a, b);
+                            PointF top = a.Y < b.Y ? a : b;
+                            string nm = (s.Remark ?? "").Trim();
+                            var sz = TextRenderer.MeasureText(nm, f);
+                            var rc = new Rectangle((int)top.X - sz.Width / 2 - 4, (int)rowY - 1, sz.Width + 8, sz.Height + 2);
+                            g.DrawLine(lead, top, new PointF(top.X, rc.Bottom));
+                            using (var bb = new SolidBrush(Color.FromArgb(200, 50, 50))) g.FillRectangle(bb, rc);
+                            TextRenderer.DrawText(g, nm, f, rc, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                         }
                         else
                         {
-                            using (var pb = new SolidBrush(Color.FromArgb(124, 92, 196))) g.FillEllipse(pb, q.X - 9, q.Y - 9, 18, 18);
+                            PointF q = P(new[] { cen[i][0], cen[i][1], ztop }, i);
+                            q = new PointF(q.X, q.Y - 14);
+                            using (var pb = new SolidBrush(KColor(KInternal))) g.FillEllipse(pb, q.X - 9, q.Y - 9, 18, 18);
                             TextRenderer.DrawText(g, "ID", f, new Rectangle((int)q.X - 9, (int)q.Y - 9, 18, 18), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                         }
                     }
