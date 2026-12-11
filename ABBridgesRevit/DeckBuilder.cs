@@ -526,7 +526,9 @@ namespace ABBridgesRevit
                 DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 0, deck ? PieceKind(pc) : grp.FamilyName);
                 if (pc.Any(x => x.Outer == null)) { log.AppendLine($"  Solid {name}: a profile has no closed outer loop - not made."); continue; }
                 // a long loft that Revit refuses is made in parts (split in two until each part goes)
+                LastGaps.Clear();
                 var sParts = LoftParts(fdoc, true, pc.Select(x => (x.Outer, x.OuterSrc, true)).ToList(), pc, out string err, out int sLinked);
+                if (LastGaps.Count > 0) log.AppendLine($"  Solid {name}: NOT made between {string.Join(", ", LastGaps)} ({err}).");
                 Form solidForm = sParts.Count > 0 ? sParts[0].f : null;
                 if (solidForm != null && deck)
                     foreach (Sec ax in pc.Where(x => x.St.Type == "Axis")) DiaphragmSolids[ax.St.No] = (sParts.FirstOrDefault(q => q.secs.Contains(ax)).f ?? solidForm).Id;   // the diaphragm at this axis
@@ -555,6 +557,7 @@ namespace ABBridgesRevit
                 }
                 fdoc.Regenerate();
                 var shape = new Dictionary<Sec, (List<XYZ> lp, List<(Curve c, Reference r, Reference r2)> src)>();
+                var badVoid = new List<string>();
                 foreach (Sec x in secs)
                 {
                     var t = new Sec { St = x.St, L = x.L, R = x.R };
@@ -562,19 +565,31 @@ namespace ABBridgesRevit
                     if (t.Outer == null) continue;
                     // the solid lines may stay shown (not on the Solid Yes/No): then the void is the loop inside
                     bool isOuter = solidShape.TryGetValue(x, out var so) && SameLoop(x, t.Outer, so.lp);
-                    if (isOuter) { if (t.Voids.Count > 0) shape[x] = (t.Voids.OrderByDescending(v => Area2(x, v)).First(), t.VoidSrc[t.Voids.IndexOf(t.Voids.OrderByDescending(v => Area2(x, v)).First())]); }
-                    else shape[x] = (t.Outer, t.OuterSrc);
+                    (List<XYZ> lp, List<(Curve c, Reference r, Reference r2)> src) cand = (null, null);
+                    if (isOuter) { if (t.Voids.Count > 0) { var big = t.Voids.OrderByDescending(v => Area2(x, v)).First(); cand = (big, t.VoidSrc[t.Voids.IndexOf(big)]); } }
+                    else cand = (t.Outer, t.OuterSrc);
+                    if (cand.lp == null) continue;
+                    // never the whole section: a "void" as big as the solid (its lines hidden here, so the solid lines were read)
+                    // would cut the deck away at this station - the station is left out of the void instead
+                    double ao = so.lp != null ? Area2(x, so.lp) : (x.Outer != null ? Area2(x, x.Outer) : 0);
+                    if (ao > 1e-9 && Area2(x, cand.lp) > 0.6 * ao) { badVoid.Add(x.St.Remark); continue; }
+                    shape[x] = cand;
                 }
+                if (badVoid.Count > 0) log.AppendLine($"  {vn}: no void shape at {string.Join(", ", badVoid.Distinct())} - the void goes past these stations.");
+                badVoid.Clear();
                 foreach (var pc in pieces)
                 {
                     string name = $"{pc[0].St.Remark} → {pc[pc.Count - 1].St.Remark}";
                     DeckProgress.Step(0.6 + 0.35 * vI++ / Math.Max(1, pieces.Count * voidNames.Count), vn + " " + name);
                     bool diaphragm = pc.Any(x => x.St.Type == "Axis");     // [face, axis, face]: its void is made but does not cut
                     if (IsInternalPiece(pc)) continue;                       // [ID L, ID R]: an internal diaphragm is solid, no void
-                    var miss = pc.Where(x => !shape.ContainsKey(x)).ToList();
-                    if (miss.Count > 0) { log.AppendLine($"  {vn} {name}: no closed shape at {string.Join(", ", miss.Select(m => m.St.Remark))} - not made."); continue; }
-                    var prof = pc.Select(x => (shape[x].lp, shape[x].src, true)).ToList();
-                    var vParts = LoftParts(fdoc, false, prof, pc, out string verr, out int vLinked);
+                    // the stations with this void (a station without it is passed: the void runs from the one before to the one after)
+                    var vpc = pc.Where(x => shape.ContainsKey(x)).ToList();
+                    if (vpc.Count < 2) { log.AppendLine($"  {vn} {name}: no void shape here - not made."); continue; }
+                    var prof = vpc.Select(x => (shape[x].lp, shape[x].src, true)).ToList();
+                    LastGaps.Clear();
+                    var vParts = LoftParts(fdoc, false, prof, vpc, out string verr, out int vLinked);
+                    if (LastGaps.Count > 0) log.AppendLine($"  {vn} {name}: NOT made between {string.Join(", ", LastGaps)} ({verr}).");
                     if (vParts.Count > 0)
                     {
                         DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 2, PieceKind(pc));
@@ -1116,6 +1131,7 @@ namespace ABBridgesRevit
         // a loft through the profiles: first through the profile family's own curves (no copies, stays linked to
         // the profiles), then through copies of those curves, then through straight lines between the points
         // one loft through the profiles; if Revit refuses it, two lofts (split at the middle station, sharing it), and so on
+        private static readonly List<string> LastGaps = new List<string>();   // station ranges no loft could be made through
         private static List<(Form f, List<Sec> secs)> LoftParts(Document fdoc, bool solid,
             List<(List<XYZ> pts, List<(Curve c, Reference r, Reference r2)> src, bool useRefs)> profs, List<Sec> secs, out string err, out int linkedN)
         {
@@ -1123,13 +1139,23 @@ namespace ABBridgesRevit
             linkedN = 0;
             Form f = Loft(fdoc, solid, profs, out err);
             if (f != null) { r.Add((f, secs)); if (LastLoftLinked) linkedN++; return r; }
-            if (profs.Count < 3) return r;
-            int mid = profs.Count / 2;
-            var a = LoftParts(fdoc, solid, profs.GetRange(0, mid + 1), secs.GetRange(0, mid + 1), out string ea, out int la);
-            var b = LoftParts(fdoc, solid, profs.GetRange(mid, profs.Count - mid), secs.GetRange(mid, secs.Count - mid), out string eb, out int lb);
-            r.AddRange(a); r.AddRange(b);
-            linkedN = la + lb;
-            if (a.Count == 0 || b.Count == 0) err = ea ?? eb ?? err; else err = ea ?? eb;
+            if (profs.Count < 3) { LastGaps.Add($"{secs[0].St.Remark} → {secs[secs.Count - 1].St.Remark}"); return r; }
+            // split first where the deck is split by default (diaphragm faces, D2, internal diaphragms): those lofts are
+            // known to go; only a part without such a station is split at its middle
+            var cuts = new List<int>();
+            for (int i = 1; i < secs.Count - 1; i++) if (IsBreak(secs, i)) cuts.Add(i);
+            if (cuts.Count == 0) cuts.Add(profs.Count / 2);
+            int from = 0;
+            string e1 = null;
+            foreach (int c in cuts.Concat(new[] { profs.Count - 1 }))
+            {
+                if (c <= from) continue;
+                var part = LoftParts(fdoc, solid, profs.GetRange(from, c - from + 1), secs.GetRange(from, c - from + 1), out string ep, out int lp);
+                r.AddRange(part); linkedN += lp;
+                if (ep != null) e1 = e1 ?? ep;
+                from = c;
+            }
+            err = e1;
             return r;
         }
 
