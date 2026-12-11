@@ -403,14 +403,75 @@ namespace ABBridgesRevit
             }
             if (cur.Count >= 2) pieces.Add(cur);
 
-            // like Create Form by hand: the SOLIDS are made from the profiles with their voids hidden (only the outer
-            // lines shown), then the voids are shown again and the VOIDS are made from the void lines
-            Reread(fdoc, secs, voidsOn: false);
+            // like Create Form by hand, one shape at a time:
+            //   1. every void on its own: only Void N shown (Solid and the other voids off) -> its closed shape -> one void per piece
+            //   2. only Solid shown (all voids off) -> the closed outer shape -> one solid per piece
+            //   3. the voids cut the solids
+            // every closed shape is taken whole (all its lines in one profile) - one form per shape, never one per line
+            var voidNames = VoidNames(secs);
+            SetAll(secs, "void", 0); SetAll(secs, "solid", 1);
+            fdoc.Regenerate();
+            var solidShape = new Dictionary<Sec, (List<XYZ> lp, List<(Curve c, Reference r, Reference r2)> src)>();
+            foreach (Sec x in secs)
+            {
+                var t = new Sec { St = x.St, L = x.L, R = x.R };
+                ReadLoops(t, x.Inst, false);
+                if (t.Outer != null) solidShape[x] = (t.Outer, t.OuterSrc);
+            }
+
+            int vI = 0;
+            foreach (string vn in voidNames)
+            {
+                if (!deck) break;                                       // corbel / outrigger / barriers / asphalt: all solid
+                // only this void shown
+                foreach (Sec x in secs)
+                {
+                    SetBool(x.Inst, n => n.TrimStart().StartsWith("void", StringComparison.OrdinalIgnoreCase), 0);
+                    SetBool(x.Inst, n => n.TrimStart().StartsWith("solid", StringComparison.OrdinalIgnoreCase), 0);
+                    SetBool(x.Inst, n => string.Equals(n, vn, StringComparison.OrdinalIgnoreCase), 1);
+                }
+                fdoc.Regenerate();
+                var shape = new Dictionary<Sec, (List<XYZ> lp, List<(Curve c, Reference r, Reference r2)> src)>();
+                foreach (Sec x in secs)
+                {
+                    var t = new Sec { St = x.St, L = x.L, R = x.R };
+                    ReadLoops(t, x.Inst, false);
+                    if (t.Outer == null) continue;
+                    // the solid lines may stay shown (not on the Solid Yes/No): then the void is the loop inside
+                    bool isOuter = solidShape.TryGetValue(x, out var so) && SameLoop(x, t.Outer, so.lp);
+                    if (isOuter) { if (t.Voids.Count > 0) shape[x] = (t.Voids.OrderByDescending(v => Area2(x, v)).First(), t.VoidSrc[t.Voids.IndexOf(t.Voids.OrderByDescending(v => Area2(x, v)).First())]); }
+                    else shape[x] = (t.Outer, t.OuterSrc);
+                }
+                foreach (var pc in pieces)
+                {
+                    string name = $"{pc[0].St.Remark} → {pc[pc.Count - 1].St.Remark}";
+                    DeckProgress.Step(0.3 + 0.35 * vI++ / Math.Max(1, pieces.Count * voidNames.Count), vn + " " + name);
+                    bool diaphragm = pc.Any(x => x.St.Type == "Axis");     // [face, axis, face]: its void is made but does not cut
+                    if (IsInternalPiece(pc)) continue;                       // [ID L, ID R]: an internal diaphragm is solid, no void
+                    var miss = pc.Where(x => !shape.ContainsKey(x)).ToList();
+                    if (miss.Count > 0) { log.AppendLine($"  {vn} {name}: no closed shape at {string.Join(", ", miss.Select(m => m.St.Remark))} - not made."); continue; }
+                    var prof = pc.Select(x => (shape[x].lp, shape[x].src, true)).ToList();
+                    Form voidForm = Loft(fdoc, false, prof, out string verr);
+                    if (voidForm != null) DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 2, PieceKind(pc));
+                    if (voidForm != null) { voidForms.Add((voidForm, !diaphragm)); voidsMade++; if (LastLoftLinked) linked++; else log.AppendLine($"  {vn} {name}: NOT linked to the profiles ({verr ?? "copies used"})."); }
+                    else log.AppendLine($"  {vn} {name} failed: {verr}");
+                }
+            }
+
+            // only the solid shown
+            SetAll(secs, "void", 0); SetAll(secs, "solid", 1);
+            fdoc.Regenerate();
+            foreach (Sec x in secs)
+            {
+                var t = new Sec { St = x.St, L = x.L, R = x.R };
+                ReadLoops(t, x.Inst, false);
+                x.Outer = t.Outer; x.OuterSrc = t.OuterSrc;
+            }
             int pcI = 0;
             foreach (var pc in pieces)
             {
                 string name = $"{pc[0].St.Remark} → {pc[pc.Count - 1].St.Remark}";
-                DeckProgress.Step(0.3 + 0.4 * pcI++ / Math.Max(1, pieces.Count), "Solid " + name);
+                DeckProgress.Step(0.65 + 0.3 * pcI++ / Math.Max(1, pieces.Count), "Solid " + name);
                 DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 0, deck ? PieceKind(pc) : grp.FamilyName);
                 if (pc.Any(x => x.Outer == null)) { log.AppendLine($"  Solid {name}: a profile has no closed outer loop - not made."); continue; }
                 Form solidForm = Loft(fdoc, true, pc.Select(x => (x.Outer, x.OuterSrc, true)).ToList(), out string err);
@@ -420,36 +481,9 @@ namespace ABBridgesRevit
                 if (solidForm != null) { solidForms.Add(solidForm); RunSolids.Add(solidForm.Id); solids++; if (LastLoftLinked) linked++; else log.AppendLine($"  Solid {name}: NOT linked to the profiles ({err ?? "copies used"})."); }
                 else log.AppendLine($"  Solid {name} failed: {err}");
             }
-
-            DeckProgress.Step(0.7, deck ? "Voids…" : "Solids done");
-            Reread(fdoc, secs, voidsOn: true);
-            int vI = 0;
-            foreach (var pc in pieces)
-            {
-                if (!deck) break;                                       // corbel / outrigger / barriers / asphalt: all solid
-                string name = $"{pc[0].St.Remark} → {pc[pc.Count - 1].St.Remark}";
-                DeckProgress.Step(0.7 + 0.25 * vI++ / Math.Max(1, pieces.Count), "Void " + name);
-                bool diaphragm = pc.Any(x => x.St.Type == "Axis");     // [face, axis, face]: its void is made but does not cut
-                if (IsInternalPiece(pc)) continue;                       // [ID L, ID R]: an internal diaphragm is solid, no void
-                if (!pc.Any(x => x.Voids.Count > 0)) continue;
-                var vs = pc.Select(x => x.Voids).ToList();
-                var vsrc = pc.Select(x => x.VoidSrc).ToList();
-                if (vs.Any(v => v == null || v.Count == 0) || vs.Select(v => v.Count).Distinct().Count() != 1)
-                {
-                    log.AppendLine($"  Void {name}: the stations do not have the same number of voids - not made.");
-                    continue;
-                }
-                for (int v = 0; v < vs[0].Count; v++)
-                {
-                    var prof = new List<(List<XYZ>, List<(Curve c, Reference r, Reference r2)>, bool)>();
-                    for (int k = 0; k < vs.Count; k++)
-                        prof.Add((vs[k][v], vsrc[k] != null && v < vsrc[k].Count ? vsrc[k][v] : null, true));
-                    Form voidForm = Loft(fdoc, false, prof, out string verr);
-                    if (voidForm != null) DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 2, PieceKind(pc));
-                    if (voidForm != null) { voidForms.Add((voidForm, !diaphragm)); voidsMade++; if (LastLoftLinked) linked++; else log.AppendLine($"  Void {name}: NOT linked to the profiles ({verr ?? "copies used"})."); }
-                    else log.AppendLine($"  Void {name} failed: {verr}");
-                }
-            }
+            // the profiles show their whole shape again
+            SetAll(secs, "void", 1); SetAll(secs, "solid", 1);
+            fdoc.Regenerate();
 
             // every void cuts the solids it touches
             DeckProgress.Step(0.95, "Cutting the voids…");
@@ -545,6 +579,62 @@ namespace ABBridgesRevit
                 }
             }
             catch { }
+        }
+
+        // the Yes/No names of the voids (Void1, Void2, Void 3 ...) in number order
+        private static List<string> VoidNames(List<Sec> secs)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Sec x in secs)
+                foreach (Parameter p in x.Inst.Parameters)
+                {
+                    try
+                    {
+                        if (p.StorageType != StorageType.Integer || !SpecTypeId.Boolean.YesNo.Equals(p.Definition.GetDataType())) continue;
+                        if (p.Definition.Name.TrimStart().StartsWith("void", StringComparison.OrdinalIgnoreCase)) names.Add(p.Definition.Name);
+                    }
+                    catch { }
+                }
+            int Num(string n) { var d = new string(n.Where(char.IsDigit).ToArray()); return int.TryParse(d, out int v) ? v : 0; }
+            return names.OrderBy(Num).ThenBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        private static void SetAll(List<Sec> secs, string prefix, int value) { foreach (Sec x in secs) SetYesNo(x.Inst, prefix, value); }
+
+        private static void SetBool(FamilyInstance inst, Func<string, bool> which, int value)
+        {
+            var names = new List<string>();
+            foreach (Parameter p in inst.Parameters)
+            {
+                try
+                {
+                    if (p.StorageType != StorageType.Integer || !SpecTypeId.Boolean.YesNo.Equals(p.Definition.GetDataType())) continue;
+                    if (which(p.Definition.Name)) names.Add(p.Definition.Name);
+                }
+                catch { }
+            }
+            foreach (string n in names)
+            {
+                try { Parameter p = inst.LookupParameter(n); if (p != null && !p.IsReadOnly && p.AsInteger() != value) p.Set(value); } catch { }
+            }
+        }
+
+        // area of a loop on the section plane (through L and R, vertical)
+        private static double Area2(Sec s, List<XYZ> lp)
+        {
+            XYZ u = new XYZ(s.R.X - s.L.X, s.R.Y - s.L.Y, 0);
+            u = u.GetLength() > 1e-9 ? u.Normalize() : XYZ.BasisX;
+            return Math.Abs(Area(lp.Select(p => ((p - s.L).DotProduct(u), p.Z)).ToList()));
+        }
+
+        private static bool SameLoop(Sec s, List<XYZ> a, List<XYZ> b)
+        {
+            if (a == null || b == null) return false;
+            double aa = Area2(s, a), ab = Area2(s, b);
+            if (ab < 1e-9 || Math.Abs(aa - ab) / ab > 0.01) return false;
+            XYZ ca = new XYZ(a.Average(p => p.X), a.Average(p => p.Y), a.Average(p => p.Z));
+            XYZ cb = new XYZ(b.Average(p => p.X), b.Average(p => p.Y), b.Average(p => p.Z));
+            return ca.DistanceTo(cb) < 0.05;
         }
 
         // switch the Void... Yes/No of every profile and read the lines again (fresh references)
