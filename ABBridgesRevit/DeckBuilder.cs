@@ -386,7 +386,8 @@ namespace ABBridgesRevit
 
             int solids = 0, voidsMade = 0, linked = 0;
             var solidForms = new List<Element>();
-            var voidForms = new List<(Element form, bool cuts)>();
+            var voidForms = new List<(Element form, bool cuts, List<Sec> pc)>();
+            var solidOf = new Dictionary<List<Sec>, Element>(ReferenceEqualityComparer.Instance);   // the solid of each piece (its voids cut it)
 
             foreach (Sec s in secs)
                 if (s.Outer == null) log.AppendLine($"  {s.St.Remark}: profile not read ({s.Why ?? "no lines"}) - skipped.");
@@ -469,7 +470,7 @@ namespace ABBridgesRevit
                 if (solidForm != null && deck)
                     foreach (Sec ax in pc.Where(x => x.St.Type == "Axis")) DiaphragmSolids[ax.St.No] = solidForm.Id;   // the diaphragm at this axis
                 if (solidForm != null) DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 1, deck ? PieceKind(pc) : grp.FamilyName);
-                if (solidForm != null) { solidForms.Add(solidForm); RunSolids.Add(solidForm.Id); solids++; if (LastLoftLinked) linked++; else log.AppendLine($"  Solid {name}: NOT linked to the profiles ({err ?? "copies used"})."); }
+                if (solidForm != null) { solidForms.Add(solidForm); solidOf[pc] = solidForm; RunSolids.Add(solidForm.Id); solids++; if (LastLoftLinked) linked++; else log.AppendLine($"  Solid {name}: NOT linked to the profiles ({err ?? "copies used"})."); }
                 else log.AppendLine($"  Solid {name} failed: {err}");
             }
             // the voids are made AFTER the solids: a void form made over a solid cuts it (made before, it cut nothing)
@@ -507,7 +508,7 @@ namespace ABBridgesRevit
                     var prof = pc.Select(x => (shape[x].lp, shape[x].src, true)).ToList();
                     Form voidForm = Loft(fdoc, false, prof, out string verr);
                     if (voidForm != null) DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 2, PieceKind(pc));
-                    if (voidForm != null) { voidForms.Add((voidForm, cutOf.TryGetValue(pc, out bool cutSet) ? cutSet : !diaphragm)); voidsMade++; if (LastLoftLinked) linked++; else log.AppendLine($"  {vn} {name}: NOT linked to the profiles ({verr ?? "copies used"})."); }
+                    if (voidForm != null) { voidForms.Add((voidForm, cutOf.TryGetValue(pc, out bool cutSet) ? cutSet : !diaphragm, pc)); voidsMade++; if (LastLoftLinked) linked++; else log.AppendLine($"  {vn} {name}: NOT linked to the profiles ({verr ?? "copies used"})."); }
                     else log.AppendLine($"  {vn} {name} failed: {verr}");
                 }
             }
@@ -520,32 +521,67 @@ namespace ABBridgesRevit
             DeckProgress.Step(0.95, "Cutting the voids…");
             fdoc.Regenerate();
             int cuts = 0;
-            foreach (var (vd, cutsIt) in voidForms)
+            // the voids of each piece cut the solid of that piece (and any other solid they touch):
+            //   1. the Cut Geometry tool (solid-solid cut)   2. else the voids are combined with the solid (Combine: void cuts solid)
+            var combine = new Dictionary<Element, List<Element>>();
+            string why = null;
+            foreach (var (vd, cutsIt, vpc) in voidForms)
             {
                 if (!cutsIt)
                 {
-                    // diaphragm: the void stays in the family (visible, editable) but cuts nothing
+                    // the void stays in the family (visible, editable) but cuts nothing
                     try { Parameter cg = vd.LookupParameter("Cuts Geometry"); if (cg != null && !cg.IsReadOnly) cg.Set(0); } catch { }
                     foreach (Element sd in solidForms)
                         try { if (SolidSolidCutUtils.CutExistsBetweenElements(sd, vd, out _)) SolidSolidCutUtils.RemoveCutBetweenSolids(fdoc, sd, vd); } catch { }
                     continue;
                 }
+                try { Parameter cg = vd.LookupParameter("Cuts Geometry"); if (cg != null && !cg.IsReadOnly) cg.Set(1); } catch { }
                 BoundingBoxXYZ vb = vd.get_BoundingBox(null);
+                bool ownCut = false;
+                solidOf.TryGetValue(vpc, out Element own);
                 foreach (Element sd in solidForms)
                 {
                     BoundingBoxXYZ sb = sd.get_BoundingBox(null);
-                    if (vb != null && sb != null && (vb.Min.X > sb.Max.X || vb.Max.X < sb.Min.X || vb.Min.Y > sb.Max.Y || vb.Max.Y < sb.Min.Y || vb.Min.Z > sb.Max.Z || vb.Max.Z < sb.Min.Z)) continue;
+                    if (sd != own && vb != null && sb != null && (vb.Min.X > sb.Max.X || vb.Max.X < sb.Min.X || vb.Min.Y > sb.Max.Y || vb.Max.Y < sb.Min.Y || vb.Min.Z > sb.Max.Z || vb.Max.Z < sb.Min.Z)) continue;
                     try
                     {
-                        if (SolidSolidCutUtils.CanElementCutElement(vd, sd, out _) && !SolidSolidCutUtils.CutExistsBetweenElements(sd, vd, out _))
+                        if (SolidSolidCutUtils.CutExistsBetweenElements(sd, vd, out _)) { if (sd == own) ownCut = true; continue; }
+                        if (SolidSolidCutUtils.CanElementCutElement(vd, sd, out CutFailureReason rsn))
                         {
                             SolidSolidCutUtils.AddCutBetweenSolids(fdoc, sd, vd);
                             cuts++;
+                            if (sd == own) ownCut = true;
                         }
+                        else why = why ?? rsn.ToString();
                     }
-                    catch (Exception ex) { log.AppendLine("  Cut failed: " + ex.Message); }
+                    catch (Exception ex) { why = why ?? ex.Message; }
+                }
+                if (!ownCut && own != null)
+                {
+                    if (!combine.TryGetValue(own, out var lst)) combine[own] = lst = new List<Element>();
+                    lst.Add(vd);
                 }
             }
+            // Combine: the solid of the piece with its voids (the voids cut it)
+            foreach (var kv in combine)
+            {
+                using (var st = new SubTransaction(fdoc))
+                {
+                    try
+                    {
+                        st.Start();
+                        var arr = new CombinableElementArray();
+                        if (kv.Key is CombinableElement ce) arr.Append(ce); else { st.RollBack(); continue; }
+                        foreach (Element v in kv.Value) if (v is CombinableElement cv) arr.Append(cv);
+                        fdoc.CombineElements(arr);
+                        fdoc.Regenerate();
+                        st.Commit();
+                        cuts += kv.Value.Count;
+                    }
+                    catch (Exception ex) { try { st.RollBack(); } catch { } why = why ?? ("combine: " + ex.Message); }
+                }
+            }
+            if (why != null && voidForms.Any(v => v.cuts)) log.AppendLine("  Cut: " + why);
             if (voidForms.Any(v => v.cuts) && cuts == 0) log.AppendLine("  Note: the voids could not be set to cut the solids.");
             // every form of this run on its own subcategory: "AB Deck" for the deck (box with voids), "AB <profile>" for the others
             // (barrier, asphalt, corbel, outrigger ...) - Create Sheets shows the deck only
