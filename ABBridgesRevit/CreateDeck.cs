@@ -460,12 +460,12 @@ namespace ABBridgesRevit
             var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, BackColor = LinkTheme.Page };
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 172));
             grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
 
             // Bridge
-            var cBridge = Card("Bridge", out Panel bb);
+            var cBridge = Card("Bridge and Excel", out Panel bb);
             var lb1 = new Label { Text = "Bridge", Font = LinkTheme.Bold, Location = new Point(0, 6), AutoSize = true };
             var lb2 = new Label { Text = "Excel file", Font = LinkTheme.Bold, Location = new Point(0, 44), AutoSize = true };
             _cbBridge.Location = new Point(96, 2); _cbBridge.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
@@ -473,12 +473,16 @@ namespace ABBridgesRevit
             _browseB.Anchor = AnchorStyles.Top | AnchorStyles.Right;
             _info.Location = new Point(96, 74); _info.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; _info.AutoEllipsis = true;
             bb.Controls.AddRange(new System.Windows.Forms.Control[] { lb1, lb2, _cbBridge, _tb, _browseB, _info });
+            // fixed widths (not across the whole page): the Excel box and Browse next to it, the bridge info under them
+            _cbBridge.Anchor = _tb.Anchor = _browseB.Anchor = _info.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+            _info.Height = 22; _info.ForeColor = DarkMode.Dark ? Color.FromArgb(160, 172, 186) : Color.FromArgb(90, 98, 110);
             bb.Layout += (s, e) =>
             {
-                _browseB.Location = new Point(bb.Width - _browseB.Width, 38);
-                _cbBridge.Width = bb.Width - 96;
-                _tb.Width = bb.Width - 96 - _browseB.Width - 8;
-                _info.Width = bb.Width - 96;
+                int w = Math.Max(300, Math.Min(560, bb.Width - 96 - _browseB.Width - 8));
+                _cbBridge.Width = w + 8 + _browseB.Width;
+                _tb.Width = w;
+                _browseB.Location = new Point(96 + w + 8, 38);
+                _info.Width = Math.Max(300, bb.Width - 96);
             };
             grid.Controls.Add(cBridge, 0, 0); grid.SetColumnSpan(cBridge, 2);
 
