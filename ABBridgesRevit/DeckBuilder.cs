@@ -584,23 +584,18 @@ namespace ABBridgesRevit
                     if (isOuter) { if (t.Voids.Count > 0) { var big = t.Voids.OrderByDescending(v => Area2(x, v)).First(); cand = (big, t.VoidSrc[t.Voids.IndexOf(big)]); } }
                     else cand = (t.Outer, t.OuterSrc);
                     if (cand.lp == null) continue;
-                    // never the whole section: a "void" as big as the solid (its lines hidden here, so the solid lines were read)
-                    // would cut the deck away at this station - the station is left out of the void instead
-                    double ao = so.lp != null ? Area2(x, so.lp) : (x.Outer != null ? Area2(x, x.Outer) : 0);
-                    if (ao > 1e-9 && Area2(x, cand.lp) > 0.6 * ao) { badVoid.Add(x.St.Remark); continue; }
                     shape[x] = cand;
                 }
-                if (badVoid.Count > 0) log.AppendLine($"  {vn}: no void shape at {string.Join(", ", badVoid.Distinct())} - the void goes past these stations.");
-                badVoid.Clear();
+
                 foreach (var pc in pieces)
                 {
                     string name = $"{pc[0].St.Remark} → {pc[pc.Count - 1].St.Remark}";
                     DeckProgress.Step(0.6 + 0.35 * vI++ / Math.Max(1, pieces.Count * voidNames.Count), vn + " " + name);
                     bool diaphragm = pc.Any(x => x.St.Type == "Axis");     // [face, axis, face]: its void is made but does not cut
                     if (IsInternalPiece(pc)) continue;                       // [ID L, ID R]: an internal diaphragm is solid, no void
-                    // the stations with this void (a station without it is passed: the void runs from the one before to the one after)
-                    var vpc = pc.Where(x => shape.ContainsKey(x)).ToList();
-                    if (vpc.Count < 2) { log.AppendLine($"  {vn} {name}: no void shape here - not made."); continue; }
+                    var miss = pc.Where(x => !shape.ContainsKey(x)).ToList();
+                    if (miss.Count > 0) { log.AppendLine($"  {vn} {name}: no closed shape at {string.Join(", ", miss.Select(m => m.St.Remark))} - not made."); continue; }
+                    var vpc = pc;
                     var prof = vpc.Select(x => (shape[x].lp, shape[x].src, true)).ToList();
                     var vParts = new List<(Form f, List<Sec> secs)>();
                     string verr = null; int vLinked = 0;
