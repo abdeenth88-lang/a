@@ -108,7 +108,7 @@ namespace ABBridgesRevit
                 // loaded into the project and placed at its shared coordinates from the survey point
                 var log = new StringBuilder();
                 DeckProgress.Step(0, "Reading the profile families…");
-                var fopt = new BuildOptions { Swap = form.Swap, Shared = false, Template = template, Origin = pbp, Pieces = DeckProgress.PiecesSet };
+                var fopt = new BuildOptions { Swap = form.Swap, Shared = false, Template = template, Origin = pbp, Pieces = DeckProgress.PiecesSet, Roles = form.Roles };
                 string tmpDir = Path.Combine(Path.GetTempPath(), "ABBridges");
                 Directory.CreateDirectory(tmpDir);
                 string famName = string.Concat($"AB {form.Excel.BridgeName} - Deck".Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
@@ -236,7 +236,10 @@ namespace ABBridgesRevit
         public event Action NextPressed;
         private bool _embedded;
         private Button _ok, _closeB;
-        public bool Embedded { get => _embedded; set { _embedded = value; if (_ok != null) _ok.Visible = !value; if (_closeB != null) _closeB.Visible = !value; } }
+        public bool Embedded { get => _embedded; set { _embedded = value; if (_ok != null) _ok.Visible = !value; if (_closeB != null) _closeB.Visible = !value; if (value) BuildCards(); } }
+        private readonly Document _doc;
+        private Button _browseB;
+        private Label _note;
         public void PressNext() => OnOk();
         private readonly ComboBox _cbBridge;
         private readonly List<BridgeRec> _recs = new List<BridgeRec>();
@@ -248,6 +251,7 @@ namespace ABBridgesRevit
         {
             _inFamily = inFamily;
             _families = families;
+            _doc = doc;
             Text = inFamily ? "AB Bridges - Create Deck (in this family)" : "AB Bridges - Create Deck";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
@@ -270,7 +274,7 @@ namespace ABBridgesRevit
             Controls.Add(new Label { Text = "Excel file", Font = new System.Drawing.Font("Segoe UI Semibold", 9.5f), Location = new Point(20, 22 + dy), AutoSize = true });
             _tb = new TextBox { Location = new Point(100, 18 + dy), Size = new Size(380, 25), Text = LastExcel };
             _tb.Leave += (s, e) => LoadExcel();
-            var b = Btn("Browse...", new Point(490, 16 + dy), 90, false);
+            var b = Btn("Browse...", new Point(490, 16 + dy), 90, false); _browseB = b;
             b.Click += (s, e) => Browse();
             Controls.Add(_tb);
             Controls.Add(b);
@@ -294,7 +298,8 @@ namespace ABBridgesRevit
                 // the project build is always placed from the survey point (shared coordinates)
                 _shared.Checked = true;
                 _shared.Visible = false;
-                Controls.Add(new Label { Text = "Built as one family around the Excel base point, placed at its shared coordinates.", Location = new Point(20, 298 + dy), Size = new Size(560, 20), ForeColor = Color.FromArgb(107, 114, 128) });
+                _note = new Label { Text = "Built as one family around the Project Base Point, placed at its shared coordinates.", Location = new Point(20, 298 + dy), Size = new Size(560, 20), ForeColor = Color.FromArgb(107, 114, 128) };
+                Controls.Add(_note);
             }
             if (inFamily)
             {
@@ -405,12 +410,247 @@ namespace ABBridgesRevit
                 }
                 _tree.ExpandAll();
                 _syncing = false;
+                if (_rolesBody != null && _tree.Nodes.Count > 0) _tree.SelectedNode = _tree.Nodes[0];   // its Solid / Void on the right
                 int pts = Excel.Stations.Values.Count(s => s.HasPoints);
                 _info.Text = $"{Excel.BridgeName}: {Excel.Stations.Count} stations ({pts} with left/right points).";
             }
             catch (Exception ex)
             {
                 _info.Text = "Could not read the Excel: " + ex.Message;
+            }
+        }
+
+
+        // ================================================================ page 1 of the Create Deck window: cards across the page
+        // Bridge (the bridge, its Excel) · Families to build · Solid / Void of the family picked (its Yes/No, with the profile drawn) · Options
+        private Panel _rolesBody;
+        private Label _rolesTitle;
+        private RolesPreview _preview;
+        private readonly Dictionary<string, (List<string> solids, List<string> voids)> _roles = new Dictionary<string, (List<string>, List<string>)>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, ProfileLines> _lines = new Dictionary<string, ProfileLines>(StringComparer.OrdinalIgnoreCase);
+        private string _rolesFam;
+        // the Yes/No of the solid and of every void, per profile family (chosen here; the build uses only these)
+        public Dictionary<string, (List<string> solids, List<string> voids)> Roles => _roles;
+
+        internal sealed class ProfileLines
+        {
+            public List<string> YesNo = new List<string>();
+            public List<(List<PointF> pts, string ctrl)> Lines = new List<(List<PointF>, string)>();
+            public string Error;
+        }
+
+        private static Panel Card(string title, out Panel body)
+        {
+            var card = new Panel { Dock = DockStyle.Fill, BackColor = Color.White, Padding = new Padding(14, 36, 14, 12), Margin = new Padding(8) };
+            card.Paint += (s, e) => { using (var pn = new Pen(DarkMode.Dark ? DarkMode.DLine : Color.FromArgb(217, 222, 229))) e.Graphics.DrawRectangle(pn, 0, 0, card.Width - 1, card.Height - 1); };
+            var t = new Label { Text = title, Font = LinkTheme.Bold, ForeColor = Brand.Navy, AutoSize = true, Location = new Point(14, 10) };
+            card.Controls.Add(t);
+            body = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+            card.Controls.Add(body);
+            return card;
+        }
+
+        private void BuildCards()
+        {
+            SuspendLayout();
+            foreach (Control c in Controls.Cast<Control>().ToList()) Controls.Remove(c);
+            BackColor = LinkTheme.Page;
+            Padding = new Padding(8);
+
+            var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, BackColor = LinkTheme.Page };
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
+            grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
+
+            // Bridge
+            var cBridge = Card("Bridge", out Panel bb);
+            var lb1 = new Label { Text = "Bridge", Font = LinkTheme.Bold, Location = new Point(0, 6), AutoSize = true };
+            var lb2 = new Label { Text = "Excel file", Font = LinkTheme.Bold, Location = new Point(0, 44), AutoSize = true };
+            _cbBridge.Location = new Point(96, 2); _cbBridge.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _tb.Location = new Point(96, 40); _tb.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            _browseB.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            _info.Location = new Point(96, 74); _info.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; _info.AutoEllipsis = true;
+            bb.Controls.AddRange(new Control[] { lb1, lb2, _cbBridge, _tb, _browseB, _info });
+            bb.Layout += (s, e) =>
+            {
+                _browseB.Location = new Point(bb.Width - _browseB.Width, 38);
+                _cbBridge.Width = bb.Width - 96;
+                _tb.Width = bb.Width - 96 - _browseB.Width - 8;
+                _info.Width = bb.Width - 96;
+            };
+            grid.Controls.Add(cBridge, 0, 0); grid.SetColumnSpan(cBridge, 2);
+
+            // Families to build
+            var cFam = Card("Families to build (from the Parameters sheet)", out Panel fb);
+            _tree.Dock = DockStyle.Fill; _tree.BorderStyle = BorderStyle.None; _tree.ItemHeight = 24;
+            _tree.AfterSelect += (s, e) => { var n = e.Node; while (n?.Parent != null) n = n.Parent; if (n?.Tag is Item it) ShowRoles(it); };
+            fb.Controls.Add(_tree);
+            fb.Controls.Add(new Label { Dock = DockStyle.Bottom, Height = 20, ForeColor = Color.FromArgb(107, 114, 128), Text = "Click a family to choose the Yes/No of its solid and its voids (right)." });
+            grid.Controls.Add(cFam, 0, 1);
+
+            // Solid / Void of the family picked
+            var cRoles = Card("Solid / Void", out Panel rb);
+            _rolesTitle = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Color.FromArgb(107, 114, 128), Text = "Pick a family on the left." };
+            _rolesBody = new Panel { Dock = DockStyle.Top, Height = 150, AutoScroll = true, BackColor = Color.White };
+            _preview = new RolesPreview { Dock = DockStyle.Fill };
+            rb.Controls.Add(_preview);
+            rb.Controls.Add(_rolesBody);
+            rb.Controls.Add(_rolesTitle);
+            grid.Controls.Add(cRoles, 1, 1);
+
+            // Options
+            var cOpt = Card("Options", out Panel ob);
+            _swap.Location = new Point(0, 2);
+            ob.Controls.Add(_swap);
+            if (_note != null) { _note.Location = new Point(0, 28); _note.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right; _note.AutoEllipsis = true; ob.Controls.Add(_note); ob.Layout += (s, e) => _note.Width = ob.Width; }
+            grid.Controls.Add(cOpt, 0, 2); grid.SetColumnSpan(cOpt, 2);
+
+            Controls.Add(grid);
+            AcceptButton = null; CancelButton = null;
+            _tree.HideSelection = false;
+            ResumeLayout(true);
+            if (_tree.Nodes.Count > 0) _tree.SelectedNode = _tree.Nodes[0];
+        }
+
+        // the Yes/No of the family (from the family itself) and its lines, each with the Yes/No that shows it
+        private ProfileLines ReadProfile(string famName)
+        {
+            if (_lines.TryGetValue(famName, out ProfileLines pl)) return pl;
+            pl = new ProfileLines();
+            Family f = _families.FirstOrDefault(x => x.Name == famName);
+            if (f == null || _doc == null) { pl.Error = "not in this project"; _lines[famName] = pl; return pl; }
+            Document fd = null;
+            try
+            {
+                fd = _doc.EditFamily(f);
+                FamilyManager fm = fd.FamilyManager;
+                foreach (FamilyParameter p in fm.Parameters)
+                    try { if (SpecTypeId.Boolean.YesNo.Equals(p.Definition.GetDataType())) pl.YesNo.Add(p.Definition.Name); } catch { }
+                pl.YesNo.Sort(StringComparer.OrdinalIgnoreCase);
+                var raw = new List<(List<XYZ> pts, string ctrl)>();
+                foreach (CurveElement ce in new FilteredElementCollector(fd).OfClass(typeof(CurveElement)).Cast<CurveElement>())
+                {
+                    try
+                    {
+                        if (ce is CurveByPoints cbp && cbp.IsReferenceLine) continue;
+                        string style = (ce.LineStyle as GraphicsStyle)?.GraphicsStyleCategory?.Name ?? "";
+                        if (style.IndexOf("Reference", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                        Curve c = ce.GeometryCurve;
+                        if (c == null) continue;
+                        string ctrl = null;
+                        Parameter vis = ce.get_Parameter(BuiltInParameter.IS_VISIBLE_PARAM);
+                        if (vis != null) ctrl = fm.GetAssociatedFamilyParameter(vis)?.Definition.Name;
+                        raw.Add((c.Tessellate().ToList(), ctrl));
+                    }
+                    catch { }
+                }
+                // onto the plane of the lines (2D)
+                var all = raw.SelectMany(r => r.pts).ToList();
+                if (all.Count >= 3)
+                {
+                    XYZ o = all[0], far = all.OrderByDescending(q => q.DistanceTo(o)).First();
+                    XYZ u = (far - o).Normalize(), nrm = null;
+                    foreach (XYZ q in all) { XYZ cr = u.CrossProduct(q - o); if (cr.GetLength() > 1e-6) { nrm = cr.Normalize(); break; } }
+                    if (nrm != null)
+                    {
+                        XYZ v = nrm.CrossProduct(u);
+                        if (v.Z < 0 && Math.Abs(v.Z) > 0.3) { v = -v; }
+                        foreach (var r in raw) pl.Lines.Add((r.pts.Select(q => new PointF((float)(q - o).DotProduct(u), (float)(q - o).DotProduct(v))).ToList(), r.ctrl));
+                    }
+                }
+            }
+            catch (Exception ex) { pl.Error = ex.Message; }
+            finally { try { fd?.Close(false); } catch { } }
+            _lines[famName] = pl;
+            return pl;
+        }
+
+        private void ShowRoles(Item it)
+        {
+            string fam = it?.G?.FamilyName;
+            if (string.IsNullOrEmpty(fam) || _rolesBody == null) return;
+            _rolesFam = fam;
+            Cursor = Cursors.WaitCursor;
+            ProfileLines pl = ReadProfile(fam);
+            Cursor = Cursors.Default;
+            if (!_roles.ContainsKey(fam))
+                _roles[fam] = (pl.YesNo.Where(n => n.TrimStart().StartsWith("solid", StringComparison.OrdinalIgnoreCase)).ToList(),
+                               pl.YesNo.Where(n => n.TrimStart().StartsWith("void", StringComparison.OrdinalIgnoreCase)).ToList());
+            _rolesTitle.Text = pl.Error != null ? $"{fam}: {pl.Error}" : $"{fam}  ·  {pl.YesNo.Count} Yes/No";
+            FillRoles(pl);
+        }
+
+        private void FillRoles(ProfileLines pl)
+        {
+            var r = _roles[_rolesFam];
+            _rolesBody.SuspendLayout();
+            foreach (Control c in _rolesBody.Controls.Cast<Control>().ToList()) { _rolesBody.Controls.Remove(c); c.Dispose(); }
+            int y = 2;
+            void Section(string title, List<string> list)
+            {
+                _rolesBody.Controls.Add(new Label { Text = title, Font = LinkTheme.Bold, Location = new Point(0, y + 3), AutoSize = true });
+                var add = new LinkButton("+", 70, y, 34);
+                add.Click += (s, e) => { string pick = pl.YesNo.FirstOrDefault(n => !r.solids.Contains(n) && !r.voids.Contains(n)) ?? pl.YesNo.FirstOrDefault(); if (pick != null) { list.Add(pick); FillRoles(pl); } };
+                _rolesBody.Controls.Add(add);
+                y += 34;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    int k = i;
+                    var cb = new ComboBox { Location = new Point(16, y), Width = 220, DropDownStyle = ComboBoxStyle.DropDownList };
+                    foreach (string n in pl.YesNo) cb.Items.Add(n);
+                    if (!cb.Items.Contains(list[k])) cb.Items.Add(list[k]);
+                    cb.SelectedItem = list[k];
+                    cb.SelectedIndexChanged += (s, e) => { list[k] = (string)cb.SelectedItem; _preview.Set(pl, r.solids, r.voids); };
+                    var del = new LinkButton("−", 244, y - 1, 34);
+                    del.Click += (s, e) => { list.RemoveAt(k); FillRoles(pl); };
+                    _rolesBody.Controls.Add(cb); _rolesBody.Controls.Add(del);
+                    y += 32;
+                }
+                y += 6;
+            }
+            Section("Solid", r.solids);
+            Section("Void", r.voids);
+            _rolesBody.Height = Math.Min(260, y + 4);
+            _rolesBody.ResumeLayout();
+            try { DarkMode.Apply(_rolesBody); } catch { }
+            _preview.Set(pl, r.solids, r.voids);
+        }
+
+        // the profile drawn: the solid lines in one colour, each void in its own, the other lines pale
+        internal sealed class RolesPreview : Control
+        {
+            private ProfileLines _pl; private List<string> _s, _v;
+            private static readonly Color[] VoidCol = { Color.FromArgb(0, 170, 190), Color.FromArgb(150, 100, 220), Color.FromArgb(60, 180, 90), Color.FromArgb(220, 120, 40), Color.FromArgb(210, 70, 140) };
+            public RolesPreview() { DoubleBuffered = true; SetStyle(ControlStyles.ResizeRedraw, true); }
+            public void Set(ProfileLines pl, List<string> solids, List<string> voids) { _pl = pl; _s = solids; _v = voids; Invalidate(); }
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                base.OnPaint(e);
+                Graphics g = e.Graphics; g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                bool dark = DarkMode.Dark;
+                g.Clear(dark ? Color.FromArgb(22, 28, 36) : Color.FromArgb(250, 251, 253));
+                Color ink = dark ? Color.Gainsboro : Color.FromArgb(60, 60, 60);
+                if (_pl == null || _pl.Lines.Count == 0) { TextRenderer.DrawText(g, _pl == null ? "" : "No lines found in the profile family.", Font, new Point(8, 8), ink); return; }
+                var pts = _pl.Lines.SelectMany(l => l.pts).ToList();
+                float minX = pts.Min(p => p.X), maxX = pts.Max(p => p.X), minY = pts.Min(p => p.Y), maxY = pts.Max(p => p.Y);
+                float w = Math.Max(1e-6f, maxX - minX), h = Math.Max(1e-6f, maxY - minY);
+                float sc = Math.Min((Width - 30) / w, (Height - 50) / h);
+                PointF M(PointF p) => new PointF(15 + (p.X - minX) * sc + ((Width - 30) - w * sc) / 2, Height - 35 - (p.Y - minY) * sc - ((Height - 50) - h * sc) / 2);
+                foreach (var l in _pl.Lines)
+                {
+                    int vi = l.ctrl == null ? -1 : _v.FindIndex(n => string.Equals(n, l.ctrl, StringComparison.OrdinalIgnoreCase));
+                    bool so = l.ctrl != null && _s.Any(n => string.Equals(n, l.ctrl, StringComparison.OrdinalIgnoreCase));
+                    Color c = vi >= 0 ? VoidCol[vi % VoidCol.Length] : so ? Color.FromArgb(240, 140, 30) : (dark ? Color.FromArgb(80, 90, 100) : Color.FromArgb(200, 205, 212));
+                    using (var pen = new Pen(c, vi >= 0 || so ? 2.4f : 1f))
+                        if (l.pts.Count >= 2) g.DrawLines(pen, l.pts.Select(M).ToArray());
+                }
+                // legend
+                int x = 10, y = Height - 22;
+                void Key(Color c, string t) { using (var b = new SolidBrush(c)) g.FillRectangle(b, x, y + 3, 12, 12); TextRenderer.DrawText(g, t, Font, new Point(x + 16, y), ink); x += TextRenderer.MeasureText(t, Font).Width + 30; }
+                Key(Color.FromArgb(240, 140, 30), "Solid");
+                for (int i = 0; i < _v.Count; i++) Key(VoidCol[i % VoidCol.Length], _v[i]);
             }
         }
 

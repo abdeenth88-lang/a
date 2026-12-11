@@ -28,6 +28,8 @@ namespace ABBridgesRevit
         public string Template;        // adaptive family template (.rft)
         public double[] Origin;        // shared E, N, Z (m) of the family origin (the Project Base Point); null: as before
         public List<PieceSpec> Pieces; // the pieces of the deck (box with voids) set on the Pieces page; null: the default
+        // per profile family: the Yes/No that show its solid and each of its voids (chosen on page 1); missing: by name (Solid... / Void...)
+        public Dictionary<string, (List<string> solids, List<string> voids)> Roles;
     }
 
     // one loft piece of the deck: from station No to station No, and whether its voids cut the solid
@@ -347,6 +349,8 @@ namespace ABBridgesRevit
                 if (grp.Values.TryGetValue(no, out var vals)) SetParams(inst, sym, grp.Params, vals);
                 ForceYesNo(inst, "solid");     // the profile shows its whole shape: solid lines ...
                 ForceYesNo(inst, "void");      // ... and void lines, at every station (the diaphragm void just does not cut)
+                if (opt?.Roles != null && grp.FamilyName != null && opt.Roles.TryGetValue(grp.FamilyName, out var rr))
+                    SetBool(inst, nm => rr.solids.Concat(rr.voids).Any(q => string.Equals(q, nm, StringComparison.OrdinalIgnoreCase)), 1);   // the chosen ones too (any name)
                 secs.Add(new Sec { St = s, L = l, R = r, Inst = inst });
             }
 
@@ -391,7 +395,14 @@ namespace ABBridgesRevit
             // (barriers, asphalt, ...) = ONE solid from the first station to the last; corbel / outrigger = one solid each
             // Type Deck with voids (a box) = the deck: pieces at the diaphragms, voids, no deck over the corbels;
             // Type Deck without voids (barrier, asphalt ...) = one solid from the first station to the last
-            bool deck = grp.IsDeckKind && secs.Any(x => x.Voids.Count > 0 || (x.FaceVoids != null && x.FaceVoids.Count > 0));
+            // the Yes/No of the solid and of every void: as chosen on page 1, else by name
+            List<string> roleSolids = null, roleVoids = null;
+            if (opt?.Roles != null && grp.FamilyName != null && opt.Roles.TryGetValue(grp.FamilyName, out var roles)) { roleSolids = roles.solids; roleVoids = roles.voids; }
+            bool IsSolidYN(string n) => roleSolids != null ? roleSolids.Any(r => string.Equals(r, n, StringComparison.OrdinalIgnoreCase)) : n.TrimStart().StartsWith("solid", StringComparison.OrdinalIgnoreCase);
+            // a void Yes/No not chosen is kept off while the shapes are read (only the chosen voids are made)
+            bool IsVoidYN(string n) => (roleVoids != null && roleVoids.Any(r => string.Equals(r, n, StringComparison.OrdinalIgnoreCase))) || n.TrimStart().StartsWith("void", StringComparison.OrdinalIgnoreCase);
+            void Show(Func<string, bool> which, int v) { foreach (Sec x in secs) SetBool(x.Inst, which, v); }
+            bool deck = grp.IsDeckKind && (roleVoids != null ? roleVoids.Count > 0 : secs.Any(x => x.Voids.Count > 0 || (x.FaceVoids != null && x.FaceVoids.Count > 0)));
             bool continuous = !grp.PerInstance && !deck;
             var good = secs.Where(s => s.Outer != null && (!deck || s.St.Type != "Corbel")).ToList();
 
@@ -427,8 +438,8 @@ namespace ABBridgesRevit
             //   2. only Solid shown (all voids off) -> the closed outer shape -> one solid per piece
             //   3. the voids cut the solids
             // every closed shape is taken whole (all its lines in one profile) - one form per shape, never one per line
-            var voidNames = VoidNames(secs);
-            SetAll(secs, "void", 0); SetAll(secs, "solid", 1);
+            var voidNames = roleVoids ?? VoidNames(secs);
+            Show(IsVoidYN, 0); Show(IsSolidYN, 1);
             fdoc.Regenerate();
             var solidShape = new Dictionary<Sec, (List<XYZ> lp, List<(Curve c, Reference r, Reference r2)> src)>();
             foreach (Sec x in secs)
@@ -439,7 +450,7 @@ namespace ABBridgesRevit
             }
 
             // only the solid shown
-            SetAll(secs, "void", 0); SetAll(secs, "solid", 1);
+            Show(IsVoidYN, 0); Show(IsSolidYN, 1);
             fdoc.Regenerate();
             foreach (Sec x in secs)
             {
@@ -469,8 +480,8 @@ namespace ABBridgesRevit
                 // only this void shown
                 foreach (Sec x in secs)
                 {
-                    SetBool(x.Inst, n => n.TrimStart().StartsWith("void", StringComparison.OrdinalIgnoreCase), 0);
-                    SetBool(x.Inst, n => n.TrimStart().StartsWith("solid", StringComparison.OrdinalIgnoreCase), 0);
+                    SetBool(x.Inst, IsVoidYN, 0);
+                    SetBool(x.Inst, IsSolidYN, 0);
                     SetBool(x.Inst, n => string.Equals(n, vn, StringComparison.OrdinalIgnoreCase), 1);
                 }
                 fdoc.Regenerate();
@@ -502,7 +513,7 @@ namespace ABBridgesRevit
             }
 
             // the profiles show their whole shape again
-            SetAll(secs, "void", 1); SetAll(secs, "solid", 1);
+            Show(IsVoidYN, 1); Show(IsSolidYN, 1);
             fdoc.Regenerate();
 
             // every void cuts the solids it touches

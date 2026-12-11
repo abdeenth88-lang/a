@@ -540,10 +540,19 @@ namespace ABBridgesRevit
             var title = new Label { Text = "Bridge, Civil 3D drawing and Excel folder", Font = LinkTheme.Bold, ForeColor = Brand.Navy, AutoSize = true };
             var page = new Panel { Dock = DockStyle.Fill, BackColor = LinkTheme.Page };
             page.Controls.Add(card); page.Controls.Add(title);
+            // the card across the page (like the Setup pages): the fields stretch, the buttons stay on the right
+            foreach (Control c in card.Controls)
+            {
+                if (c is LinkButton) c.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+                else if (c is ComboBox || c is TextBox || (c is Label && c.Left >= 120)) c.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            }
+            int cardW0 = card.Width;
             page.Resize += (s, e) =>
             {
-                card.Left = Math.Max(10, (page.Width - card.Width) / 2); card.Top = Math.Max(40, (page.Height - card.Height) / 2 - 30);
-                title.Left = card.Left; title.Top = card.Top - 28;
+                title.Left = 18; title.Top = 16;
+                card.Left = 16; card.Top = 44;
+                card.Width = Math.Max(cardW0, page.Width - 32);
+                card.Invalidate();
             };
             Controls.Add(page);
             Controls.Add(foot);
@@ -558,6 +567,7 @@ namespace ABBridgesRevit
             BridgeRec last = BridgeStore.Get(doc, BridgeStore.Current(doc));
             if (last != null && last.Folder != "") _tbFolder.Text = last.Folder;
             UpdateExcel();
+            Load += (s, e) => { try { DarkMode.Apply(this); } catch { } };     // dark from the start (as the session is), not only after the switch
         }
 
         private void LoadRec(string name)

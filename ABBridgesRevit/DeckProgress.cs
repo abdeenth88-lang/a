@@ -116,7 +116,7 @@ namespace ABBridgesRevit
             _close = new Button { Dock = DockStyle.Bottom, Height = 32, Text = "Close", Enabled = names != null };
             _close.Click += (s, e) => { if (!_running && !_done) _ask = Ask.Cancel; Close(); };
             _show = new Button { Dock = DockStyle.Bottom, Height = 32, Text = "Show Family", Visible = false };
-            _show.Click += (s, e) => _showAct?.Invoke();
+            _show.Click += (s, e) => { _showAct?.Invoke(); _done = true; try { Close(); } catch { } };   // closes like Close, then Level 1 + select + zoom
             _create = new Button { Dock = DockStyle.Bottom, Height = 36, Text = "Create", Visible = names != null, BackColor = Brand.Navy, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
             _create.Click += (s, e) => { Log($"Create click (ask {_ask}, running {_running})"); _ask = Ask.Create; };
             _back = new Button { Dock = DockStyle.Bottom, Height = 32, Text = "‹  Back", Visible = names != null };
@@ -183,10 +183,8 @@ namespace ABBridgesRevit
                 p._form = form;
                 form.TopLevel = false; form.FormBorderStyle = FormBorderStyle.None; form.Embedded = true;
                 p._page1 = new Panel { Dock = DockStyle.Fill, BackColor = LinkTheme.Page };
-                var holder = new Panel { Size = form.Size, BackColor = Color.White };
-                holder.Controls.Add(form);
-                p._page1.Controls.Add(holder);
-                p._page1.Resize += (s, e) => { holder.Left = Math.Max(10, (p._page1.Width - holder.Width) / 2); holder.Top = Math.Max(10, (p._page1.Height - holder.Height) / 2 - 20); };
+                form.Dock = DockStyle.Fill;                    // the cards across the whole page
+                p._page1.Controls.Add(form);
                 p._foot1 = new Panel { Dock = DockStyle.Bottom, Height = 46, BackColor = Color.White };
                 var next = new LinkButton("Next  ›", 0, 9, 120, LinkLook.Primary) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
                 var close = new LinkButton("Close", 0, 9, 90) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
@@ -223,13 +221,32 @@ namespace ABBridgesRevit
             _pageP = new Panel { Dock = DockStyle.Fill, BackColor = LinkTheme.Page, Visible = false, Padding = new Padding(16, 10, 16, 0) };
             _pTitle = new Label { Dock = DockStyle.Top, Height = 46, Font = LinkTheme.Bold };
             _pbox = new PiecesBox { Dock = DockStyle.Fill };
+            _pbox.Changed += () => UpdatePiecesTitle();
+            // one piece: the whole bridge from the first station to the last (unticked: the pieces before come back)
+            _one = new CheckBox { Text = "1 Piece", AutoSize = true, Font = LinkTheme.Bold, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            _one.CheckedChanged += (s, e) =>
+            {
+                if (_syncOne) return;
+                var st = DeckStations();
+                if (st.Count < 2) return;
+                if (_one.Checked)
+                {
+                    _before = _pcs?.Select(x => new PieceSpec { From = x.From, To = x.To, Cut = x.Cut }).ToList();
+                    _pcs = new List<PieceSpec> { new PieceSpec { From = st[0].No, To = st[st.Count - 1].No, Cut = true } };
+                }
+                else _pcs = _before ?? DeckBuilder.DefaultPieces(st);
+                _pbox.Set(st, _pcs);
+                UpdatePiecesTitle();
+            };
+            _pTitle.Controls.Add(_one);
+            _pTitle.Layout += (s, e) => _one.Location = new Point(_pTitle.Width - _one.Width - 6, 4);
             var foot = new Panel { Dock = DockStyle.Bottom, Height = 46, BackColor = Color.White };
             var next = new LinkButton("Next  ›", 0, 9, 120, LinkLook.Primary) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
             var back = new LinkButton("‹  Back", 0, 9, 100) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
             var reset = new LinkButton("Reset", 12, 9, 90);
             next.Click += (s, e) => To3D();
             back.Click += (s, e) => ShowPage(1);
-            reset.Click += (s, e) => { if (_form?.Excel != null) { _pcs = DeckBuilder.DefaultPieces(DeckStations()); _pbox.Set(DeckStations(), _pcs); } };
+            reset.Click += (s, e) => { if (_form?.Excel != null) { SetOne(false); _pcs = DeckBuilder.DefaultPieces(DeckStations()); _pbox.Set(DeckStations(), _pcs); UpdatePiecesTitle(); } };
             foot.Controls.AddRange(new Control[] { next, back, reset });
             foot.Layout += (s, e) => { next.Left = foot.Width - 132; back.Left = next.Left - 112; };
             _pageP.Controls.Add(_pbox);
@@ -251,12 +268,24 @@ namespace ABBridgesRevit
             Log("ToPieces");
             if (_form?.Excel == null) return;
             var st = DeckStations();
+            SetOne(false);
+            _before = null;
             _pcs = DeckBuilder.DefaultPieces(st);
             _pbox.Set(st, _pcs);
-            string fam = _form.Chosen.Select(g => g.FamilyName).FirstOrDefault() ?? "";
-            _pTitle.Text = $"Pieces of the deck - {fam}  ({_pcs.Count} pieces)\r\n" +
-                           "Drag the end of a piece to move it.  ☑ Cut = the voids cut the solid;  ☐ = the voids are made but do not cut.";
+            UpdatePiecesTitle();
             ShowPage(2);
+        }
+
+        private CheckBox _one;
+        private bool _syncOne;
+        private List<PieceSpec> _before;
+        private void SetOne(bool on) { if (_one == null) return; _syncOne = true; _one.Checked = on; _syncOne = false; }
+        private void UpdatePiecesTitle()
+        {
+            string fam = _form?.Chosen.Select(g => g.FamilyName).FirstOrDefault() ?? "";
+            _pTitle.Text = $"Pieces of the deck - {fam}  ({_pcs?.Count ?? 0} piece{((_pcs?.Count ?? 0) == 1 ? "" : "s")})\r\n" +
+                           "Drag the end of a piece to move it · drag a piece down to delete it (it joins the piece before) · ☑ Cut = the voids cut the solid;  ☐ = made, no cut.";
+            _pbox.Invalidate();
         }
 
         // Next on page 1: the 3D of the chosen bridge, nothing built (Create / Back)
@@ -827,6 +856,9 @@ namespace ABBridgesRevit
         private List<PieceSpec> _pcs = new List<PieceSpec>();
         private readonly Dictionary<int, int> _ix = new Dictionary<int, int>();
         private int _drag = -1;            // the boundary being dragged: between piece _drag and _drag + 1
+        private int _move = -1;            // the piece being dragged down (to delete it)
+        private Point _moveAt, _moveFrom;
+        private Rectangle DropZone => new Rectangle(Ml, Top0 + 2 * BarH + RowGap + 56, Math.Max(10, Width - Ml - Mr), 54);
         private const int Ml = 40, Mr = 40, LabelH = 120, BarH = 44, RowGap = 14;
 
         public PiecesBox()
@@ -874,13 +906,28 @@ namespace ABBridgesRevit
             for (int k = 0; k < _pcs.Count; k++)
                 if (!Internal(k) && Box(k).Contains(e.Location) && Bar(k).Width > 40) { _pcs[k].Cut = !_pcs[k].Cut; Invalidate(); return; }
             _drag = Boundary(e.Location);
-            if (_drag >= 0) Capture = true;
+            if (_drag >= 0) { Capture = true; return; }
+            // a piece taken by its middle: drag it down onto the drop zone to delete it
+            for (int k = 0; k < _pcs.Count; k++)
+                if (Bar(k).Contains(e.Location) && _pcs.Count > 1) { _move = k; _moveFrom = _moveAt = e.Location; Capture = true; Invalidate(); return; }
         }
+
+        // the piece is deleted: its stations go to the piece before it (the first piece: to the one after it)
+        private void Delete(int k)
+        {
+            if (_pcs.Count < 2 || k < 0 || k >= _pcs.Count) return;
+            if (k == 0) _pcs[1].From = _pcs[0].From;
+            else _pcs[k - 1].To = _pcs[k].To;
+            _pcs.RemoveAt(k);
+            Changed?.Invoke();
+        }
+        public event Action Changed;
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
             if (_st.Count < 2) return;
+            if (_move >= 0) { _moveAt = e.Location; Cursor = DropZone.Contains(e.Location) ? Cursors.No : Cursors.SizeAll; Invalidate(); return; }
             if (_drag < 0) { Cursor = Boundary(e.Location) >= 0 ? Cursors.SizeWE : Cursors.Default; return; }
             int lo = I(_pcs[_drag].From) + 1, hi = I(_pcs[_drag + 1].To) - 1;
             if (lo > hi) return;
@@ -898,7 +945,9 @@ namespace ABBridgesRevit
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            _drag = -1; Capture = false;
+            if (_move >= 0 && DropZone.Contains(e.Location)) Delete(_move);
+            _move = -1; _drag = -1; Capture = false; Cursor = Cursors.Default;
+            Invalidate();
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -952,6 +1001,22 @@ namespace ABBridgesRevit
                     var tr = new Rectangle(tx, r.Y, Math.Max(0, r.Right - tx - 4), r.Height);
                     TextRenderer.DrawText(g, txt, fb, tr, fg, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
                 }
+
+            // a piece being dragged: its ghost under the mouse, and the drop zone to delete it
+            if (_move >= 0 && _move < _pcs.Count)
+            {
+                Rectangle z = DropZone;
+                bool over = z.Contains(_moveAt);
+                using (var b = new SolidBrush(Color.FromArgb(over ? 90 : 40, 220, 50, 50))) g.FillRectangle(b, z);
+                using (var p = new Pen(Color.FromArgb(220, 60, 60), 2f) { DashStyle = DashStyle.Dash }) g.DrawRectangle(p, z);
+                TextRenderer.DrawText(g, over ? "Release to delete this piece" : "Drop here to delete the piece", Font, z, Color.FromArgb(230, 90, 90),
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                Rectangle r = Bar(_move);
+                r.Offset(_moveAt.X - _moveFrom.X, _moveAt.Y - _moveFrom.Y);
+                Color c = DeckProgress.KColor(DeckBuilder.KindOf(StOf(_move)));
+                using (var b = new SolidBrush(Color.FromArgb(110, c))) g.FillRectangle(b, r);
+                using (var p = new Pen(c, 2f) { DashStyle = DashStyle.Dot }) g.DrawRectangle(p, r);
+            }
 
             // legend
             int lx = Ml, ly = Top0 + 2 * BarH + RowGap + 26;
