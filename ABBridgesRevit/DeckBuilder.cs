@@ -715,15 +715,34 @@ namespace ABBridgesRevit
                 }
                 catch { return null; }
             }
-            void Take(GeometryElement ge, List<Curve> symCurves)
+            // the symbol curve that IS this instance curve (same ends after the instance transform). Matched by
+            // geometry, not by index: the symbol has every curve, the instance only the shown ones (Yes/No), so the
+            // index pointed at another curve - the voids and solids were made on the wrong lines
+            Curve SymFor(Curve c, List<Curve> symCurves, Transform tr)
+            {
+                if (symCurves == null || tr == null) return null;
+                XYZ a = c.GetEndPoint(0), b = c.GetEndPoint(1), m = c.Evaluate(0.5, true);
+                const double tol = 0.003;
+                foreach (Curve sc in symCurves)
+                {
+                    try
+                    {
+                        if (sc.GetType() != c.GetType()) continue;
+                        XYZ sa = tr.OfPoint(sc.GetEndPoint(0)), sb = tr.OfPoint(sc.GetEndPoint(1)), sm = tr.OfPoint(sc.Evaluate(0.5, true));
+                        bool ends = (sa.DistanceTo(a) < tol && sb.DistanceTo(b) < tol) || (sa.DistanceTo(b) < tol && sb.DistanceTo(a) < tol);
+                        if (ends && sm.DistanceTo(m) < tol) return sc;
+                    }
+                    catch { }
+                }
+                return null;
+            }
+            void Take(GeometryElement ge, List<Curve> symCurves, Transform tr)
             {
                 if (ge == null) return;
-                int k = -1;
                 foreach (GeometryObject go in ge)
                 {
                     if (go is Curve c)
                     {
-                        k++;
                         IList<XYZ> t = c.Tessellate();
                         if (t.Count < 2) continue;
                         string name = null;
@@ -733,7 +752,7 @@ namespace ABBridgesRevit
                         // reference made into one through this instance (nested geometry)
                         Reference rf = null, rf2 = null;
                         try { rf = c.Reference; } catch { }
-                        if (symCurves != null && k < symCurves.Count) { try { rf2 = ViaInstance(symCurves[k].Reference); } catch { } }
+                        { Curve sc = SymFor(c, symCurves, tr); if (sc != null) { try { rf2 = ViaInstance(sc.Reference); } catch { } } }
                         SegSrc[pts] = (c.Clone(), rf ?? rf2, rf2 ?? rf);     // a copy now: the geometry changes after the next regenerate
                         segs.Add((name ?? "", pts));
                     }
@@ -741,11 +760,13 @@ namespace ABBridgesRevit
                     {
                         List<Curve> sym = null;
                         try { sym = gi.GetSymbolGeometry()?.OfType<Curve>().ToList(); } catch { }
-                        Take(gi.GetInstanceGeometry(), sym);
+                        Transform gt = null;
+                        try { gt = gi.Transform; } catch { }
+                        Take(gi.GetInstanceGeometry(), sym, gt);
                     }
                 }
             }
-            Take(inst.get_Geometry(opt), null);
+            Take(inst.get_Geometry(opt), null, null);
             return segs;
         }
 
