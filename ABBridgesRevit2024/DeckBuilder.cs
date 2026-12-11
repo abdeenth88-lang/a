@@ -438,6 +438,30 @@ namespace ABBridgesRevit
                 if (t.Outer != null) solidShape[x] = (t.Outer, t.OuterSrc);
             }
 
+            // only the solid shown
+            SetAll(secs, "void", 0); SetAll(secs, "solid", 1);
+            fdoc.Regenerate();
+            foreach (Sec x in secs)
+            {
+                var t = new Sec { St = x.St, L = x.L, R = x.R };
+                ReadLoops(t, x.Inst, false);
+                x.Outer = t.Outer; x.OuterSrc = t.OuterSrc;
+            }
+            int pcI = 0;
+            foreach (var pc in pieces)
+            {
+                string name = $"{pc[0].St.Remark} → {pc[pc.Count - 1].St.Remark}";
+                DeckProgress.Step(0.3 + 0.3 * pcI++ / Math.Max(1, pieces.Count), "Solid " + name);
+                DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 0, deck ? PieceKind(pc) : grp.FamilyName);
+                if (pc.Any(x => x.Outer == null)) { log.AppendLine($"  Solid {name}: a profile has no closed outer loop - not made."); continue; }
+                Form solidForm = Loft(fdoc, true, pc.Select(x => (x.Outer, x.OuterSrc, true)).ToList(), out string err);
+                if (solidForm != null && deck)
+                    foreach (Sec ax in pc.Where(x => x.St.Type == "Axis")) DiaphragmSolids[ax.St.No] = solidForm.Id;   // the diaphragm at this axis
+                if (solidForm != null) DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 1, deck ? PieceKind(pc) : grp.FamilyName);
+                if (solidForm != null) { solidForms.Add(solidForm); RunSolids.Add(solidForm.Id); solids++; if (LastLoftLinked) linked++; else log.AppendLine($"  Solid {name}: NOT linked to the profiles ({err ?? "copies used"})."); }
+                else log.AppendLine($"  Solid {name} failed: {err}");
+            }
+            // the voids are made AFTER the solids: a void form made over a solid cuts it (made before, it cut nothing)
             int vI = 0;
             foreach (string vn in voidNames)
             {
@@ -464,7 +488,7 @@ namespace ABBridgesRevit
                 foreach (var pc in pieces)
                 {
                     string name = $"{pc[0].St.Remark} → {pc[pc.Count - 1].St.Remark}";
-                    DeckProgress.Step(0.3 + 0.35 * vI++ / Math.Max(1, pieces.Count * voidNames.Count), vn + " " + name);
+                    DeckProgress.Step(0.6 + 0.35 * vI++ / Math.Max(1, pieces.Count * voidNames.Count), vn + " " + name);
                     bool diaphragm = pc.Any(x => x.St.Type == "Axis");     // [face, axis, face]: its void is made but does not cut
                     if (IsInternalPiece(pc)) continue;                       // [ID L, ID R]: an internal diaphragm is solid, no void
                     var miss = pc.Where(x => !shape.ContainsKey(x)).ToList();
@@ -477,29 +501,6 @@ namespace ABBridgesRevit
                 }
             }
 
-            // only the solid shown
-            SetAll(secs, "void", 0); SetAll(secs, "solid", 1);
-            fdoc.Regenerate();
-            foreach (Sec x in secs)
-            {
-                var t = new Sec { St = x.St, L = x.L, R = x.R };
-                ReadLoops(t, x.Inst, false);
-                x.Outer = t.Outer; x.OuterSrc = t.OuterSrc;
-            }
-            int pcI = 0;
-            foreach (var pc in pieces)
-            {
-                string name = $"{pc[0].St.Remark} → {pc[pc.Count - 1].St.Remark}";
-                DeckProgress.Step(0.65 + 0.3 * pcI++ / Math.Max(1, pieces.Count), "Solid " + name);
-                DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 0, deck ? PieceKind(pc) : grp.FamilyName);
-                if (pc.Any(x => x.Outer == null)) { log.AppendLine($"  Solid {name}: a profile has no closed outer loop - not made."); continue; }
-                Form solidForm = Loft(fdoc, true, pc.Select(x => (x.Outer, x.OuterSrc, true)).ToList(), out string err);
-                if (solidForm != null && deck)
-                    foreach (Sec ax in pc.Where(x => x.St.Type == "Axis")) DiaphragmSolids[ax.St.No] = solidForm.Id;   // the diaphragm at this axis
-                if (solidForm != null) DeckProgress.Piece(pc[0].St.No, pc[pc.Count - 1].St.No, 1, deck ? PieceKind(pc) : grp.FamilyName);
-                if (solidForm != null) { solidForms.Add(solidForm); RunSolids.Add(solidForm.Id); solids++; if (LastLoftLinked) linked++; else log.AppendLine($"  Solid {name}: NOT linked to the profiles ({err ?? "copies used"})."); }
-                else log.AppendLine($"  Solid {name} failed: {err}");
-            }
             // the profiles show their whole shape again
             SetAll(secs, "void", 1); SetAll(secs, "solid", 1);
             fdoc.Regenerate();
