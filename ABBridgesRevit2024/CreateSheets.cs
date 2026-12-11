@@ -477,8 +477,22 @@ namespace ABBridgesRevit
                 {
                     case SecKind.Diaphragm:
                     {
-                        // on the axis line itself (left -> right point of the axis station), cutting the diaphragm
-                        ViewSection vd = Cross(d, vt, it, ax, C(ax), T, FarClip, above, below);
+                        // in the middle of the diaphragm: half way between its Before and After faces (the vent cut in the
+                        // middle), along the faces; without both faces on the axis line
+                        StationRow fb = Row(it.Axis + " Before"), fa = Row(it.Axis + " After");
+                        ViewSection vd;
+                        if (fb != null && fa != null)
+                        {
+                            XYZ mid = (C(fb) + C(fa)) / 2;
+                            double offAx = new XYZ(mid.X - C(ax).X, mid.Y - C(ax).Y, 0).GetLength() * 0.3048;
+                            if (offAx > 0.005) log.AppendLine($"{it.Name}: the diaphragm middle is {offAx:0.000} m from the axis line - cut in the middle.");
+                            vd = CrossMid(d, vt, it, fb, fa, mid, T, above, below);
+                        }
+                        else
+                        {
+                            log.AppendLine(it.Name + ": no Before / After face in the Excel - cut on the axis line.");
+                            vd = Cross(d, vt, it, ax, C(ax), T, FarClip, above, below);
+                        }
                         Grids(d, it.Axis, L(ax), R(ax), log);
                         return vd;
                     }
@@ -530,6 +544,24 @@ namespace ABBridgesRevit
                 double half = L(r).DistanceTo(R(r)) / 2 + Ft(1.0);
                 var box = new BoundingBoxXYZ { Transform = tr, Min = new XYZ(-half, -below, -Ft(depth)), Max = new XYZ(half, above, 0) };
                 return New(d, vt, it, box, depth);
+            }
+
+            // a cross section half way between two face stations, along their mean direction
+            ViewSection CrossMid(Document d, ViewFamilyType vt, SecItem it, StationRow f1, StationRow f2, XYZ origin, XYZ look, double above, double below)
+            {
+                XYZ a1 = H(R(f1) - L(f1)), a2 = H(R(f2) - L(f2));
+                XYZ a = H(a1 + a2);
+                XYZ n = H(XYZ.BasisZ.CrossProduct(a));
+                if (n.DotProduct(look) < 0) n = -n;
+                var tr = Transform.Identity;
+                tr.Origin = origin;
+                tr.BasisY = XYZ.BasisZ;
+                tr.BasisZ = -n;
+                tr.BasisX = tr.BasisY.CrossProduct(tr.BasisZ);
+                double half = Math.Max(L(f1).DistanceTo(R(f1)), L(f2).DistanceTo(R(f2))) / 2 + Ft(1.0);
+                // the far clip from just before the middle, so the cut is at the middle
+                var box = new BoundingBoxXYZ { Transform = tr, Min = new XYZ(-half, -below, -Ft(FarClip)), Max = new XYZ(half, above, 0) };
+                return New(d, vt, it, box, FarClip);
             }
 
             ViewSection New(Document d, ViewFamilyType vt, SecItem it, BoundingBoxXYZ box, double depth)

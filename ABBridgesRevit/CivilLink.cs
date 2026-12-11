@@ -461,13 +461,21 @@ namespace ABBridgesRevit
         private readonly TextBox _tbFolder;
         private readonly Label _lbExcel, _lbInfo;
 
+        // where the page / the Civil 3D dialog was last (the next one opens there, the same size)
+        internal static Rectangle LastBounds = Rectangle.Empty;
+        internal static bool LastMax;
+
         public BridgePageForm(Document doc)
         {
             _doc = doc;
-            Text = "AB Bridges - Revit link";
-            FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(680, 250);
+            // "Select": the first page of Civil 3D Setup - the same window as the Civil 3D dialog (size, place, header)
+            Text = "AB Bridges - Civil 3D Setup";
+            FormBorderStyle = FormBorderStyle.Sizable; MaximizeBox = true; MinimizeBox = true;
+            ClientSize = new Size(1100, 820); MinimumSize = new Size(900, 680);
+            if (LastBounds.Width > 200) { StartPosition = FormStartPosition.Manual; Bounds = LastBounds; if (LastMax) WindowState = FormWindowState.Maximized; }
+            else StartPosition = FormStartPosition.CenterScreen;
             Font = LinkTheme.Body; BackColor = LinkTheme.Page;
+            Brand.SetIcon(this);
 
             int y = 18;
             Controls.Add(LinkTheme.Lbl("Bridge", 16, y));
@@ -525,9 +533,25 @@ namespace ABBridgesRevit
             var close = new LinkButton("Close", 0, 9, 90) { Anchor = AnchorStyles.Top | AnchorStyles.Right, DialogResult = DialogResult.Cancel };
             foot.Controls.AddRange(new Control[] { next, close });
             foot.Layout += (s, e) => { close.Left = foot.Width - 102; next.Left = close.Left - 128; };
+            // the fields in a card in the middle of the page
+            var card = new Panel { Size = new Size(690, 230), BackColor = Color.White };
+            card.Paint += (s, e) => { using (var pn = new Pen(DarkMode.Dark ? DarkMode.DLine : Color.FromArgb(217, 222, 229))) e.Graphics.DrawRectangle(pn, 0, 0, card.Width - 1, card.Height - 1); };
+            foreach (Control c in Controls.Cast<Control>().ToList()) { Controls.Remove(c); c.Top += 8; card.Controls.Add(c); }
+            var title = new Label { Text = "Bridge, Civil 3D drawing and Excel folder", Font = LinkTheme.Bold, ForeColor = Brand.Navy, AutoSize = true };
+            var page = new Panel { Dock = DockStyle.Fill, BackColor = LinkTheme.Page };
+            page.Controls.Add(card); page.Controls.Add(title);
+            page.Resize += (s, e) =>
+            {
+                card.Left = Math.Max(10, (page.Width - card.Width) / 2); card.Top = Math.Max(40, (page.Height - card.Height) / 2 - 30);
+                title.Left = card.Left; title.Top = card.Top - 28;
+            };
+            Controls.Add(page);
             Controls.Add(foot);
             CancelButton = close;
-            Brand.AddHeader(this, "1  Bridge");
+            var head = new PagesHeader("Civil 3D Setup", "Select", "Setup", "Construction Joint", "Internal Diaphragm", "Roads Below", "Sections", "Parameters") { Active = 0 };
+            head.PageClicked += i => { if (i > 0) Next(); };
+            Controls.Add(head);
+            FormClosed += (s, e) => { LastMax = WindowState == FormWindowState.Maximized; LastBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds; };
 
             foreach (BridgeRec r in BridgeStore.All(doc)) _cbName.Items.Add(r.Name);
             // a new start every time (nothing of the last bridge); a saved bridge is loaded only when chosen in the list
@@ -586,9 +610,21 @@ namespace ABBridgesRevit
             BridgeStore.Save(_doc, r);
             if (!_cbName.Items.Contains(name)) _cbName.Items.Add(name);
             bool made = false;
+            LastMax = WindowState == FormWindowState.Maximized;
+            LastBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
             Opacity = 0;
             try { made = LinkRun.Run(this, _doc, r); }
-            finally { Opacity = 1; }
+            finally
+            {
+                // back here (Back / closed): where the Civil 3D dialog was, the same size
+                if (LastBounds.Width > 200)
+                {
+                    if (WindowState != FormWindowState.Normal) WindowState = FormWindowState.Normal;
+                    Bounds = LastBounds;
+                    if (LastMax) WindowState = FormWindowState.Maximized;
+                }
+                Opacity = 1;
+            }
             if (made) { DialogResult = DialogResult.OK; Close(); return; }     // done: page 1 closes
             Activate(); LoadRec(name);
         }
@@ -614,7 +650,8 @@ namespace ABBridgesRevit
             string famFile = Path.Combine(Civil.Dir, job + ".fam");
             LinkFamilies.WriteNames(famFile, doc);
 
-            var req = new Dictionary<string, string> { ["name"] = rec.Name, ["folder"] = rec.Folder, ["famfile"] = famFile, ["fams"] = string.Join("|", rec.Families), ["openx"] = rec.OpenExcel ? "1" : "0", ["bp"] = string.IsNullOrWhiteSpace(rec.BasePoint) ? ProjectBp(doc) : rec.BasePoint, ["dark"] = DarkMode.Dark ? "1" : "0" };
+            var req = new Dictionary<string, string> { ["name"] = rec.Name, ["folder"] = rec.Folder, ["famfile"] = famFile, ["fams"] = string.Join("|", rec.Families), ["openx"] = rec.OpenExcel ? "1" : "0", ["bp"] = string.IsNullOrWhiteSpace(rec.BasePoint) ? ProjectBp(doc) : rec.BasePoint, ["dark"] = DarkMode.Dark ? "1" : "0",
+                ["bounds"] = $"{BridgePageForm.LastBounds.X}|{BridgePageForm.LastBounds.Y}|{BridgePageForm.LastBounds.Width}|{BridgePageForm.LastBounds.Height}|{(BridgePageForm.LastMax ? 1 : 0)}" };
             foreach (string k in new[] { "alignment", "design", "ngl", "axes", "centerline", "roads", "left", "right" })
                 if (rec.Handles.TryGetValue(k, out string h) && h != "") req[k] = h;
             Dictionary<string, string> res = Civil.Ask(owner, job, rec.Dwg, "ABLINK_RUN", req,
@@ -631,6 +668,11 @@ namespace ABBridgesRevit
             if (excel != "") rec.OpenExcel = Civil.Get(res, "open") == "1";
             if (res.ContainsKey("bp")) rec.BasePoint = Civil.Get(res, "bp");
             if (res.ContainsKey("dark")) DarkMode.Set(Civil.Get(res, "dark") == "1");   // light / dark changed over Revit stays
+            {
+                string[] bf = Civil.Get(res, "bounds").Split('|');
+                if (bf.Length >= 4 && int.TryParse(bf[0], out int bx) && int.TryParse(bf[1], out int by) && int.TryParse(bf[2], out int bw) && int.TryParse(bf[3], out int bh) && bw > 200)
+                { BridgePageForm.LastBounds = new Rectangle(bx, by, bw, bh); BridgePageForm.LastMax = bf.Length > 4 && bf[4] == "1"; }
+            }
             if (excel != "")
             {
                 rec.Excel = excel;

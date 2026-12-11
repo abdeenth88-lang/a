@@ -50,6 +50,7 @@ namespace ABBridges
         // opened from Revit (Civil 3D minimized): the picks are made in a plan inside the dialog, not in the drawing.
         // The bridge name and the Excel folder come from Revit (page 1 there); the last page is Parameters (Revit families).
         internal static bool LinkMode;
+        private bool _closeOk;
         internal static string LinkFolder = "";
         internal static string LinkJob = "", LinkDir = "";
         internal static bool LinkOpenExcel;
@@ -101,7 +102,12 @@ namespace ABBridges
         private NumericUpDown _nudNear;
         private Label _lbEdges;
         private static readonly string[] PageNames0 = { "Setup", "Construction Joint", "Internal Diaphragm", "Roads Below", "Sections" };
-        private static string[] PageNames => LinkMode ? PageNames0.Concat(new[] { "Parameters" }).ToArray() : PageNames0;
+        // over Revit the first chip is "Select" (the Revit page of the bridge, drawing and folder): Back goes to it
+        private static string[] PageNames => LinkMode ? new[] { "Select" }.Concat(PageNames0).Concat(new[] { "Parameters" }).ToArray() : PageNames0;
+        private static int NavOff => LinkMode ? 1 : 0;
+        internal static bool LinkBack;                       // the dialog was closed by Back (to Select)
+        internal static System.Drawing.Rectangle LinkBounds; // where the Revit page was / where this dialog was (back to Revit)
+        internal static bool LinkMax;
         private TabPage _tpPar;
         private TabPage LastPage => LinkMode ? _tpPar : _tpSt;
 
@@ -134,22 +140,21 @@ namespace ABBridges
             _tabs.Selecting += OnTabSelecting;
             _tabs.SelectedIndexChanged += (s, e) =>
             {
-                UpdateButtons(); _nav.SetActive(_tabs.SelectedIndex); SnapLater();
+                UpdateButtons(); _nav.SetActive(_tabs.SelectedIndex + NavOff); SnapLater();
                 if (DarkMode.Dark) DarkMode.Apply(_tabs.SelectedTab);
                 if (_tabs.SelectedTab == _tpSetup) RefreshSetupPlan();          // the span lengths typed on the other pages
             };
 
             Brand.SetIcon(this);
             _nav = new NavBar(PageNames);
-            _nav.PageClicked += i => _tabs.SelectedIndex = i;
+            _nav.PageClicked += i => { if (i < NavOff) BackToSelect(); else _tabs.SelectedIndex = i - NavOff; };
 
             var foot = new Panel { Dock = DockStyle.Bottom, Height = 44, BackColor = Color.White };
             _lbStatus = new Label { Location = new Point(10, 13), Size = new Size(600, 22), ForeColor = Color.DimGray, AutoEllipsis = true, Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top };
             foot.Controls.Add(_lbStatus);
-            _bPreview = Btn("Preview", 0, 9, (s, e) => DoPreview(), 90);
+            _bPreview = Btn("‹  Back", 0, 9, (s, e) => DoBack(), 90);
             _bNext = Btn("Next →", 0, 9, (s, e) => DoNext(), 130, Look.Primary);
-            _bClose = Btn("Close", 0, 9, (s, e) => { DialogResult = DialogResult.Cancel; Close(); }, 88);
-            _bClose.DialogResult = DialogResult.Cancel;
+            _bClose = Btn("Close", 0, 9, (s, e) => { if ((DateTime.Now - CivilFront.LastPickEnd).TotalMilliseconds < 1500) return; _closeOk = true; DialogResult = DialogResult.Cancel; Close(); }, 88);
             foreach (Button b in new[] { _bPreview, _bNext, _bClose }) { b.Anchor = AnchorStyles.Top | AnchorStyles.Right; foot.Controls.Add(b); }
             foot.Resize += (s, e) =>
             {
@@ -168,7 +173,7 @@ namespace ABBridges
             if (LinkMode) BuildParams();
             BuildCross();
             BuildStations();
-            _nav.SetActive(0);
+            _nav.SetActive(NavOff);
             UpdateButtons();
 
             Shown += (s, e) => SnapLater();
@@ -183,6 +188,24 @@ namespace ABBridges
                 if (!box) return;
                 e.SuppressKeyPress = true; e.Handled = true;
                 SelectNextControl(f.Parent is NumericUpDown ? f.Parent : f, true, true, true, true);
+            };
+            // never closed just after a pick (the Enter / Escape that ends a pick in the drawing must not close it)
+            if (LinkMode && LinkBounds.Width > 200 && LinkBounds.Height > 200)
+            {
+                StartPosition = FormStartPosition.Manual;
+                Bounds = LinkBounds;
+                if (LinkMax) WindowState = FormWindowState.Maximized;
+            }
+            FormClosed += (s, e) =>
+            {
+                if (!LinkMode) return;
+                LinkMax = WindowState == FormWindowState.Maximized;
+                LinkBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+            };
+            FormClosing += (s, e) =>
+            {
+                if (_closeOk) return;
+                if ((DateTime.Now - CivilFront.LastPickEnd).TotalMilliseconds < 1500) e.Cancel = true;
             };
             FormClosed += (s, e) =>
             {
@@ -1558,7 +1581,24 @@ namespace ABBridges
             if (_bNext == null) return;
             bool last = _tabs.SelectedTab == LastPage;
             _bNext.Text = last ? "Generate Excel" : "Next →";
+            if (_bPreview != null) _bPreview.Visible = LinkMode || _tabs.SelectedIndex > 0;
             AcceptButton = null;          // Enter only takes the typed value; Generate Excel only by its button
+        }
+
+        // the page before; from the first page over Revit: back to Select (the Revit page)
+        private void DoBack()
+        {
+            if (_tabs.SelectedIndex > 0) { _tabs.SelectedIndex = _tabs.SelectedIndex - 1; return; }
+            if (LinkMode) BackToSelect();
+        }
+
+        private void BackToSelect()
+        {
+            if (!LinkMode) return;
+            LinkBack = true;
+            _closeOk = true;
+            DialogResult = DialogResult.Cancel;
+            Close();
         }
 
         private void DoNext()
@@ -2085,6 +2125,7 @@ namespace ABBridges
             }
             if (saved)
             {
+                _closeOk = true;
                 DialogResult = DialogResult.OK;
                 Close();
             }

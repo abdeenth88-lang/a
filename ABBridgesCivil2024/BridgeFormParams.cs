@@ -86,6 +86,7 @@ namespace ABBridges
             r.Params = Btn("Parameters", 0, 0, (s, e) => EditPars(r), 150);
             r.Remove = Btn("×", 0, 0, (s, e) => { if (_parRows.Count <= 1) { r.Combo.SelectedIndex = 0; return; } _parRows.Remove(r); _parList.Controls.Remove(r.Num); _parList.Controls.Remove(r.Combo); _parList.Controls.Remove(r.Params); _parList.Controls.Remove(r.Remove); LayParRows(); }, 34, Look.Danger);
             r.Combo.SelectedIndexChanged += (s, e) => ParLabel(r);
+            SearchCombo.Attach(r.Combo);                         // the search list on every family row, added later too
             _parRows.Add(r);
             _parList.Controls.AddRange(new Control[] { r.Num, r.Combo, r.Params, r.Remove });
             ParLabel(r);

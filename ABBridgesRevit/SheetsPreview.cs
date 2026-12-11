@@ -97,7 +97,12 @@ namespace ABBridgesRevit
             bool first = axes.FirstOrDefault() == ax, last = axes.LastOrDefault() == ax;
             switch (it.Kind)
             {
-                case SecKind.Diaphragm: return Across(ax, C(ax), T, out a, out b, out look);
+                case SecKind.Diaphragm:
+                {
+                    StationRow fb = Row(it.Axis + " Before"), fa = Row(it.Axis + " After");
+                    if (fb == null || fa == null) return Across(ax, C(ax), T, out a, out b, out look);
+                    return Across(fb, (C(fb) + C(fa)) / 2, T, out a, out b, out look);
+                }
                 case SecKind.Support:
                 {
                     StationRow face = Row(it.Axis + (last ? " Before" : " After")) ?? ax;

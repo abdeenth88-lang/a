@@ -31,6 +31,10 @@ namespace ABBridges
     internal sealed class CivilFront : IDisposable
     {
         private readonly IntPtr _h, _form, _oldOwner;
+        private System.Windows.Forms.Form _f;
+        private System.Windows.Forms.FormWindowState _state;
+        // when the last pick ended: the dialog does not close just after it (the Enter that ends a pick must not reach it)
+        public static DateTime LastPickEnd = DateTime.MinValue;
         private CivilFront(IntPtr h, IntPtr form, IntPtr oldOwner) { _h = h; _form = form; _oldOwner = oldOwner; }
 
         // form: the AB Bridges dialog (owned by Revit). While picking it is owned by Civil 3D, so when it hides
@@ -53,7 +57,7 @@ namespace ABBridges
                 }
             }
             catch { }
-            return new CivilFront(h, f, old);
+            return new CivilFront(h, f, old) { _f = form, _state = form?.WindowState ?? System.Windows.Forms.FormWindowState.Normal };
         }
 
         // again after the dialog is hidden
@@ -76,8 +80,20 @@ namespace ABBridges
 
         public void Dispose()
         {
+            LastPickEnd = DateTime.Now;
             try { if (_form != IntPtr.Zero) SetWindowLongPtr(_form, -8, _oldOwner); } catch { }
             try { if (_h != IntPtr.Zero) ShowWindow(_h, 6); } catch { }
+            try
+            {
+                // the dialog as it was (maximized stays maximized), in front
+                if (_f != null && !_f.IsDisposed)
+                {
+                    if (!_f.Visible) _f.Visible = true;
+                    if (_f.WindowState != _state) _f.WindowState = _state;
+                    _f.Activate();
+                }
+            }
+            catch { }
             try { if (_form != IntPtr.Zero) SetForegroundWindow(_form); } catch { }
         }
 
@@ -245,12 +261,14 @@ namespace ABBridges
                 BridgeForm.LinkChosen = null;
                 BridgeForm.LinkOpenExcel = Get(req, "openx") == "1";
                 BridgeForm.LinkBp = Get(req, "bp");
+                BridgeForm.LinkBack = false;
+                BridgeForm.LinkBounds = ParseBounds(Get(req, "bounds"), out bool max); BridgeForm.LinkMax = max;
                 if (req.ContainsKey("dark")) DarkMode.Set(Get(req, "dark") == "1");   // the dialog over Revit as dark / light as Revit
                 try
                 {
                     using (var form = new BridgeForm(doc))
                     {
-                        form.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
+                        if (BridgeForm.LinkBounds.Width <= 200) form.StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
                         form.Shown += (s, e) => { form.TopMost = true; form.Activate(); form.TopMost = false; };
                         if (owner != 0) AcApp.ShowModalDialog(new Owner(new IntPtr(owner)), form, false);
                         else AcApp.ShowModalDialog(form);
@@ -266,6 +284,9 @@ namespace ABBridges
                 res["name"] = BridgeSettings.BridgeName ?? "";
                 res["bp"] = BridgeForm.LinkBp ?? "";
                 res["dark"] = DarkMode.Dark ? "1" : "0";
+                res["back"] = BridgeForm.LinkBack ? "1" : "0";
+                var bb = BridgeForm.LinkBounds;
+                res["bounds"] = $"{bb.X}|{bb.Y}|{bb.Width}|{bb.Height}|{(BridgeForm.LinkMax ? 1 : 0)}";
                 res["ok"] = "1";
                 if (!string.IsNullOrEmpty(LastExcel) && File.Exists(LastExcel))
                 {
@@ -404,6 +425,17 @@ namespace ABBridges
             return d;
         }
 
+        // "x|y|w|h|max" -> the bounds of the window (empty: none)
+        internal static System.Drawing.Rectangle ParseBounds(string t, out bool max)
+        {
+            max = false;
+            string[] f = (t ?? "").Split('|');
+            if (f.Length < 4) return System.Drawing.Rectangle.Empty;
+            int.TryParse(f[0], out int x); int.TryParse(f[1], out int y); int.TryParse(f[2], out int w); int.TryParse(f[3], out int h);
+            max = f.Length > 4 && f[4] == "1";
+            return new System.Drawing.Rectangle(x, y, w, h);
+        }
+
         private static void Answer(string job, Dictionary<string, string> res)
         {
             try
@@ -419,12 +451,13 @@ namespace ABBridges
             try
             {
                 Process rv = Process.GetProcessesByName("Revit").FirstOrDefault(p => p.MainWindowHandle != IntPtr.Zero);
-                if (rv != null) { ShowWindow(rv.MainWindowHandle, 9); SetForegroundWindow(rv.MainWindowHandle); }
+                if (rv != null) { IntPtr hr = rv.MainWindowHandle; if (IsIconic(hr)) ShowWindow(hr, 9); SetForegroundWindow(hr); }   // restored only when minimized (a maximized Revit stays maximized)
             }
             catch { }
         }
 
         private sealed class Owner : System.Windows.Forms.IWin32Window { public Owner(IntPtr h) { Handle = h; } public IntPtr Handle { get; } }
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr h);
 
         [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
         [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr h, int cmd);

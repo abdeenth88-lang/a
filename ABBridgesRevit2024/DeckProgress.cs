@@ -18,9 +18,13 @@ namespace ABBridgesRevit
 
         private sealed class Prof { public List<double[]> Outer; public List<List<double[]>> Voids; }
 
-        private readonly List<StationRow> _st;
+        private List<StationRow> _st = new List<StationRow>();
         private readonly Dictionary<int, int> _ix = new Dictionary<int, int>();
-        private readonly List<string> _names;
+        private List<string> _names;
+        // page 1 (the bridge and the families: the Create Deck form inside this window) and page 2 (the 3D)
+        private Panel _page1, _page2, _foot1;
+        private PagesHeader _head;
+        private CreateForm _form;
         // per family (group index): station index -> profile (offsets in m from the left point of the station)
         private readonly Dictionary<int, Dictionary<int, Prof>> _prof = new Dictionary<int, Dictionary<int, Prof>>();
         private readonly List<(int g, int a, int b, int state, string kind)> _pieces = new List<(int, int, int, int, string)>();   // 0 building, 1 solid, 2 solid + void
@@ -30,7 +34,8 @@ namespace ABBridgesRevit
         private (int g, int a, int b)? _now;
         private DateTime _orbitStart = DateTime.MinValue;
         private readonly PlanBox _plan;
-        private readonly Label _lGroup, _lStep, _lPct;
+        private readonly Label _lGroup, _lPct;
+        private readonly StepTicker _lStep;
         private readonly ProgressBar _bar;
         private readonly TextBox _report;
         private readonly Button _close, _show, _create, _back;
@@ -91,13 +96,12 @@ namespace ABBridgesRevit
             BackColor = LinkTheme.Page;
             ShowInTaskbar = true;
             _names = names != null ? new List<string>(names) : new List<string>();
-
-            _st = bx.Stations.Values.Where(r => r.HasPoints).OrderBy(r => r.No).ToList();
-            for (int i = 0; i < _st.Count; i++) _ix[_st[i].No] = i;
+            if (bx != null) SetStations(bx);
 
             var right = new Panel { Dock = DockStyle.Right, Width = 330, Padding = new Padding(12), BackColor = LinkTheme.Page };
             _lGroup = new Label { Dock = DockStyle.Top, Height = 26, Font = new Font(Font.FontFamily, 11f, FontStyle.Bold), Text = names == null ? "Starting…" : "Ready - press Create" };
-            _lStep = new Label { Dock = DockStyle.Top, Height = 44, ForeColor = Color.DimGray, Text = names == null ? "" : $"{_names.Count} famil{(_names.Count == 1 ? "y" : "ies")}: " + string.Join(", ", _names) };
+            _lStep = new StepTicker { Dock = DockStyle.Top, Height = 6 * 19 + 6 };
+            if (names != null && names.Count > 0) _lStep.Text = $"{_names.Count} famil{(_names.Count == 1 ? "y" : "ies")}: " + string.Join(", ", _names);
             _lPct = new Label { Dock = DockStyle.Top, Height = 40, Font = new Font(Font.FontFamily, 20f, FontStyle.Bold), ForeColor = Brand.Navy, Text = "0 %" };
             _bar = new ProgressBar { Dock = DockStyle.Top, Height = 16, Maximum = 1000 };
             _legend = new LegendBar(this) { Dock = DockStyle.Top, Height = 22 };
@@ -127,14 +131,18 @@ namespace ABBridgesRevit
             right.Controls.Add(_close);
 
             var left = new Panel { Dock = DockStyle.Fill };
+            _page2 = new Panel { Dock = DockStyle.Fill };
             _plan = new PlanBox(this) { Dock = DockStyle.Fill };
             _xray = new CheckBox { Text = "See-through (the voids)", Checked = true, AutoSize = true, Dock = DockStyle.Top, Padding = new Padding(8, 4, 0, 0) };
             _xray.CheckedChanged += (s, e) => _plan.Invalidate();
             left.Controls.Add(_plan);
             left.Controls.Add(_xray);
-            Controls.Add(left);
-            Controls.Add(right);
-            Brand.AddHeader(this, "Create Deck");
+            _page2.Controls.Add(left);
+            _page2.Controls.Add(right);
+            Controls.Add(_page2);
+            _head = new PagesHeader("Create Deck", "Bridge and families", "3D") { Active = 1 };
+            _head.PageClicked += i => { if (_running || _done) return; if (i == 0 && _page1 != null && !_page1.Visible) _ask = Ask.Back; else if (i == 1 && _page1 != null && _page1.Visible) _form?.PressNext(); };
+            Controls.Add(_head);
             FormClosing += (s, e) =>
             {
                 if (_running && !_done && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; return; }
@@ -143,18 +151,94 @@ namespace ABBridgesRevit
             FormClosed += (s, e) => { if (Current == this) Current = null; };
         }
 
+        private void SetStations(BridgeExcel bx)
+        {
+            _st = bx.Stations.Values.Where(r => r.HasPoints).OrderBy(r => r.No).ToList();
+            _ix.Clear();
+            for (int i = 0; i < _st.Count; i++) _ix[_st[i].No] = i;
+        }
+
+        // ---------------------------------------------------------------- page 1: the bridge and the families
+        // the Create Deck form inside this window; Next shows the 3D of the bridge chosen (nothing built yet)
+        public static void Open(CreateForm form)
+        {
+            try
+            {
+                if (Current != null) { Current._done = true; Current.Close(); }
+                var p = new DeckProgress(null, new List<string>());
+                Current = p;
+                p._form = form;
+                form.TopLevel = false; form.FormBorderStyle = FormBorderStyle.None; form.Embedded = true;
+                p._page1 = new Panel { Dock = DockStyle.Fill, BackColor = LinkTheme.Page };
+                var holder = new Panel { Size = form.Size, BackColor = Color.White };
+                holder.Controls.Add(form);
+                p._page1.Controls.Add(holder);
+                p._page1.Resize += (s, e) => { holder.Left = Math.Max(10, (p._page1.Width - holder.Width) / 2); holder.Top = Math.Max(10, (p._page1.Height - holder.Height) / 2 - 20); };
+                p._foot1 = new Panel { Dock = DockStyle.Bottom, Height = 46, BackColor = Color.White };
+                var next = new LinkButton("Next  ›", 0, 9, 120, LinkLook.Primary) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+                var close = new LinkButton("Close", 0, 9, 90) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+                next.Click += (s, e) => form.PressNext();
+                close.Click += (s, e) => { p._ask = Ask.Cancel; p.Close(); };
+                p._foot1.Controls.AddRange(new Control[] { next, close });
+                p._foot1.Layout += (s, e) => { close.Left = p._foot1.Width - 102; next.Left = close.Left - 128; };
+                p.Controls.Add(p._page1);
+                p.Controls.Add(p._foot1);
+                p._page1.BringToFront();
+                p._head.SendToBack();
+                form.NextPressed += () => p.To3D();
+                form.Show();
+                p.ShowPage(1);
+                p.Show();
+                DarkMode.Apply(p);
+            }
+            catch { Current = null; }
+        }
+
+        private void ShowPage(int page)
+        {
+            bool one = page == 1;
+            if (_page1 != null) { _page1.Visible = one; _foot1.Visible = one; }
+            _page2.Visible = !one;
+            _head.Active = one ? 0 : 1; _head.Invalidate();
+        }
+
+        // Next on page 1: the 3D of the chosen bridge, nothing built (Create / Back)
+        private void To3D()
+        {
+            if (_form?.Excel == null) return;
+            SetStations(_form.Excel);
+            _names = _form.Chosen.Select(g => g.FamilyName).ToList();
+            _groups = Math.Max(1, _names.Count);
+            _prof.Clear(); _pieces.Clear(); _kinds.Clear(); _solidAt.Clear(); _now = null;
+            _bar.Value = 0; _lPct.Text = "0 %";
+            _lGroup.Text = "Ready - press Create";
+            _lStep.Clear();
+            _lStep.Text = $"{_names.Count} famil{(_names.Count == 1 ? "y" : "ies")}: " + string.Join(", ", _names);
+            _create.Visible = _back.Visible = true; _close.Enabled = true;
+            _legend.Invalidate();
+            ShowPage(2);
+            _plan.Invalidate();
+        }
+
         // ---------------------------------------------------------------- Create / Back (nothing built before)
         public static Ask WaitForCreate()
         {
             var p = Current;
             if (p == null) return Ask.Create;
             try { p.Activate(); } catch { }
-            while (p._ask == Ask.None && !p.IsDisposed)
+            Ask a;
+            while (true)
             {
-                Application.DoEvents();
-                System.Threading.Thread.Sleep(15);
+                while (p._ask == Ask.None && !p.IsDisposed)
+                {
+                    Application.DoEvents();
+                    System.Threading.Thread.Sleep(15);
+                }
+                a = p.IsDisposed && p._ask == Ask.None ? Ask.Cancel : p._ask;
+                // the families page is in this window: Back shows it again (nothing closes)
+                if (a == Ask.Back && p._page1 != null && !p.IsDisposed) { p._ask = Ask.None; p.ShowPage(1); continue; }
+                break;
             }
-            Ask a = p.IsDisposed && p._ask == Ask.None ? Ask.Cancel : p._ask;
             if (a == Ask.Create && !p.IsDisposed)
             {
                 p._running = true;
@@ -245,6 +329,7 @@ namespace ABBridgesRevit
             p._done = true; p._running = false; p._now = null;
             p._orbitStart = DateTime.Now;                      // one slow turn round the finished bridge
             p.Overall(1, "Done.", true);
+            p._lStep.Finish();
             p._lGroup.Text = "Create Deck - done";
             p._report.Text = (report ?? "").Replace("\r\n", "\n").Replace("\n", "\r\n");
             p._report.Visible = true;
@@ -278,6 +363,69 @@ namespace ABBridgesRevit
             if (!force && (DateTime.Now - _last).TotalMilliseconds < 60) return;
             _last = DateTime.Now;
             try { Refresh(); Application.DoEvents(); } catch { }
+        }
+
+        // ---------------------------------------------------------------- the steps: lines rising from below
+        // the new step comes in at the bottom and pushes the others up; the older the paler; the oldest fades out at the top
+        private sealed class StepTicker : Control
+        {
+            private readonly List<string> _lines = new List<string>();
+            private DateTime _pushed = DateTime.MinValue;
+            private bool _finished;
+            private readonly Timer _t = new Timer { Interval = 30 };
+            private const int Rows = 6, Lh = 19;
+
+            public StepTicker()
+            {
+                DoubleBuffered = true;
+                _t.Tick += (s, e) => { if ((DateTime.Now - _pushed).TotalMilliseconds < 300) Invalidate(); };
+                _t.Start();
+                Disposed += (s, e) => _t.Dispose();
+            }
+
+            public override string Text
+            {
+                get => _lines.Count > 0 ? _lines[_lines.Count - 1] : "";
+                set
+                {
+                    if (string.IsNullOrEmpty(value) || (_lines.Count > 0 && _lines[_lines.Count - 1] == value)) return;
+                    _lines.Add(value);
+                    while (_lines.Count > Rows + 1) _lines.RemoveAt(0);
+                    _pushed = DateTime.Now; _finished = false;
+                    Invalidate();
+                }
+            }
+
+            public void Finish() { _finished = true; Invalidate(); }
+            public void Clear() { _lines.Clear(); Invalidate(); }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.Clear(Parent?.BackColor ?? BackColor);
+                double t = Math.Min(1, (DateTime.Now - _pushed).TotalMilliseconds / 260.0);
+                t = 1 - (1 - t) * (1 - t);                                  // ease out
+                float slide = (float)((1 - t) * Lh);
+                bool dark = DarkMode.Dark;
+                Color ink = dark ? Color.FromArgb(235, 240, 248) : Color.FromArgb(30, 40, 55);
+                for (int k = 0; k < _lines.Count; k++)
+                {
+                    int fromBottom = _lines.Count - 1 - k;                 // 0 = the newest
+                    float y = Height - Lh - 2 - fromBottom * Lh + slide;
+                    if (y < -Lh) continue;
+                    double fade = Math.Max(0, 1 - fromBottom * 0.17);
+                    if (fromBottom >= Rows) fade *= 1 - t;                  // the one leaving at the top
+                    if (fromBottom == 0) fade *= t;                         // the new one comes in
+                    int a = (int)(255 * Math.Max(0, Math.Min(1, fade)));
+                    if (a < 8) continue;
+                    bool newest = fromBottom == 0 && !_finished;
+                    string mark = newest ? "▸ " : "✓ ";
+                    Color c = Color.FromArgb(a, newest ? ink : (dark ? Color.FromArgb(150, 165, 185) : Color.FromArgb(110, 118, 130)));
+                    using (var br = new SolidBrush(c))
+                    using (var f = new Font(Font.FontFamily, newest ? 9.5f : 9f, newest ? FontStyle.Bold : FontStyle.Regular))
+                        g.DrawString(mark + _lines[k], f, br, new RectangleF(2, y, Width - 4, Lh), new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap });
+                }
+            }
         }
 
         // ---------------------------------------------------------------- legend: the families and their colours

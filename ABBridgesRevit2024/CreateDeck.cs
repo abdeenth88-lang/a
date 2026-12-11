@@ -19,6 +19,7 @@ using TextBox = System.Windows.Forms.TextBox;
 using CheckBox = System.Windows.Forms.CheckBox;
 using Label = System.Windows.Forms.Label;
 using Button = System.Windows.Forms.Button;
+using ComboBox = System.Windows.Forms.ComboBox;
 
 namespace ABBridgesRevit
 {
@@ -46,7 +47,7 @@ namespace ABBridgesRevit
             UIApplication uiapp = data.Application;
             Document doc = uiapp.ActiveUIDocument?.Document;
             if (doc == null) { message = "Open a project first."; return Result.Failed; }
-            if (!BridgeChooser.Ask(doc)) return Result.Cancelled;
+            if (doc.IsFamilyDocument && !BridgeChooser.Ask(doc)) return Result.Cancelled;
             var families = new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>()
                 .Where(f => f.IsEditable && !f.IsInPlace).ToList();
 
@@ -74,7 +75,7 @@ namespace ABBridgesRevit
                 return Result.Succeeded;
             }
 
-            using (var form = new CreateForm(families, false))
+            using (var form = new CreateForm(families, false, doc))
             {
                 // the Project Base Point (shared, m): the origin of the deck family - no question, the project is not moved
                 XYZ pbpFt = BasePoint.GetProjectBasePoint(doc).SharedPosition;
@@ -82,15 +83,16 @@ namespace ABBridgesRevit
                 double[] pbp = { M(pbpFt.X), M(pbpFt.Y), M(pbpFt.Z) };
 
                 // 1. the families (Next)  2. the deck in 3D, nothing built yet (Create / Back)
-                while (true)
+                // one window: page 1 the bridge and the families (Next), page 2 the 3D (Back / Create)
+                DeckProgress.Open(form);
+                if (DeckProgress.Current == null)
                 {
+                    // the window could not open: the families dialog alone, then the 3D
                     if (form.ShowDialog() != DialogResult.OK) return Result.Cancelled;
                     DeckProgress.Start(form.Excel, form.Chosen.Count, form.Chosen.Select(g => g.FamilyName).ToList());
-                    DeckProgress.Ask ans = DeckProgress.WaitForCreate();
-                    if (ans == DeckProgress.Ask.Create) break;
-                    DeckProgress.CloseNow();
-                    if (ans == DeckProgress.Ask.Cancel) return Result.Cancelled;
                 }
+                DeckProgress.Ask ans = DeckProgress.WaitForCreate();
+                if (ans != DeckProgress.Ask.Create) { DeckProgress.CloseNow(); return Result.Cancelled; }
 
                 string template = DeckBuilder.FindTemplate(uiapp.Application);
                 if (template == null || !File.Exists(template))
@@ -230,11 +232,19 @@ namespace ABBridgesRevit
         public BridgeExcel Excel { get; private set; }
         public List<FamilyGroup> Chosen { get; private set; } = new List<FamilyGroup>();
         public bool Swap => _swap.Checked;
+        // inside the Create Deck window (page 1): its own Next / Close are hidden, Next of the window calls PressNext
+        public event Action NextPressed;
+        private bool _embedded;
+        private Button _ok, _closeB;
+        public bool Embedded { get => _embedded; set { _embedded = value; if (_ok != null) _ok.Visible = !value; if (_closeB != null) _closeB.Visible = !value; } }
+        public void PressNext() => OnOk();
+        private readonly ComboBox _cbBridge;
+        private readonly List<BridgeRec> _recs = new List<BridgeRec>();
         public bool Shared => _shared.Checked;
 
         private readonly bool _inFamily;
 
-        public CreateForm(List<Family> families, bool inFamily)
+        public CreateForm(List<Family> families, bool inFamily, Document doc = null)
         {
             _inFamily = inFamily;
             _families = families;
@@ -245,28 +255,38 @@ namespace ABBridgesRevit
             Font = new System.Drawing.Font("Segoe UI", 9.5f);
             BackColor = Color.White;
             ShowInTaskbar = false;
-            ClientSize = new Size(600, 400);
+            ClientSize = new Size(600, 440);
 
-            Controls.Add(new Label { Text = "Excel file", Font = new System.Drawing.Font("Segoe UI Semibold", 9.5f), Location = new Point(20, 22), AutoSize = true });
-            _tb = new TextBox { Location = new Point(100, 18), Size = new Size(380, 25), Text = LastExcel };
+            // the bridge (saved in this project) - its Excel; or another Excel file
+            Controls.Add(new Label { Text = "Bridge", Font = new System.Drawing.Font("Segoe UI Semibold", 9.5f), Location = new Point(20, 22), AutoSize = true });
+            _cbBridge = new ComboBox { Location = new Point(100, 18), Size = new Size(480, 25), DropDownStyle = ComboBoxStyle.DropDownList };
+            try { if (doc != null) _recs.AddRange(BridgeStore.All(doc)); } catch { }
+            foreach (BridgeRec r in _recs) _cbBridge.Items.Add(r.Name);
+            _cbBridge.Items.Add("Other Excel file…");
+            Controls.Add(_cbBridge);
+            SearchCombo.Attach(_cbBridge);
+            const int dy = 40;
+
+            Controls.Add(new Label { Text = "Excel file", Font = new System.Drawing.Font("Segoe UI Semibold", 9.5f), Location = new Point(20, 22 + dy), AutoSize = true });
+            _tb = new TextBox { Location = new Point(100, 18 + dy), Size = new Size(380, 25), Text = LastExcel };
             _tb.Leave += (s, e) => LoadExcel();
-            var b = Btn("Browse...", new Point(490, 16), 90, false);
+            var b = Btn("Browse...", new Point(490, 16 + dy), 90, false);
             b.Click += (s, e) => Browse();
             Controls.Add(_tb);
             Controls.Add(b);
 
-            var head = new Panel { Location = new Point(20, 60), Size = new Size(560, 28), BackColor = Navy };
+            var head = new Panel { Location = new Point(20, 60 + dy), Size = new Size(560, 28), BackColor = Navy };
             head.Controls.Add(new Label { Text = "Families to build (from the Parameters sheet)", ForeColor = Color.White, Font = new System.Drawing.Font("Segoe UI Semibold", 9.5f), Location = new Point(8, 5), AutoSize = true });
             Controls.Add(head);
             // families, and under the corbel / outrigger families every instance (CB-Start, CB-End / A1, P1, ...): all checked
-            _tree = new TreeView { Location = new Point(20, 88), Size = new Size(560, 150), CheckBoxes = true, BorderStyle = BorderStyle.FixedSingle, ShowLines = true, FullRowSelect = false, HideSelection = true };
+            _tree = new TreeView { Location = new Point(20, 88 + dy), Size = new Size(560, 150), CheckBoxes = true, BorderStyle = BorderStyle.FixedSingle, ShowLines = true, FullRowSelect = false, HideSelection = true };
             _tree.AfterCheck += OnAfterCheck;
             Controls.Add(_tree);
 
-            _info = new Label { Location = new Point(20, 244), Size = new Size(560, 20), ForeColor = Color.FromArgb(107, 114, 128) };
+            _info = new Label { Location = new Point(20, 244 + dy), Size = new Size(560, 20), ForeColor = Color.FromArgb(107, 114, 128) };
             Controls.Add(_info);
-            _swap = new CheckBox { Text = "Swap points (point 1 = left edge instead of right)", Location = new Point(20, 270), AutoSize = true, Checked = LastSwap };
-            _shared = new CheckBox { Text = "Excel X / Y / Z are shared coordinates", Location = new Point(20, 296), AutoSize = true, Checked = LastShared };
+            _swap = new CheckBox { Text = "Swap points (point 1 = left edge instead of right)", Location = new Point(20, 270 + dy), AutoSize = true, Checked = LastSwap };
+            _shared = new CheckBox { Text = "Excel X / Y / Z are shared coordinates", Location = new Point(20, 296 + dy), AutoSize = true, Checked = LastShared };
             Controls.Add(_swap);
             Controls.Add(_shared);
             if (!inFamily)
@@ -274,19 +294,19 @@ namespace ABBridgesRevit
                 // the project build is always placed from the survey point (shared coordinates)
                 _shared.Checked = true;
                 _shared.Visible = false;
-                Controls.Add(new Label { Text = "Built as one family around the Excel base point, placed at its shared coordinates.", Location = new Point(20, 298), Size = new Size(560, 20), ForeColor = Color.FromArgb(107, 114, 128) });
+                Controls.Add(new Label { Text = "Built as one family around the Excel base point, placed at its shared coordinates.", Location = new Point(20, 298 + dy), Size = new Size(560, 20), ForeColor = Color.FromArgb(107, 114, 128) });
             }
             if (inFamily)
             {
                 // a family has no shared coordinates: the deck is built around the first left point of the Excel
                 _shared.Checked = false;
                 _shared.Visible = false;
-                Controls.Add(new Label { Text = "Built in this family around the Excel base point (0,0,0); re-running replaces only the checked items.", Location = new Point(20, 298), Size = new Size(560, 20), ForeColor = Color.FromArgb(107, 114, 128) });
+                Controls.Add(new Label { Text = "Built in this family around the Excel base point (0,0,0); re-running replaces only the checked items.", Location = new Point(20, 298 + dy), Size = new Size(560, 20), ForeColor = Color.FromArgb(107, 114, 128) });
             }
 
-            Controls.Add(new Panel { Location = new Point(0, 340), Size = new Size(600, 1), BackColor = Color.FromArgb(220, 224, 230) });
-            var ok = Btn("Next  ›", new Point(394, 352), 100, true);
-            var close = Btn("Close", new Point(500, 352), 80, false);
+            Controls.Add(new Panel { Location = new Point(0, 340 + dy), Size = new Size(600, 1), BackColor = Color.FromArgb(220, 224, 230) });
+            var ok = Btn("Next  ›", new Point(394, 352 + dy), 100, true); _ok = ok;
+            var close = Btn("Close", new Point(500, 352 + dy), 80, false); _closeB = close;
             close.DialogResult = DialogResult.Cancel;
             ok.Click += (s, e) => OnOk();
             Controls.Add(ok);
@@ -294,7 +314,23 @@ namespace ABBridgesRevit
             AcceptButton = ok;
             CancelButton = close;
 
-            if (File.Exists(LastExcel)) LoadExcel();
+            // the current bridge first; choosing one loads its Excel
+            _cbBridge.SelectedIndexChanged += (s, e) =>
+            {
+                int i = _cbBridge.SelectedIndex;
+                if (i >= 0 && i < _recs.Count)
+                {
+                    string x = BridgeStore.ExcelOf(_recs[i]);
+                    if (x == null) { _info.Text = "This bridge has no Excel yet (Civil 3D Setup > Next > Generate Excel)."; _tree.Nodes.Clear(); Excel = null; return; }
+                    _tb.Text = x; LoadExcel();
+                }
+                else if (i == _recs.Count) Browse();
+            };
+            string cur = "";
+            try { if (doc != null) cur = BridgeStore.Current(doc); } catch { }
+            int ci = _recs.FindIndex(r => r.Name == cur);
+            if (ci >= 0) _cbBridge.SelectedIndex = ci;
+            else if (File.Exists(LastExcel)) LoadExcel();
         }
 
         private static Button Btn(string text, Point at, int w, bool primary)
@@ -401,6 +437,7 @@ namespace ABBridgesRevit
             LastExcel = _tb.Text.Trim();
             LastSwap = Swap;
             if (!_inFamily) LastShared = Shared;
+            if (_embedded) { NextPressed?.Invoke(); return; }
             DialogResult = DialogResult.OK;
             Close();
         }
