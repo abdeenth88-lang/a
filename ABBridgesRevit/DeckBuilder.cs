@@ -349,8 +349,8 @@ namespace ABBridgesRevit
                 if (grp.Values.TryGetValue(no, out var vals)) SetParams(inst, sym, grp.Params, vals);
                 ForceYesNo(inst, "solid");     // the profile shows its whole shape: solid lines ...
                 ForceYesNo(inst, "void");      // ... and void lines, at every station (the diaphragm void just does not cut)
-                if (opt?.Roles != null && grp.FamilyName != null && opt.Roles.TryGetValue(grp.FamilyName, out var rr))
-                    SetBool(inst, nm => rr.solids.Concat(rr.voids).Any(q => string.Equals(q, nm, StringComparison.OrdinalIgnoreCase)), 1);   // the chosen ones too (any name)
+                if (opt?.Roles != null && grp.FamilyName != null && opt.Roles.TryGetValue(grp.FamilyName, out var roleSet))
+                    SetBool(inst, nm => roleSet.solids.Concat(roleSet.voids).Any(q => string.Equals(q, nm, StringComparison.OrdinalIgnoreCase)), 1);   // the chosen ones too (any name)
                 secs.Add(new Sec { St = s, L = l, R = r, Inst = inst });
             }
 
