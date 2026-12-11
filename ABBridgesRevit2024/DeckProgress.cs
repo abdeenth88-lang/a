@@ -525,7 +525,7 @@ namespace ABBridgesRevit
                 if (see)
                 {
                     foreach (var f in voidFaces.OrderByDescending(x => x.key)) using (var vb = new SolidBrush(Color.FromArgb(230, 10, 14, 22))) g.FillPolygon(vb, f.pts);
-                    foreach (var f in faces.OrderByDescending(x => x.key)) using (var b = new SolidBrush(Color.FromArgb(Math.Min(f.c.A, 170), f.c))) g.FillPolygon(b, f.pts);
+                    foreach (var f in faces.OrderByDescending(x => x.key)) using (var b = new SolidBrush(Color.FromArgb(Math.Min((int)f.c.A, 170), f.c))) g.FillPolygon(b, f.pts);
                 }
                 else foreach (var f in faces.OrderByDescending(x => x.key)) using (var b = new SolidBrush(f.c)) g.FillPolygon(b, f.pts);
                 foreach (var h in holo) using (var pn = new Pen(h.c, h.w)) g.DrawLine(pn, h.a, h.b);
