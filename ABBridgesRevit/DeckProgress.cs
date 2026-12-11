@@ -106,11 +106,11 @@ namespace ABBridgesRevit
 
             var right = new Panel { Dock = DockStyle.Right, Width = 330, Padding = new Padding(12), BackColor = LinkTheme.Page };
             _lGroup = new Label { Dock = DockStyle.Top, Height = 26, Font = new Font(Font.FontFamily, 11f, FontStyle.Bold), Text = names == null ? "Starting…" : "Ready - press Create" };
-            _lStep = new StepTicker { Dock = DockStyle.Top, Height = 6 * 19 + 6 };
+            _lStep = new StepTicker { Dock = DockStyle.Fill };       // the steps take the whole panel; % / bar / colours at the bottom
             if (names != null && names.Count > 0) _lStep.Text = $"{_names.Count} famil{(_names.Count == 1 ? "y" : "ies")}: " + string.Join(", ", _names);
-            _lPct = new Label { Dock = DockStyle.Top, Height = 40, Font = new Font(Font.FontFamily, 20f, FontStyle.Bold), ForeColor = Brand.Navy, Text = "0 %" };
-            _bar = new ProgressBar { Dock = DockStyle.Top, Height = 16, Maximum = 1000 };
-            _legend = new LegendBar(this) { Dock = DockStyle.Top, Height = 22 };
+            _lPct = new Label { Dock = DockStyle.Bottom, Height = 40, Font = new Font(Font.FontFamily, 20f, FontStyle.Bold), ForeColor = Brand.Navy, Text = "0 %" };
+            _bar = new ProgressBar { Dock = DockStyle.Bottom, Height = 16, Maximum = 1000 };
+            _legend = new LegendBar(this) { Dock = DockStyle.Bottom, Height = 44 };
             _report = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Visible = false, Font = new Font("Consolas", 8.5f), BackColor = Color.White };
 
             _close = new Button { Dock = DockStyle.Bottom, Height = 32, Text = "Close", Enabled = names != null };
@@ -122,13 +122,16 @@ namespace ABBridgesRevit
             _back = new Button { Dock = DockStyle.Bottom, Height = 32, Text = "‹  Back", Visible = names != null };
             _back.Click += (s, e) => { Log("Back click"); _ask = Ask.Back; };
 
+            // top: the family being built; the steps (or the report at the end) fill the middle;
+            // bottom up: the buttons, then the colours, the bar and the %
             right.Controls.Add(_report);
-            right.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8 });
-            right.Controls.Add(_legend);
-            right.Controls.Add(_bar);
-            right.Controls.Add(_lPct);
             right.Controls.Add(_lStep);
             right.Controls.Add(_lGroup);
+            right.Controls.Add(_lPct);
+            right.Controls.Add(_bar);
+            right.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 4 });
+            right.Controls.Add(_legend);
+            right.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 10 });
             right.Controls.Add(_create);
             right.Controls.Add(new Panel { Dock = DockStyle.Bottom, Height = 6 });
             right.Controls.Add(_back);
@@ -433,6 +436,7 @@ namespace ABBridgesRevit
             p._lGroup.Text = "Create Deck - done";
             p._report.Text = (report ?? "").Replace("\r\n", "\n").Replace("\n", "\r\n");
             p._report.Visible = true;
+            p._lStep.Visible = false;                                   // the report takes the place of the steps
             p._create.Visible = p._back.Visible = false;
             p._close.Enabled = true;
             if (p._showAct != null) { p._show.Visible = true; p._show.Enabled = true; }
@@ -473,7 +477,8 @@ namespace ABBridgesRevit
             private DateTime _pushed = DateTime.MinValue;
             private bool _finished;
             private readonly Timer _t = new Timer { Interval = 30 };
-            private const int Rows = 6, Lh = 19;
+            private const int Lh = 19;
+            private int Rows => Math.Max(6, (Height - 4) / Lh);      // as many lines as the panel holds
 
             public StepTicker()
             {
@@ -490,7 +495,7 @@ namespace ABBridgesRevit
                 {
                     if (string.IsNullOrEmpty(value) || (_lines.Count > 0 && _lines[_lines.Count - 1] == value)) return;
                     _lines.Add(value);
-                    while (_lines.Count > Rows + 1) _lines.RemoveAt(0);
+                    while (_lines.Count > Math.Max(Rows, 40) + 1) _lines.RemoveAt(0);
                     _pushed = DateTime.Now; _finished = false;
                     Invalidate();
                 }
@@ -513,7 +518,7 @@ namespace ABBridgesRevit
                     int fromBottom = _lines.Count - 1 - k;                 // 0 = the newest
                     float y = Height - Lh - 2 - fromBottom * Lh + slide;
                     if (y < -Lh) continue;
-                    double fade = Math.Max(0, 1 - fromBottom * 0.17);
+                    double fade = Math.Max(0.25, 1 - fromBottom * (0.75 / Math.Max(1, Rows)));
                     if (fromBottom >= Rows) fade *= 1 - t;                  // the one leaving at the top
                     if (fromBottom == 0) fade *= t;                         // the new one comes in
                     int a = (int)(255 * Math.Max(0, Math.Min(1, fade)));

@@ -30,6 +30,8 @@ namespace ABBridgesRevit
         public List<PieceSpec> Pieces; // the pieces of the deck (box with voids) set on the Pieces page; null: the default
         // per profile family: the Yes/No that show its solid and each of its voids (chosen on page 1); missing: by name (Solid... / Void...)
         public Dictionary<string, (List<string> solids, List<string> voids)> Roles;
+        public HashSet<string> AddFams; // these families: keep what was built before and add the new one (else: Update = replace it)
+        public string Source;          // the Excel the items are built from (kept in the family)
     }
 
     // one loft piece of the deck: from station No to station No, and whether its voids cut the solid
@@ -142,6 +144,23 @@ namespace ABBridgesRevit
             return (s0.LX, s0.LY, 0, "first left point (no base point in the Excel - run Export Base Point in Civil)");
         }
 
+        // the families of the list already built in this family: from the same Excel (an older build without a source counts too),
+        // and (other) from another Excel
+        public static List<string> BuiltBefore(Document fdoc, IEnumerable<string> fams, string source, List<string> other = null)
+        {
+            var r = new List<string>();
+            Dictionary<string, string> map;
+            try { map = AbStore.Load(fdoc); } catch { return r; }
+            foreach (string f in fams.Distinct())
+            {
+                if (!map.Keys.Any(k => k.StartsWith($"ITEM|{f}|", StringComparison.Ordinal))) continue;
+                if (map.TryGetValue($"SRC|{f}", out string src) && !string.IsNullOrEmpty(source) &&
+                    !string.Equals(Path.GetFullPath(src), Path.GetFullPath(source), StringComparison.OrdinalIgnoreCase)) { other?.Add(f); continue; }
+                r.Add(f);
+            }
+            return r;
+        }
+
         public static bool StoredOrigin(Document fdoc, out double e, out double n, out double z) => TryReadOrigin(fdoc, out e, out n, out z);
 
         private static bool TryReadOrigin(Document fdoc, out double e, out double n, out double z)
@@ -192,13 +211,31 @@ namespace ABBridgesRevit
                     DeckProgress.Runs(runI++, runs.Count);
                     // re-running an item replaces only that item
                     string key = $"ITEM|{grp.FamilyName}|{run.name}";       // by family name: the group may move in the sheet
-                    if (map.TryGetValue(key, out string old))
+                    var olds = map.Keys.Where(k => k == key || k.StartsWith(key + "#", StringComparison.Ordinal)).ToList();
+                    if (opt?.AddFams != null && opt.AddFams.Contains(grp.FamilyName ?? ""))
                     {
-                        var ids = AbStore.Ids(old).Where(id => fdoc.GetElement(id) != null).ToList();
-                        if (ids.Count > 0) { try { fdoc.Delete(ids); replaced++; } catch (Exception ex) { log.AppendLine($"  {run.name}: the previous one could not be removed ({ex.Message})."); } }
-                        map.Remove(key);
-                        fdoc.Regenerate();
+                        // Add to the previous: the old one stays, the new one gets its own key
+                        int n = 2; while (map.ContainsKey(key + "#" + n)) n++;
+                        if (olds.Count > 0) key = key + "#" + n;
                     }
+                    else
+                        foreach (string ok in olds)
+                        {
+                            // Update: every earlier build of this item (also the added ones) is removed first
+                            var ids = AbStore.Ids(map[ok]).Where(id => fdoc.GetElement(id) != null).ToList();
+                            if (ids.Count > 0)
+                            {
+                                try { fdoc.Delete(ids); replaced++; }
+                                catch
+                                {
+                                    int gone = 0;
+                                    foreach (ElementId id in ids) { try { if (fdoc.GetElement(id) != null) { fdoc.Delete(id); gone++; } } catch { } }
+                                    if (gone > 0) replaced++; else log.AppendLine($"  {run.name}: the previous one could not be removed.");
+                                }
+                            }
+                            map.Remove(ok);
+                            fdoc.Regenerate();
+                        }
 
                     HashSet<long> before = AllIds(fdoc);
                     var r = BuildRun(fdoc, sym, bx, grp, run.nos, P, origin, opt, log);
@@ -231,6 +268,7 @@ namespace ABBridgesRevit
                             cuts += CutByDiaphragm(fdoc, map, AbStore.Ids(kv.Value).Where(id => fdoc.GetElement(id) != null).ToList(), axisNo, ax.Remark, log);
 
                 StoreOrigin(fdoc, oE, oN, oZ);
+                if (!string.IsNullOrEmpty(opt?.Source)) map[$"SRC|{grp.FamilyName}"] = opt.Source;
                 if (!AbStore.Save(fdoc, map)) log.AppendLine("  Note: what was built could not be kept in the family (re-running will not replace the old items).");
                 t.Commit();
                 log.Insert(0, $"Family {grp.Number} ({profile.Name}): {runs.Count} instance(s), {solids} solid and {voids} void loft(s)" +

@@ -108,7 +108,7 @@ namespace ABBridgesRevit
                 // loaded into the project and placed at its shared coordinates from the survey point
                 var log = new StringBuilder();
                 DeckProgress.Step(0, "Reading the profile families…");
-                var fopt = new BuildOptions { Swap = form.Swap, Shared = false, Template = template, Origin = pbp, Pieces = DeckProgress.PiecesSet, Roles = form.Roles };
+                var fopt = new BuildOptions { Swap = form.Swap, Shared = false, Template = template, Origin = pbp, Pieces = DeckProgress.PiecesSet, Roles = form.Roles, Source = form.Excel?.FilePath };
                 string tmpDir = Path.Combine(Path.GetTempPath(), "ABBridges");
                 Directory.CreateDirectory(tmpDir);
                 string famName = string.Concat($"AB {form.Excel.BridgeName} - Deck".Select(ch => Path.GetInvalidFileNameChars().Contains(ch) ? '_' : ch));
@@ -145,7 +145,21 @@ namespace ABBridgesRevit
                         ours = false;
                         log.AppendLine($"\"{famName}\" was built on another origin - built again on the Project Base Point (build every family you need).");
                     }
-                    if (ours) log.AppendLine($"Editing \"{famName}\" already in this project (only the checked items are replaced).");
+                    if (ours)
+                    {
+                        // built before from the same Excel: Update (replace) or Add to the previous - one choice for all
+                        var other = new List<string>();
+                        var same = DeckBuilder.BuiltBefore(fdoc, form.Chosen.Select(g => g.FamilyName), form.Excel.FilePath, other);
+                        fopt.AddFams = new HashSet<string>(other);                     // from another Excel: added, nothing asked
+                        if (same.Count > 0)
+                        {
+                            int ans2 = UpdateOrAdd.Ask(DeckProgress.Current, same, Path.GetFileName(form.Excel.FilePath));
+                            if (ans2 == 0) { fdoc.Close(false); DeckProgress.CloseNow(); return Result.Cancelled; }
+                            if (ans2 == 2) foreach (string f in same) fopt.AddFams.Add(f);
+                            log.AppendLine(ans2 == 2 ? $"Added to the previous: {string.Join(", ", same)}." : $"Updated (the previous one replaced): {string.Join(", ", same)}.");
+                        }
+                        log.AppendLine($"Editing \"{famName}\" already in this project.");
+                    }
                     else
                     {
                         fdoc.Close(false);
@@ -684,6 +698,36 @@ namespace ABBridgesRevit
             if (_embedded) { NextPressed?.Invoke(); return; }
             DialogResult = DialogResult.OK;
             Close();
+        }
+    }
+
+    // "Already built": Update (the previous one replaced) or Add to the previous - one choice for all
+    internal static class UpdateOrAdd
+    {
+        // 0 cancel, 1 update, 2 add
+        public static int Ask(IWin32Window owner, List<string> fams, string excel)
+        {
+            using (var f = new Form
+            {
+                Text = "AB Bridges - Already built", FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false,
+                StartPosition = owner != null ? FormStartPosition.CenterParent : FormStartPosition.CenterScreen, ClientSize = new Size(520, 230),
+                Font = LinkTheme.Body, BackColor = LinkTheme.Page, ShowInTaskbar = false, TopMost = true
+            })
+            {
+                f.Controls.Add(new Label { Text = $"Built before from {excel}:", Font = LinkTheme.Bold, Location = new Point(18, 16), AutoSize = true });
+                f.Controls.Add(new Label { Text = string.Join(", ", fams), Location = new Point(18, 42), Size = new Size(484, 40), AutoEllipsis = true });
+                var up = new RadioButton { Text = "Update  -  the previous one is deleted and built again", Location = new Point(18, 88), AutoSize = true, Checked = true };
+                var add = new RadioButton { Text = "Add to the previous  -  the previous one stays, the new one is added", Location = new Point(18, 116), AutoSize = true };
+                f.Controls.Add(up); f.Controls.Add(add);
+                var ok = new LinkButton("OK", 300, 180, 100, LinkLook.Primary) { DialogResult = DialogResult.OK };
+                var cancel = new LinkButton("Cancel", 410, 180, 92) { DialogResult = DialogResult.Cancel };
+                f.Controls.Add(ok); f.Controls.Add(cancel);
+                f.AcceptButton = ok; f.CancelButton = cancel;
+                try { DarkMode.Apply(f); } catch { }
+                DialogResult r = owner != null ? f.ShowDialog(owner) : f.ShowDialog();
+                if (r != DialogResult.OK) return 0;
+                return add.Checked ? 2 : 1;
+            }
         }
     }
 }
