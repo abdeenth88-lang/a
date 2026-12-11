@@ -118,9 +118,9 @@ namespace ABBridgesRevit
             _show = new Button { Dock = DockStyle.Bottom, Height = 32, Text = "Show Family", Visible = false };
             _show.Click += (s, e) => _showAct?.Invoke();
             _create = new Button { Dock = DockStyle.Bottom, Height = 36, Text = "Create", Visible = names != null, BackColor = Brand.Navy, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-            _create.Click += (s, e) => _ask = Ask.Create;
+            _create.Click += (s, e) => { Log($"Create click (ask {_ask}, running {_running})"); _ask = Ask.Create; };
             _back = new Button { Dock = DockStyle.Bottom, Height = 32, Text = "‹  Back", Visible = names != null };
-            _back.Click += (s, e) => _ask = Ask.Back;
+            _back.Click += (s, e) => { Log("Back click"); _ask = Ask.Back; };
 
             right.Controls.Add(_report);
             right.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 8 });
@@ -205,7 +205,7 @@ namespace ABBridgesRevit
                 p.Show();
                 DarkMode.Apply(p);
             }
-            catch { Current = null; }
+            catch (Exception ex) { Log("Open failed: " + ex); Current = null; }
         }
 
         // 1 = bridge and families, 2 = pieces, 3 = 3D
@@ -248,6 +248,7 @@ namespace ABBridgesRevit
         // Next on page 1: the pieces, from the default every time (nothing kept)
         private void ToPieces()
         {
+            Log("ToPieces");
             if (_form?.Excel == null) return;
             var st = DeckStations();
             _pcs = DeckBuilder.DefaultPieces(st);
@@ -261,6 +262,7 @@ namespace ABBridgesRevit
         // Next on page 1: the 3D of the chosen bridge, nothing built (Create / Back)
         private void To3D()
         {
+            Log("To3D");
             if (_form?.Excel == null) return;
             SetStations(_form.Excel);
             _names = _form.Chosen.Select(g => g.FamilyName).ToList();
@@ -277,6 +279,18 @@ namespace ABBridgesRevit
         }
 
         // ---------------------------------------------------------------- Create / Back (nothing built before)
+        // a small log of the Create Deck window (%LOCALAPPDATA%\ABBridges\deck_ui.log)
+        internal static void Log(string m)
+        {
+            try
+            {
+                string d = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ABBridges");
+                System.IO.Directory.CreateDirectory(d);
+                System.IO.File.AppendAllText(System.IO.Path.Combine(d, "deck_ui.log"), DateTime.Now.ToString("HH:mm:ss.fff") + "  " + m + Environment.NewLine);
+            }
+            catch { }
+        }
+
         public static Ask WaitForCreate()
         {
             var p = Current;
@@ -291,6 +305,7 @@ namespace ABBridgesRevit
                     System.Threading.Thread.Sleep(15);
                 }
                 a = p.IsDisposed && p._ask == Ask.None ? Ask.Cancel : p._ask;
+                Log($"WaitForCreate: {a}");
                 // the families page is in this window: Back shows it again (nothing closes)
                 if (a == Ask.Back && p._page1 != null && !p.IsDisposed) { p._ask = Ask.None; p.ShowPage(p._pageP != null ? p._backTo : 1); p._backTo = 2; continue; }
                 break;

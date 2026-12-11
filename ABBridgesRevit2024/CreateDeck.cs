@@ -417,7 +417,7 @@ namespace ABBridgesRevit
         private void OnOk()
         {
             if (Excel == null) LoadExcel();
-            if (Excel == null) { MessageBox.Show(this, "Choose the bridge Excel first.", "AB Bridges"); return; }
+            if (Excel == null) { DeckProgress.Log("OnOk: no Excel"); MessageBox.Show((IWin32Window)TopLevelControl ?? this, "Choose the bridge Excel first.", "AB Bridges"); return; }
             Chosen = new List<FamilyGroup>();
             foreach (TreeNode node in _tree.Nodes)
             {
@@ -433,7 +433,7 @@ namespace ABBridgesRevit
                 }
                 Chosen.Add(g);
             }
-            if (Chosen.Count == 0) { MessageBox.Show(this, "Tick at least one family (and instance) that is loaded here.", "AB Bridges"); return; }
+            if (Chosen.Count == 0) { DeckProgress.Log("OnOk: nothing chosen"); MessageBox.Show((IWin32Window)TopLevelControl ?? this, "Tick at least one family (and instance) that is loaded here.", "AB Bridges"); return; }
             LastExcel = _tb.Text.Trim();
             LastSwap = Swap;
             if (!_inFamily) LastShared = Shared;
