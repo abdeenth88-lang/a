@@ -22,8 +22,9 @@ namespace ABPrintRevit
     internal static class Naming
     {
         // a part is "{Parameter name}" or a text as it is
-        public static List<string> Parts = Load();
+        // Default first: it is read by Load() (static fields are set in the order they are written)
         public static readonly List<string> Default = new List<string> { "{Sheet Number}", " - ", "{Sheet Name}" };
+        public static List<string> Parts = Load();
 
         private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ABPrint", "naming.txt");
 

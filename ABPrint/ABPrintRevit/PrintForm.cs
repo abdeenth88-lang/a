@@ -49,7 +49,6 @@ namespace ABPrintRevit
         {
             _ui = ui;
             _docs = OpenDocs(ui);
-            Current = this;
             ShowInTaskbar = true; MinimizeBox = true;
             FormClosed += (s, e) => { if (Current == this) Current = null; };
 
@@ -241,12 +240,13 @@ namespace ABPrintRevit
             f.WrapContents = true;
             void Fit()
             {
-                if (f.Width <= 0) return;
+                if (f.Width <= 0 || !f.IsHandleCreated) return;
                 int h = f.GetPreferredSize(new Size(f.Width, 0)).Height;
                 if (h > 0 && h != f.Height) f.Height = h;
             }
             f.Resize += (s, e) => Fit();
             f.ControlAdded += (s, e) => Fit();
+            f.HandleCreated += (s, e) => Fit();
         }
 
         private static List<Document> OpenDocs(UIApplication ui) =>

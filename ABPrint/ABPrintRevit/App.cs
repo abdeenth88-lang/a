@@ -77,7 +77,13 @@ namespace ABPrintRevit
             try
             {
                 // a free window: minimize it and work in Revit; pressing PDF Print again brings it back
-                if (PrintForm.Current != null && !PrintForm.Current.IsDisposed)
+                // a window left from a failed start is thrown away
+                if (PrintForm.Current != null && (PrintForm.Current.IsDisposed || !PrintForm.Current.Visible && PrintForm.Current.WindowState != System.Windows.Forms.FormWindowState.Minimized))
+                {
+                    try { PrintForm.Current.Dispose(); } catch { }
+                    PrintForm.Current = null;
+                }
+                if (PrintForm.Current != null)
                 {
                     if (PrintForm.Current.WindowState == System.Windows.Forms.FormWindowState.Minimized) PrintForm.Current.WindowState = System.Windows.Forms.FormWindowState.Normal;
                     PrintForm.Current.Activate();
@@ -85,9 +91,16 @@ namespace ABPrintRevit
                 }
                 var f = new PrintForm(data.Application);
                 f.Show();
+                PrintForm.Current = f;
                 return Result.Succeeded;
             }
-            catch (Exception ex) { message = ex.Message; return Result.Failed; }
+            catch (Exception ex)
+            {
+                PrintForm.Current = null;
+                // the whole error (where it happened) so it can be fixed
+                System.Windows.Forms.MessageBox.Show(ex.ToString(), "AB PRINT - could not open");
+                return Result.Cancelled;
+            }
         }
     }
 
