@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <RevitAddIns>
   <AddIn Type="Application">
-    <Name>AB PRINT</Name>
-    <Assembly>ABPrint\ABPrintRevit.dll</Assembly>
+    <Name>AB EXPORT</Name>
+    <Assembly>ABExport\ABExportRevit.dll</Assembly>
     <AddInId>B4E2A7C1-5D3F-4A86-9E21-7C0F3D9A1E54</AddInId>
-    <FullClassName>ABPrintRevit.App</FullClassName>
+    <FullClassName>ABExportRevit.App</FullClassName>
     <VendorId>ABDEEN</VendorId>
-    <VendorDescription>Abdeen - AB PRINT</VendorDescription>
+    <VendorDescription>Abdeen - AB EXPORT</VendorDescription>
   </AddIn>
 </RevitAddIns>

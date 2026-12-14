@@ -1,4 +1,4 @@
-// AB PRINT - the naming convention of the bookmarks (the name of every sheet inside the combined PDF):
+// AB EXPORT - the naming convention of the bookmarks (the name of every sheet inside the combined PDF):
 // fields side by side, each a sheet parameter or a text (- . _ ...), joined in order. The last one is kept for next time.
 using System;
 using System.Collections.Generic;
@@ -17,7 +17,7 @@ using TextBox = System.Windows.Forms.TextBox;
 using Panel = System.Windows.Forms.Panel;
 using Control = System.Windows.Forms.Control;
 
-namespace ABPrintRevit
+namespace ABExportRevit
 {
     internal static class Naming
     {
@@ -26,15 +26,17 @@ namespace ABPrintRevit
         public static readonly List<string> Default = new List<string> { "{Sheet Number}", " - ", "{Sheet Name}" };
         public static List<string> Parts = Load();
 
-        private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ABPrint", "naming.txt");
+        private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ABExport", "naming.txt");
 
         private static List<string> Load()
         {
             try
             {
-                if (File.Exists(FilePath))
+                string f = File.Exists(FilePath) ? FilePath    // or the one kept by AB PRINT (the old name)
+                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ABPrint", "naming.txt");
+                if (File.Exists(f))
                 {
-                    var l = File.ReadAllLines(FilePath, Encoding.UTF8).Where(x => x.Length > 0).ToList();
+                    var l = File.ReadAllLines(f, Encoding.UTF8).Where(x => x.Length > 0).ToList();
                     if (l.Count > 0) return l;
                 }
             }
@@ -121,7 +123,7 @@ namespace ABPrintRevit
         public NamingForm(List<string> parts, List<string> paramNames, Func<List<string>, string> sample)
         {
             _params = paramNames; _sample = sample;
-            Text = "AB PRINT - Naming convention";
+            Text = "AB EXPORT - Naming convention";
             Size = new Size(900, 380); MinimumSize = new Size(560, 330);
             StartPosition = FormStartPosition.CenterParent;
             BackColor = LinkTheme.Page; Font = LinkTheme.Body; ShowInTaskbar = false; MinimizeBox = false;

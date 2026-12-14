@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    AB PRINT for Revit 2024 (.NET Framework 4.8) - same code as the Revit 2025 version.
+    AB EXPORT for Revit 2024 (.NET Framework 4.8) - same code as the Revit 2025 version.
     The Revit 2024 API comes from NuGet (Nice3point.Revit.Api 2024).
-    Installs to %APPDATA%\Autodesk\Revit\Addins\2024 (ABPrint.addin + ABPrint folder).
+    Installs to %APPDATA%\Autodesk\Revit\Addins\2024 (ABExport.addin + ABExport folder).
   -->
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
@@ -13,8 +13,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <UseWPF>true</UseWPF>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-    <AssemblyName>ABPrintRevit</AssemblyName>
-    <RootNamespace>ABPrintRevit</RootNamespace>
+    <AssemblyName>ABExportRevit</AssemblyName>
+    <RootNamespace>ABExportRevit</RootNamespace>
     <Version>1.0.0</Version>
     <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
     <RevitVersion>2024</RevitVersion>
@@ -39,8 +39,11 @@
   </ItemGroup>
   <Target Name="DeployAddin" AfterTargets="Build">
     <ItemGroup><OutDlls Include="$(TargetDir)*.dll" /></ItemGroup>
-    <Copy SourceFiles="ABPrint.addin" DestinationFolder="$(AddinDir)" ContinueOnError="true" />
-    <Copy SourceFiles="@(OutDlls)" DestinationFolder="$(AddinDir)\ABPrint" ContinueOnError="true" />
-    <Message Importance="high" Text="AB PRINT for Revit $(RevitVersion) installed to $(AddinDir)" />
+    <!-- the old name (AB PRINT) is taken away, so Revit does not show two tabs -->
+    <Delete Files="$(AddinDir)\ABPrint.addin" ContinueOnError="true" />
+    <RemoveDir Directories="$(AddinDir)\ABPrint" ContinueOnError="true" />
+    <Copy SourceFiles="ABExport.addin" DestinationFolder="$(AddinDir)" ContinueOnError="true" />
+    <Copy SourceFiles="@(OutDlls)" DestinationFolder="$(AddinDir)\ABExport" ContinueOnError="true" />
+    <Message Importance="high" Text="AB EXPORT for Revit $(RevitVersion) installed to $(AddinDir)" />
   </Target>
 </Project>

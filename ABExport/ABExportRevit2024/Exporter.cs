@@ -1,4 +1,4 @@
-// AB PRINT - the items of a delivery, Revit PDF export of one sheet, joining PDFs (PDFsharp), saving / loading a set.
+// AB EXPORT - the items of a delivery, Revit PDF export of one sheet, joining PDFs (PDFsharp), saving / loading a set.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -8,28 +8,45 @@ using Autodesk.Revit.DB;
 using PdfSharp.Pdf;
 using PdfSharp.Pdf.IO;
 
-namespace ABPrintRevit
+namespace ABExportRevit
 {
     // one line of the delivery: a sheet of an open project, or a PDF file from this computer
     internal sealed class Item
     {
         public Document Doc;          // null for a PDF file
         public ViewSheet Sheet;
-        public string PdfPath;        // a PDF file from this computer
+        public string PdfPath;        // a file from this computer (PDF in PDF Print, DWG in Export CAD)
         // read once (while the project is open) and kept: a closed project's lines still show their names
         private string _p, _n, _m, _k;
         public string Project => _p ?? (_p = Doc != null ? Doc.Title : "PDF");
         public string Number => _n ?? (_n = Sheet != null ? Sheet.SheetNumber : "");     // as in Revit
         public string Name => _m ?? (_m = Sheet != null ? Sheet.Name : Path.GetFileNameWithoutExtension(PdfPath));
         public string Size;
-        // typed by hand in the delivery only (null = as it is); nothing is changed in Revit
-        public string NumberEdit, NameEdit, Bookmark;
+        // typed by hand in the delivery only (null = as it is); nothing is changed in Revit.
+        // kept in one place for both windows (PDF Print and Export CAD): changed in one, changed in the other
+        private Edit E => Shared.Edits.TryGetValue(Key, out Edit e) ? e : null;
+        private Edit W => E ?? (Shared.Edits[Key] = new Edit());
+        public string NumberEdit { get => E?.Number; set => W.Number = value; }
+        public string NameEdit { get => E?.Name; set => W.Name = value; }
+        public string Bookmark { get => E?.Bookmark; set => W.Bookmark = value; }
         public string ShowNumber => NumberEdit ?? Number;   // a PDF file has no number until one is typed
         public string ShowName => NameEdit ?? Name;
         public string Auto;           // the bookmark from the naming convention
         public string Mark => !string.IsNullOrEmpty(Bookmark) ? Bookmark : (Auto ?? (ShowNumber + " - " + ShowName).Trim(' ', '-'));
         public string Key => _k ?? (_k = Doc != null ? "S|" + Doc.Title + "|" + Sheet.UniqueId : "P|" + PdfPath);
         public bool IsPdf => Doc == null;
+    }
+
+    internal enum ExportMode { Pdf = 0, Cad = 1 }
+
+    internal sealed class Edit { public string Number, Name, Bookmark; }
+
+    // what was typed by hand, for both windows; Changed tells the other window (reauto: make the bookmarks again)
+    internal static class Shared
+    {
+        public static readonly Dictionary<string, Edit> Edits = new Dictionary<string, Edit>();
+        public static event Action<object, bool> Changed;
+        public static void Touch(object from, bool reauto) { try { Changed?.Invoke(from, reauto); } catch { } }
     }
 
     internal static class Exporter
@@ -95,9 +112,9 @@ namespace ABPrintRevit
             catch (Exception ex) { Note(doc, choice + " (" + ex.Message + ")"); return SheetSizeOptions(); }
         }
 
-        private static void Note(Document doc, string choice)
+        private static void Note(Document doc, string choice, string used = "sheet size, colour used")
         {
-            string s = $"{doc.Title}: \"{choice}\" not in this project - sheet size, colour used";
+            string s = $"{doc.Title}: \"{choice}\" not in this project - {used}";
             if (!Notes.Contains(s)) Notes.Add(s);
         }
 
@@ -185,6 +202,47 @@ namespace ABPrintRevit
         }
 
         // the files one after the other; marks: the bookmark of each file (on its first page)
+        // ---- DWG: the export setups saved in the open projects, and one sheet to one DWG (its views inside it)
+        public const string DwgDefault = "<Revit default DWG settings>";
+
+        public static List<string> DwgSetups(IEnumerable<Document> docs)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Document d in docs)
+                try { foreach (ExportDWGSettings s in new FilteredElementCollector(d).OfClass(typeof(ExportDWGSettings))) names.Add(s.Name); } catch { }
+            var r = new List<string> { DwgDefault };
+            r.AddRange(names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase));
+            return r;
+        }
+
+        // the sheet to a new folder under tmp; gives the .dwg made (the views go inside the same file)
+        public static string ExportDwg(Document doc, ViewSheet sheet, string tmp, string setup)
+        {
+            DWGExportOptions o = null;
+            if (!string.IsNullOrEmpty(setup) && setup != DwgDefault)
+            {
+                try { o = DWGExportOptions.GetPredefinedOptions(doc, setup); } catch { }
+                if (o == null) Note(doc, setup, "the Revit default used");
+            }
+            if (o == null) o = new DWGExportOptions();
+            o.MergedViews = true;
+            string sub = Path.Combine(tmp, Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(sub);
+            doc.Export(sub, "sheet", new List<ElementId> { sheet.Id }, o);
+            string f = Directory.GetFiles(sub, "*.dwg").OrderByDescending(File.GetLastWriteTime).FirstOrDefault();
+            if (f == null) throw new Exception("Revit did not export the sheet.");
+            return f;
+        }
+
+        // name, name (2), name (3) ... so no file is written over another of the same delivery
+        public static string Unique(HashSet<string> used, string name)
+        {
+            if (string.IsNullOrWhiteSpace(name)) name = "Sheet";
+            string n = name; int k = 2;
+            while (!used.Add(n.ToLowerInvariant())) n = $"{name} ({k++})";
+            return n;
+        }
+
         public static int Join(IList<string> files, string output, IList<string> marks = null)
         {
             int pages = 0;
@@ -233,7 +291,7 @@ namespace ABPrintRevit
         // ---- a saved set: one line per item (S|project|sheet unique id  or  P|pdf path)
         // what was typed by hand goes on the next lines: N|number  M|name  B|bookmark
         public static void SaveSet(string path, IEnumerable<Item> items) =>
-            File.WriteAllLines(path, new[] { "AB PRINT set 1" }.Concat(items.SelectMany(Lines)), Encoding.UTF8);
+            File.WriteAllLines(path, new[] { "AB EXPORT set 1" }.Concat(items.SelectMany(Lines)), Encoding.UTF8);
 
         private static IEnumerable<string> Lines(Item i)
         {
@@ -264,7 +322,7 @@ namespace ABPrintRevit
                 if (p[0] == "P")
                 {
                     string f = line.Substring(2);
-                    if (File.Exists(f)) { r.Add(new Item { PdfPath = f, Size = PagesText(f) }); last = true; } else missing.Add(f);
+                    if (File.Exists(f)) { r.Add(new Item { PdfPath = f, Size = FileSize(f) }); last = true; } else missing.Add(f);
                 }
                 else if (p[0] == "S" && p.Length >= 3)
                 {
@@ -276,6 +334,8 @@ namespace ABPrintRevit
             }
             return r;
         }
+
+        public static string FileSize(string f) => f.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase) ? "DWG file" : PagesText(f);
 
         public static string PagesText(string pdf) { int n = PageCount(pdf); return n < 0 ? "?" : n + (n == 1 ? " page" : " pages"); }
     }

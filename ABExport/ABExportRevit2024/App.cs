@@ -1,4 +1,4 @@
-// AB PRINT for Revit - ribbon tab "AB PRINT", panel "PDF": PDF Print (sheets of every open project + PDF files -> one delivery).
+// AB EXPORT for Revit - ribbon tab "AB EXPORT", one panel: PDF Print and Export CAD (sheets of every open project + files -> one delivery).
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -12,11 +12,11 @@ using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Color = System.Drawing.Color;
 
-namespace ABPrintRevit
+namespace ABExportRevit
 {
     public class App : IExternalApplication
     {
-        private const string Tab = "AB PRINT";
+        private const string Tab = "AB EXPORT";
 
         public Result OnStartup(UIControlledApplication app)
         {
@@ -24,11 +24,16 @@ namespace ABPrintRevit
             {
                 try { app.CreateRibbonTab(Tab); } catch { }
                 string asm = Assembly.GetExecutingAssembly().Location;
-                RibbonPanel pdf = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "PDF") ?? app.CreateRibbonPanel(Tab, "PDF");
-                pdf.AddItem(new PushButtonData("ABP_PdfPrint", "PDF\nPrint", asm, typeof(PdfPrintCommand).FullName)
+                RibbonPanel panel = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Export") ?? app.CreateRibbonPanel(Tab, "Export");
+                panel.AddItem(new PushButtonData("ABE_PdfPrint", "PDF\nPrint", asm, typeof(PdfPrintCommand).FullName)
                 {
                     ToolTip = "Sheets of every open project and PDF files from this computer, in the order you set, printed to one PDF (and/or one PDF per sheet).",
-                    LargeImage = Icon(32), Image = Icon(16)
+                    LargeImage = Icon(32, "PDF", Color.FromArgb(232, 119, 34)), Image = Icon(16, "PDF", Color.FromArgb(232, 119, 34))
+                });
+                panel.AddItem(new PushButtonData("ABE_ExportCad", "Export\nCAD", asm, typeof(ExportCadCommand).FullName)
+                {
+                    ToolTip = "Sheets of every open project to DWG files (one file for each sheet, named by its bookmark), with the DWG export setups saved in Revit; DWG files from this computer are copied with them.",
+                    LargeImage = Icon(32, "DWG", Color.FromArgb(46, 125, 190)), Image = Icon(16, "DWG", Color.FromArgb(46, 125, 190))
                 });
             }
             catch { }
@@ -37,8 +42,8 @@ namespace ABPrintRevit
 
         public Result OnShutdown(UIControlledApplication app) => Result.Succeeded;
 
-        // a small drawn icon: a page with "PDF"
-        private static BitmapSource Icon(int size)
+        // a small drawn icon: a page with "PDF" / "DWG"
+        private static BitmapSource Icon(int size, string label, Color band)
         {
             using (var bmp = new Bitmap(size, size))
             {
@@ -50,11 +55,11 @@ namespace ABPrintRevit
                     using (var b = new SolidBrush(Color.FromArgb(31, 58, 95))) g.FillRectangle(b, 6 * s, 2 * s, 20 * s, 28 * s);
                     using (var b = new SolidBrush(Color.White)) g.FillRectangle(b, 9 * s, 6 * s, 14 * s, 2 * s);
                     using (var b = new SolidBrush(Color.White)) g.FillRectangle(b, 9 * s, 10 * s, 14 * s, 2 * s);
-                    using (var b = new SolidBrush(Color.FromArgb(232, 119, 34))) g.FillRectangle(b, 3 * s, 16 * s, 26 * s, 11 * s);
+                    using (var b = new SolidBrush(band)) g.FillRectangle(b, 3 * s, 16 * s, 26 * s, 11 * s);
                     if (size >= 24)
                         using (var f = new Font("Segoe UI", 7.5f * s, FontStyle.Bold, GraphicsUnit.Pixel))
                         using (var b = new SolidBrush(Color.White))
-                            g.DrawString("PDF", f, b, 6 * s, 16.5f * s);
+                            g.DrawString(label, f, b, 5 * s, 16.5f * s);
                 }
                 using (var ms = new MemoryStream())
                 {
@@ -72,33 +77,46 @@ namespace ABPrintRevit
     [Transaction(TransactionMode.Manual)]
     public class PdfPrintCommand : IExternalCommand
     {
-        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
+        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => Opener.Open(data, ExportMode.Pdf);
+    }
+
+    [Transaction(TransactionMode.Manual)]
+    public class ExportCadCommand : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => Opener.Open(data, ExportMode.Cad);
+    }
+
+    internal static class Opener
+    {
+        // a free window: minimize it and work in Revit; pressing the button again brings it back (one window of each kind)
+        public static Result Open(ExternalCommandData data, ExportMode mode)
         {
+            int k = (int)mode;
             try
             {
-                // a free window: minimize it and work in Revit; pressing PDF Print again brings it back
+                PrintForm cur = PrintForm.Open[k];
                 // a window left from a failed start is thrown away
-                if (PrintForm.Current != null && (PrintForm.Current.IsDisposed || !PrintForm.Current.Visible && PrintForm.Current.WindowState != System.Windows.Forms.FormWindowState.Minimized))
+                if (cur != null && (cur.IsDisposed || !cur.Visible && cur.WindowState != System.Windows.Forms.FormWindowState.Minimized))
                 {
-                    try { PrintForm.Current.Dispose(); } catch { }
-                    PrintForm.Current = null;
+                    try { cur.Dispose(); } catch { }
+                    PrintForm.Open[k] = cur = null;
                 }
-                if (PrintForm.Current != null)
+                if (cur != null)
                 {
-                    if (PrintForm.Current.WindowState == System.Windows.Forms.FormWindowState.Minimized) PrintForm.Current.WindowState = System.Windows.Forms.FormWindowState.Normal;
-                    PrintForm.Current.Activate();
+                    if (cur.WindowState == System.Windows.Forms.FormWindowState.Minimized) cur.WindowState = System.Windows.Forms.FormWindowState.Normal;
+                    cur.Activate();
                     return Result.Succeeded;
                 }
-                var f = new PrintForm(data.Application);
+                var f = new PrintForm(data.Application, mode);
                 f.Show();
-                PrintForm.Current = f;
+                PrintForm.Open[k] = f;
                 return Result.Succeeded;
             }
             catch (Exception ex)
             {
-                PrintForm.Current = null;
+                PrintForm.Open[k] = null;
                 // the whole error (where it happened) so it can be fixed
-                System.Windows.Forms.MessageBox.Show(ex.ToString(), "AB PRINT - could not open");
+                System.Windows.Forms.MessageBox.Show(ex.ToString(), "AB EXPORT - could not open");
                 return Result.Cancelled;
             }
         }
@@ -116,9 +134,9 @@ namespace ABPrintRevit
             while (_jobs.Count > 0)
             {
                 var j = _jobs.Dequeue();
-                try { j(app); } catch (Exception ex) { System.Windows.Forms.MessageBox.Show("AB PRINT: " + ex.Message, "AB PRINT"); }
+                try { j(app); } catch (Exception ex) { System.Windows.Forms.MessageBox.Show("AB EXPORT: " + ex.Message, "AB EXPORT"); }
             }
         }
-        public string GetName() => "AB PRINT";
+        public string GetName() => "AB EXPORT";
     }
 }

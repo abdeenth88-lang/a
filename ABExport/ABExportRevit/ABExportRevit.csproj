@@ -1,8 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    AB PRINT for Revit 2025 (tab "AB PRINT" > PDF Print)
-    Build (Revit closed): dotnet build -c Release  (or the AB PRINT Setup)
-    Installs to %APPDATA%\Autodesk\Revit\Addins\2025 (ABPrint.addin + ABPrint folder).
+    AB EXPORT for Revit 2025 (tab "AB EXPORT" > PDF Print)
+    Build (Revit closed): dotnet build -c Release  (or the AB EXPORT Setup)
+    Installs to %APPDATA%\Autodesk\Revit\Addins\2025 (ABExport.addin + ABExport folder).
   -->
   <PropertyGroup>
     <TargetFramework>net8.0-windows</TargetFramework>
@@ -14,8 +14,8 @@
     <UseWPF>true</UseWPF>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
-    <AssemblyName>ABPrintRevit</AssemblyName>
-    <RootNamespace>ABPrintRevit</RootNamespace>
+    <AssemblyName>ABExportRevit</AssemblyName>
+    <RootNamespace>ABExportRevit</RootNamespace>
     <Version>1.0.0</Version>
     <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
     <RevitVersion>2025</RevitVersion>
@@ -34,8 +34,11 @@
   </ItemGroup>
   <Target Name="DeployAddin" AfterTargets="Build">
     <ItemGroup><OutDlls Include="$(TargetDir)*.dll;$(TargetDir)*.deps.json" /></ItemGroup>
-    <Copy SourceFiles="ABPrint.addin" DestinationFolder="$(AddinDir)" ContinueOnError="true" />
-    <Copy SourceFiles="@(OutDlls)" DestinationFolder="$(AddinDir)\ABPrint" ContinueOnError="true" />
-    <Message Importance="high" Text="AB PRINT for Revit $(RevitVersion) installed to $(AddinDir)" />
+    <!-- the old name (AB PRINT) is taken away, so Revit does not show two tabs -->
+    <Delete Files="$(AddinDir)\ABPrint.addin" ContinueOnError="true" />
+    <RemoveDir Directories="$(AddinDir)\ABPrint" ContinueOnError="true" />
+    <Copy SourceFiles="ABExport.addin" DestinationFolder="$(AddinDir)" ContinueOnError="true" />
+    <Copy SourceFiles="@(OutDlls)" DestinationFolder="$(AddinDir)\ABExport" ContinueOnError="true" />
+    <Message Importance="high" Text="AB EXPORT for Revit $(RevitVersion) installed to $(AddinDir)" />
   </Target>
 </Project>

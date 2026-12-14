@@ -1,4 +1,4 @@
-# AB PRINT - Setup: Install (build + install) or Uninstall the AB PRINT add-in for Revit 2024 and 2025.
+# AB EXPORT - Setup: Install (build + install) or Uninstall the AB EXPORT add-in for Revit 2024 and 2025.
 # Only the programs that are installed on this PC are checked at the start.
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
@@ -9,12 +9,12 @@ $navy   = [System.Drawing.Color]::FromArgb(31, 58, 95)
 $page   = [System.Drawing.Color]::FromArgb(247, 248, 250)
 # name, project folder, files removed by Uninstall, installed-program folder
 $items = @(
-    @{ N = "Revit 2024"; F = "ABPrintRevit2024"; Rm = @((Join-Path $env:APPDATA "Autodesk\Revit\Addins\2024\ABPrint.addin"), (Join-Path $env:APPDATA "Autodesk\Revit\Addins\2024\ABPrint")); P = "C:\Program Files\Autodesk\Revit 2024" },
-    @{ N = "Revit 2025"; F = "ABPrintRevit";     Rm = @((Join-Path $env:APPDATA "Autodesk\Revit\Addins\2025\ABPrint.addin"), (Join-Path $env:APPDATA "Autodesk\Revit\Addins\2025\ABPrint")); P = "C:\Program Files\Autodesk\Revit 2025" }
+    @{ N = "Revit 2024"; F = "ABExportRevit2024"; Rm = @((Join-Path $env:APPDATA "Autodesk\Revit\Addins\2024\ABExport.addin"), (Join-Path $env:APPDATA "Autodesk\Revit\Addins\2024\ABExport"), (Join-Path $env:APPDATA "Autodesk\Revit\Addins\2024\ABPrint.addin"), (Join-Path $env:APPDATA "Autodesk\Revit\Addins\2024\ABPrint")); P = "C:\Program Files\Autodesk\Revit 2024" },
+    @{ N = "Revit 2025"; F = "ABExportRevit";     Rm = @((Join-Path $env:APPDATA "Autodesk\Revit\Addins\2025\ABExport.addin"), (Join-Path $env:APPDATA "Autodesk\Revit\Addins\2025\ABExport"), (Join-Path $env:APPDATA "Autodesk\Revit\Addins\2025\ABPrint.addin"), (Join-Path $env:APPDATA "Autodesk\Revit\Addins\2025\ABPrint")); P = "C:\Program Files\Autodesk\Revit 2025" }
 )
 
 $f = New-Object System.Windows.Forms.Form
-$f.Text = "AB PRINT - Setup"
+$f.Text = "AB EXPORT - Setup"
 $f.ClientSize = New-Object System.Drawing.Size(640, 470)
 $f.StartPosition = "CenterScreen"
 $f.FormBorderStyle = "FixedDialog"; $f.MaximizeBox = $false
@@ -24,7 +24,7 @@ $f.Font = New-Object System.Drawing.Font("Segoe UI", 9)
 $head = New-Object System.Windows.Forms.Panel
 $head.Dock = "Top"; $head.Height = 52; $head.BackColor = $navy
 $t1 = New-Object System.Windows.Forms.Label
-$t1.Text = "AB PRINT"; $t1.ForeColor = "White"; $t1.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 13)
+$t1.Text = "AB EXPORT"; $t1.ForeColor = "White"; $t1.Font = New-Object System.Drawing.Font("Segoe UI Semibold", 13)
 $t1.AutoSize = $true; $t1.Location = New-Object System.Drawing.Point(14, 12)
 $t2 = New-Object System.Windows.Forms.Label
 $t2.Text = "Setup  -  Revit 2024 / 2025"; $t2.ForeColor = [System.Drawing.Color]::FromArgb(175, 192, 214)
@@ -75,7 +75,7 @@ function CheckClosed() {
     if ($wantR -and (Get-Process -Name "Revit" -ErrorAction SilentlyContinue)) { $open += "Revit" }
     if ($wantC -and (Get-Process -Name "acad" -ErrorAction SilentlyContinue)) { $open += "Civil 3D" }
     if ($open.Count -gt 0) {
-        [System.Windows.Forms.MessageBox]::Show("Close " + ($open -join " and ") + " first, then press the button again.", "AB PRINT") | Out-Null
+        [System.Windows.Forms.MessageBox]::Show("Close " + ($open -join " and ") + " first, then press the button again.", "AB EXPORT") | Out-Null
         return $false
     }
     return $true
@@ -122,7 +122,7 @@ $bInstall.Add_Click({
             $ok = $true
             for ($k = 0; $k -lt $items.Count; $k++) { if ($boxes[$k].Checked) { $ok = (Build $items[$k].F $items[$k].N) -and $ok } }
             Say ""
-            if ($ok) { Say "Done. Open Revit: the AB PRINT tab is there." }
+            if ($ok) { Say "Done. Open Revit: the AB EXPORT tab is there." }
         }
     } finally { Busy $false }
 })
@@ -130,7 +130,7 @@ $bInstall.Add_Click({
 $bUninstall.Add_Click({
     if (-not (Any)) { return }
     if (-not (CheckClosed)) { return }
-    $ans = [System.Windows.Forms.MessageBox]::Show("Remove AB PRINT from the checked programs?", "AB PRINT", "YesNo")
+    $ans = [System.Windows.Forms.MessageBox]::Show("Remove AB EXPORT from the checked programs?", "AB EXPORT", "YesNo")
     if ($ans -ne "Yes") { return }
     Busy $true; $log.Clear()
     try {
@@ -141,7 +141,7 @@ $bUninstall.Add_Click({
             }
         }
         Say ""
-        Say "Done. AB PRINT is removed from the checked programs."
+        Say "Done. AB EXPORT is removed from the checked programs."
     } finally { Busy $false }
 })
 

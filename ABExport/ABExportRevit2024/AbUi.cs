@@ -1,4 +1,4 @@
-// AB PRINT - the AB Bridges look: brand colours and logo, flat buttons, the header with the pages and the Dark switch.
+// AB EXPORT - the AB Bridges look: brand colours and logo, flat buttons, the header with the pages and the Dark switch.
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -9,7 +9,7 @@ using System.Linq;
 using System.Reflection;
 using System.Windows.Forms;
 
-namespace ABPrintRevit
+namespace ABExportRevit
 {
     internal static class Brand
     {
@@ -140,10 +140,10 @@ namespace ABPrintRevit
             _pages = pages;
             Dock = DockStyle.Top; Height = 48; BackColor = Brand.Navy; DoubleBuffered = true;
             Controls.Add(new PictureBox { Image = Brand.Logo(28), Size = new Size(28, 28), Location = new Point(10, 10), SizeMode = PictureBoxSizeMode.Zoom });
-            // the title after "AB PRINT" (measured: it was placed at a fixed x and ran into the name)
-            var name = new Label { Text = "AB PRINT", ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(44, 13), BackColor = Color.Transparent };
+            // the title after "AB EXPORT" (measured: it was placed at a fixed x and ran into the name)
+            var name = new Label { Text = "AB EXPORT", ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(44, 13), BackColor = Color.Transparent };
             Controls.Add(name);
-            int tx = 44 + TextRenderer.MeasureText("AB PRINT", name.Font).Width + 10;
+            int tx = 44 + TextRenderer.MeasureText("AB EXPORT", name.Font).Width + 10;
             var tl = new Label { Text = title, ForeColor = Color.FromArgb(175, 192, 214), Font = new Font("Segoe UI", 9f), AutoSize = true, Location = new Point(tx, 17), BackColor = Color.Transparent };
             Controls.Add(tl);
             _chipX = tx + TextRenderer.MeasureText(title ?? "", tl.Font).Width + 24;

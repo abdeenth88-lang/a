@@ -1,4 +1,5 @@
-// AB PRINT - PDF Print window: the sheets of every open project (left), the delivery in order (right), Create PDF.
+// AB EXPORT - the PDF Print / Export CAD window: the sheets of every open project (left), the delivery in order (right),
+// Create PDF / Export DWG. Each window keeps its own delivery; the numbers, names and bookmarks typed by hand are shared.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -19,7 +20,7 @@ using Panel = System.Windows.Forms.Panel;
 using Control = System.Windows.Forms.Control;
 using View = System.Windows.Forms.View;
 
-namespace ABPrintRevit
+namespace ABExportRevit
 {
     internal sealed class PrintForm : Form
     {
@@ -30,7 +31,11 @@ namespace ABPrintRevit
 
         private readonly UIApplication _ui;
         private List<Document> _docs;
-        public static PrintForm Current;
+        public static readonly PrintForm[] Open = new PrintForm[2];   // the PDF Print window, the Export CAD window
+        private readonly ExportMode _mode;
+        private bool Cad => _mode == ExportMode.Cad;
+        private string Ext => Cad ? ".dwg" : ".pdf";
+        private string Kind => Cad ? "DWG" : "PDF";
         private readonly Runner _run = new Runner();
         private readonly TreeView _tree = new TreeView();
         private readonly TextBox _search = new TextBox();
@@ -44,14 +49,15 @@ namespace ABPrintRevit
         private const int NumCol = 2, NameCol = 3, BmCol = 5;   // the cells typed by hand (in the delivery only)
         private readonly List<string> _order = new List<string>(); // the order of the projects on the left (dragged by hand)
 
-        public PrintForm(UIApplication ui)
+        public PrintForm(UIApplication ui, ExportMode mode)
         {
-            _ui = ui;
+            _ui = ui; _mode = mode;
             _docs = OpenDocs(ui);
             ShowInTaskbar = true; MinimizeBox = true;
-            FormClosed += (s, e) => { if (Current == this) Current = null; };
+            FormClosed += (s, e) => { if (Open[(int)_mode] == this) Open[(int)_mode] = null; Shared.Changed -= OnShared; };
+            Shared.Changed += OnShared;
 
-            Text = "AB PRINT - PDF Print";
+            Text = "AB EXPORT - " + (Cad ? "Export CAD" : "PDF Print");
             // fits the screen (the buttons at the bottom were below the taskbar)
             Rectangle wa = Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
             Size = new Size(Math.Min(1200, wa.Width - 40), Math.Min(800, wa.Height - 30));
@@ -63,7 +69,7 @@ namespace ABPrintRevit
             Brand.SetIcon(this);
 
             // header: the AB Bridges bar with the Dark switch
-            var head = new PagesHeader("PDF Print", "Sheets and files") { Active = 0 };
+            var head = new PagesHeader(Cad ? "Export CAD" : "PDF Print", "Sheets and files") { Active = 0 };
 
             // left: open projects and their sheets
             var left = Card("Open projects", out Panel lb);
@@ -82,7 +88,7 @@ namespace ABPrintRevit
             var lbtn = new WrapRow { BackColor = Color.White };
             lbtn.Controls.Add(Btn("Add checked  ›", (s, e) => AddChecked(), 140, true));
             lbtn.Controls.Add(Btn("Add all of project", (s, e) => AddAllOfProject(), 150));
-            lbtn.Controls.Add(Btn("+ PDF files…", (s, e) => AddPdfs(), 120));
+            lbtn.Controls.Add(Btn("+ " + Kind + " files…", (s, e) => AddPdfs(), 120));
             lbtn.Controls.Add(Btn("Refresh", (s, e) => _run.Run(app => RefreshDocs(app)), 90));
             lbtn.Controls.Add(Btn("Uncheck all", (s, e) => { foreach (TreeNode n in _tree.Nodes) { n.Checked = false; foreach (TreeNode c in n.Nodes) c.Checked = false; } }, 110));
             lb.Controls.Add(_tree); lb.Controls.Add(_search); lb.Controls.Add(searchLbl); lb.Controls.Add(lbtn);
@@ -99,7 +105,7 @@ namespace ABPrintRevit
             };
 
             // right: the delivery in order
-            var right = Card("Delivery  (the order of the PDF)", out Panel rb);
+            var right = Card(Cad ? "Delivery  (one DWG for each line)" : "Delivery  (the order of the PDF)", out Panel rb);
             _list.View = View.Details; _list.FullRowSelect = true; _list.HideSelection = false;
             _list.BackColor = Color.White; _list.ForeColor = Color.Black; _list.BorderStyle = BorderStyle.None; _list.AllowDrop = true;
             _list.Columns.Add("#", 40); _list.Columns.Add("Project / file", 230); _list.Columns.Add("Sheet no.", 90); _list.Columns.Add("Name", 300); _list.Columns.Add("Size", 80);
@@ -141,7 +147,7 @@ namespace ABPrintRevit
             // the number of sheets of every model in the delivery, and the total
             _count.Height = 44; _count.ForeColor = Color.FromArgb(31, 58, 95); _count.BackColor = Color.FromArgb(234, 240, 248);
             _count.Padding = new Padding(8, 4, 8, 4); _count.Font = LinkTheme.Bold; _count.AutoEllipsis = true;
-            var hint = new Label { Height = 20, ForeColor = Muted, AutoEllipsis = true, Text = "Drag the rows up / down (or PDF files onto the list) · Del removes · double click Sheet no. / Name / Bookmark to change it (only in the PDF)" };
+            var hint = new Label { Height = 20, ForeColor = Muted, AutoEllipsis = true, Text = "Drag the rows up / down (or " + Kind + " files onto the list) · Del removes · double click Sheet no. / Name / Bookmark to change it (only in the export, not in Revit)" };
             rb.Controls.Add(_list); rb.Controls.Add(_count); rb.Controls.Add(rbtn); rb.Controls.Add(hint);
             rb.Layout += (s, e) =>
             {
@@ -164,22 +170,22 @@ namespace ABPrintRevit
             Lbl(ob, "Folder", 0, 4); Fld(ob, _folder, 80, 0, 520);
             var br = Btn("Browse…", (s, e) => { using (var d = new FolderBrowserDialog { SelectedPath = _folder.Text }) if (d.ShowDialog(this) == DialogResult.OK) _folder.Text = d.SelectedPath; }, 90);
             br.Location = new Point(608, -1); ob.Controls.Add(br);
-            Lbl(ob, "File name", 0, 36); Fld(ob, _file, 80, 32, 520);
+            var fileLbl = Lbl(ob, "File name", 0, 36); Fld(ob, _file, 80, 32, 520);
             var pdfLbl = new Label { Text = ".pdf", Location = new Point(606, 36), AutoSize = true, ForeColor = Muted };
             ob.Controls.Add(pdfLbl);
             // the naming convention of the bookmarks: the formula here, Edit… opens its window
-            Lbl(ob, "Naming", 0, 68); Fld(ob, _namePrev, 80, 64, 520);
+            var nameLbl = Lbl(ob, "Naming", 0, 68); Fld(ob, _namePrev, 80, 64, 520);
             _namePrev.ReadOnly = true; _namePrev.Text = Naming.Formula(Naming.Parts);
             var ed = Btn("Edit…", (s, e) => EditNaming(), 90);
             ed.Location = new Point(608, 63); ob.Controls.Add(ed);
             Chk(ob, _one, "Combined sheets", 720, 0, true);
             Chk(ob, _each, "A PDF for each sheet / file", 720, 24, false);
             Chk(ob, _open, "Open the folder after", 720, 48, true);
-            var setLbl = new Label { Text = "Print setting", Location = new Point(950, 4), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy };
+            var setLbl = new Label { Text = Cad ? "DWG setup" : "Print setting", Location = new Point(950, 4), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy };
             ob.Controls.Add(setLbl);
             _setup.Location = new Point(950, 24); _setup.Width = 180; _setup.DropDownStyle = ComboBoxStyle.DropDownList;
             _setup.BackColor = Color.White; _setup.ForeColor = Color.Black;
-            foreach (string n in Exporter.Setups(_docs)) _setup.Items.Add(n);
+            foreach (string n in SetupList()) _setup.Items.Add(n);
             _setup.SelectedIndex = 0;
             _setup.DropDownWidth = 320;
             ob.Controls.Add(_setup);
@@ -195,12 +201,19 @@ namespace ABPrintRevit
                 int sx = cx + 225;
                 setLbl.Left = sx; _setup.Left = sx; _setup.Width = Math.Max(140, W - sx - 4);
             };
+            // Export CAD: one DWG for each line, named by its bookmark - no file name, no combined file
+            if (Cad)
+            {
+                fileLbl.Visible = _file.Visible = pdfLbl.Visible = _one.Visible = _each.Visible = false;
+                _one.Checked = false; _each.Checked = true;
+                nameLbl.Top = 36; _namePrev.Top = 32; ed.Top = 31;
+            }
             foot.Controls.Add(out1);
 
             // bottom bar: the status and the green progress bar on the left, Close / Create PDF on the right
             var bar = new Panel { Dock = DockStyle.Bottom, Height = 54, BackColor = LinkTheme.Page };
             _status.AutoSize = false; _status.ForeColor = Muted;
-            _create = Btn("Create PDF  ›", (s, e) => Create(), 140, true);
+            _create = Btn(Cad ? "Export DWG  ›" : "Create PDF  ›", (s, e) => Create(), 140, true);
             _close = Btn("Close", (s, e) => Close(), 90);
             bar.Controls.Add(_status); bar.Controls.Add(_bar); bar.Controls.Add(_create); bar.Controls.Add(_close);
             bar.Layout += (s, e) =>
@@ -239,7 +252,21 @@ namespace ABPrintRevit
             b.Click += click;
             return b;
         }
-        private static void Lbl(Control p, string t, int x, int y) => p.Controls.Add(new Label { Text = t, Location = new Point(x, y), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy });
+        private static Label Lbl(Control p, string t, int x, int y)
+        {
+            var l = new Label { Text = t, Location = new Point(x, y), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy };
+            p.Controls.Add(l);
+            return l;
+        }
+
+        private List<string> SetupList() => Cad ? Exporter.DwgSetups(_docs) : Exporter.Setups(_docs);
+
+        // the other window changed a number / name / bookmark (reauto: the bookmarks were made again)
+        private void OnShared(object from, bool reauto)
+        {
+            if (from == this || IsDisposed) return;
+            try { foreach (ListViewItem lv in _list.Items) { if (reauto) ReAuto(lv); else MarkLook(lv); } } catch { }
+        }
         private static void Fld(Control p, TextBox tb, int x, int y, int w)
         {
             tb.Location = new Point(x, y); tb.Width = w; tb.BackColor = Color.White; tb.ForeColor = Color.Black; tb.BorderStyle = BorderStyle.FixedSingle;
@@ -260,7 +287,7 @@ namespace ABPrintRevit
             _docs = Ordered(OpenDocs(app));
             object sel = _setup.SelectedItem;
             _setup.Items.Clear();
-            foreach (string n in Exporter.Setups(_docs)) _setup.Items.Add(n);
+            foreach (string n in SetupList()) _setup.Items.Add(n);
             _setup.SelectedItem = sel != null && _setup.Items.Contains(sel) ? sel : _setup.Items[0];
             FillTree();
             MarkClosed();
@@ -343,12 +370,12 @@ namespace ABPrintRevit
 
         private void AddPdfs()
         {
-            using (var d = new OpenFileDialog { Filter = "PDF files (*.pdf)|*.pdf", Multiselect = true, Title = "PDF files to add to the delivery" })
+            using (var d = new OpenFileDialog { Filter = Kind + " files (*" + Ext + ")|*" + Ext, Multiselect = true, Title = Kind + " files to add to the delivery" })
                 if (d.ShowDialog(this) == DialogResult.OK) AddFiles(d.FileNames);
         }
 
         private void AddFiles(IEnumerable<string> files) =>
-            AddItems(files.Where(f => f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) && File.Exists(f)).Select(f => new Item { PdfPath = f, Size = Exporter.PagesText(f) }));
+            AddItems(files.Where(f => f.EndsWith(Ext, StringComparison.OrdinalIgnoreCase) && File.Exists(f)).Select(f => new Item { PdfPath = f, Size = Exporter.FileSize(f) }));
 
         // ---------------------------------------------------------------- right: the delivery
         private void AddItems(IEnumerable<Item> items, int at = -1)
@@ -387,7 +414,7 @@ namespace ABPrintRevit
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 var files = (string[])e.Data.GetData(DataFormats.FileDrop);
-                AddItems(files.Where(f => f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) && File.Exists(f)).Select(f => new Item { PdfPath = f, Size = Exporter.PagesText(f) }), at);
+                AddItems(files.Where(f => f.EndsWith(Ext, StringComparison.OrdinalIgnoreCase) && File.Exists(f)).Select(f => new Item { PdfPath = f, Size = Exporter.FileSize(f) }), at);
                 return;
             }
             var moving = e.Data.GetData(typeof(List<ListViewItem>)) as List<ListViewItem>;
@@ -443,11 +470,11 @@ namespace ABPrintRevit
             int pdfPages = items.Where(x => x.IsPdf).Sum(x => { int n; return int.TryParse((x.Size ?? "").Split(' ')[0], out n) ? n : 0; });
             // sheets of every model (in the order they come in the delivery) and the total
             var per = items.Where(x => !x.IsPdf).GroupBy(x => x.Project).Select(g => $"{g.Key}: {g.Count()}");
-            string line1 = string.Join("    ·    ", per.Concat(pdfs > 0 ? new[] { $"PDF files: {pdfs} ({pdfPages} pages)" } : new string[0]));
+            string line1 = string.Join("    ·    ", per.Concat(pdfs > 0 ? new[] { Cad ? $"DWG files: {pdfs}" : $"PDF files: {pdfs} ({pdfPages} pages)" } : new string[0]));
             _count.Text = items.Count == 0 ? "Nothing in the delivery yet." :
-                line1 + "\r\n" + $"TOTAL:  {sheets} sheet(s)" + (pdfs > 0 ? $"  +  {pdfs} PDF file(s)  =  {sheets + pdfPages} page(s)" : "");
-            Say(items.Count == 0 ? "Tick sheets on the left and Add, or add PDF files - then put them in order and Create PDF."
-                                 : $"{sheets} sheet(s) · {pdfs} PDF file(s) in the delivery");
+                line1 + "\r\n" + $"TOTAL:  {sheets} sheet(s)" + (pdfs > 0 ? (Cad ? $"  +  {pdfs} DWG file(s)  =  {sheets + pdfs} file(s)" : $"  +  {pdfs} PDF file(s)  =  {sheets + pdfPages} page(s)") : "");
+            Say(items.Count == 0 ? $"Tick sheets on the left and Add, or add {Kind} files - then put them in order and {(Cad ? "Export DWG" : "Create PDF")}."
+                                 : $"{sheets} sheet(s) · {pdfs} {Kind} file(s) in the delivery");
         }
 
         private void Say(string s) { _status.Text = s; _status.Refresh(); }
@@ -455,7 +482,7 @@ namespace ABPrintRevit
         private void SaveSet()
         {
             if (_list.Items.Count == 0) return;
-            using (var d = new SaveFileDialog { Filter = "AB PRINT set (*.abprint)|*.abprint", FileName = _file.Text + ".abprint", InitialDirectory = _folder.Text })
+            using (var d = new SaveFileDialog { Filter = "AB EXPORT set (*.abexport)|*.abexport", FileName = _file.Text + ".abexport", InitialDirectory = _folder.Text })
                 if (d.ShowDialog(this) == DialogResult.OK)
                 {
                     Exporter.SaveSet(d.FileName, _list.Items.Cast<ListViewItem>().Select(x => (Item)x.Tag));
@@ -465,13 +492,16 @@ namespace ABPrintRevit
 
         private void LoadSet()
         {
-            using (var d = new OpenFileDialog { Filter = "AB PRINT set (*.abprint)|*.abprint", InitialDirectory = _folder.Text })
+            using (var d = new OpenFileDialog { Filter = "AB EXPORT set (*.abexport;*.abprint)|*.abexport;*.abprint", InitialDirectory = _folder.Text })
             {
                 if (d.ShowDialog(this) != DialogResult.OK) return;
                 var missing = new List<string>();
                 var items = Exporter.LoadSet(d.FileName, _docs, missing);
+                // files of the other kind (a PDF in Export CAD, a DWG in PDF Print) are left out
+                foreach (var x in items.Where(x => x.IsPdf && !x.PdfPath.EndsWith(Ext, StringComparison.OrdinalIgnoreCase)).ToList()) { missing.Add(x.PdfPath + " (not a " + Kind + " file)"); items.Remove(x); }
                 _list.Items.Clear();
                 AddItems(items);
+                Shared.Touch(this, false);
                 _file.Text = Path.GetFileNameWithoutExtension(d.FileName);
                 if (missing.Count > 0) MessageBox.Show(this, "Not found (left out):\n" + string.Join("\n", missing.Take(30)), Text);
             }
@@ -536,6 +566,7 @@ namespace ABPrintRevit
             else it.Bookmark = t.Length == 0 || t == it.Auto ? null : t;      // empty: back to the naming convention
             MarkLook(lv);
             if (_editCol == NumCol) Renumber();
+            Shared.Touch(this, false);
         }
 
         // Reset: every line as it came (number and name from Revit / the file name, bookmark from the naming convention)
@@ -543,7 +574,7 @@ namespace ABPrintRevit
         {
             EndEdit(false);
             if (_list.Items.Count == 0) return;
-            if (MessageBox.Show(this, "Put every line back as it came?\n(Sheet no. and Name from Revit, Bookmark from the naming convention)", "AB PRINT", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            if (MessageBox.Show(this, "Put every line back as it came?\n(Sheet no. and Name from Revit, Bookmark from the naming convention)", "AB EXPORT", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             foreach (ListViewItem lv in _list.Items)
             {
                 var it = (Item)lv.Tag;
@@ -551,6 +582,7 @@ namespace ABPrintRevit
                 ReAuto(lv);
             }
             Say("Every line is back as it came.");
+            Shared.Touch(this, true);
         }
 
         private void ReAuto(ListViewItem lv)
@@ -574,6 +606,7 @@ namespace ABPrintRevit
             }
             _namePrev.Text = Naming.Formula(Naming.Parts);
             foreach (ListViewItem lv in _list.Items) { ((Item)lv.Tag).Bookmark = null; ReAuto(lv); }
+            Shared.Touch(this, true);
             Say("Naming convention saved - every bookmark made again: " + _namePrev.Text);
         }
 
@@ -585,6 +618,7 @@ namespace ABPrintRevit
             MarkClosed();
             var items = _list.Items.Cast<ListViewItem>().Select(x => (Item)x.Tag).ToList();
             if (items.Count == 0) { Say("The delivery is empty."); return; }
+            if (Cad) { ExportCadNow(items); return; }
             if (!_one.Checked && !_each.Checked) { Say("Tick \"Combined sheets\" or \"A PDF for each sheet\"."); return; }
             string folder = _folder.Text.Trim();
             try { Directory.CreateDirectory(folder); } catch { Say("The output folder is not valid."); return; }
@@ -595,11 +629,12 @@ namespace ABPrintRevit
             string setup = (string)_setup.SelectedItem;
             Exporter.Notes.Clear();
 
-            string tmp = Path.Combine(Path.GetTempPath(), "ABPrint_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            string tmp = Path.Combine(Path.GetTempPath(), "ABExport_" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(tmp);
             var parts = new List<string>();
             var marks = new List<string>();      // the bookmark of every part in the combined PDF
             var failed = new List<string>();
+            var used = new HashSet<string>();    // the names of the files for each sheet (no two the same)
             // the window stays in front while printing: the line being printed is marked, a printed one turns green,
             // one that failed red; the green bar runs to 100 %
             Cursor = Cursors.WaitCursor; Busy(true);
@@ -627,7 +662,8 @@ namespace ABPrintRevit
                         row.ForeColor = DarkMode.Dark ? Color.White : Color.FromArgb(20, 90, 40);
                         if (_each.Checked)
                         {
-                            string each = Path.Combine(folder, Exporter.Safe($"{i + 1:00} - " + (it.ShowNumber + " - " + it.ShowName).Trim(' ', '-')) + ".pdf");
+                            // a PDF for each sheet: named by its bookmark
+                            string each = Path.Combine(folder, Exporter.Unique(used, Exporter.Safe(it.Mark)) + ".pdf");
                             File.Copy(part, each, true);
                         }
                     }
@@ -651,11 +687,71 @@ namespace ABPrintRevit
                 if (Exporter.Notes.Count > 0) msg += "\n\n" + string.Join("\n", Exporter.Notes);
                 Say(failed.Count == 0 ? "Done." : $"Done - {failed.Count} not printed.");
                 Busy(false); Cursor = Cursors.Default;
-                MessageBox.Show(this, msg, "AB PRINT");
+                MessageBox.Show(this, msg, "AB EXPORT");
                 if (_open.Checked)
                     try { Process.Start("explorer.exe", _one.Checked ? "/select,\"" + combined + "\"" : "\"" + folder + "\""); } catch { }
             }
-            catch (Exception ex) { Busy(false); Cursor = Cursors.Default; MessageBox.Show(this, "Could not make the PDF: " + ex.Message, "AB PRINT"); Say("Failed."); }
+            catch (Exception ex) { Busy(false); Cursor = Cursors.Default; MessageBox.Show(this, "Could not make the PDF: " + ex.Message, "AB EXPORT"); Say("Failed."); }
+            finally
+            {
+                Busy(false); Cursor = Cursors.Default;
+                try { Directory.Delete(tmp, true); } catch { }
+            }
+        }
+
+        // ---------------------------------------------------------------- Export CAD: one DWG for each line, named by its bookmark
+        private void ExportCadNow(List<Item> items)
+        {
+            string folder = _folder.Text.Trim();
+            try { Directory.CreateDirectory(folder); } catch { Say("The output folder is not valid."); return; }
+            string setup = (string)_setup.SelectedItem;
+            Exporter.Notes.Clear();
+            string tmp = Path.Combine(Path.GetTempPath(), "ABExport_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(tmp);
+            var used = new HashSet<string>();
+            var failed = new List<string>();
+            int made = 0;
+            Cursor = Cursors.WaitCursor; Busy(true);
+            foreach (ListViewItem lv in _list.Items) { lv.BackColor = _list.BackColor; lv.ForeColor = ((Item)lv.Tag).IsPdf ? Color.FromArgb(178, 34, 34) : _list.ForeColor; lv.UseItemStyleForSubItems = true; }
+            _bar.Value = 0;
+            try
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    Item it = items[i];
+                    ListViewItem row = _list.Items[i];
+                    row.BackColor = DarkMode.Dark ? Color.FromArgb(70, 64, 30) : Color.FromArgb(255, 244, 200);
+                    row.EnsureVisible();
+                    Say($"Exporting {i + 1} / {items.Count}  -  {it.Mark}");
+                    Pump();
+                    try
+                    {
+                        if (!Alive(it)) throw new Exception("the project is closed");
+                        string src = it.IsPdf ? it.PdfPath : Exporter.ExportDwg(it.Doc, it.Sheet, tmp, setup);
+                        string dst = Path.Combine(folder, Exporter.Unique(used, Exporter.Safe(it.Mark)) + ".dwg");
+                        File.Copy(src, dst, true);
+                        made++;
+                        row.BackColor = DarkMode.Dark ? Color.FromArgb(30, 92, 50) : Color.FromArgb(200, 240, 205);
+                        row.ForeColor = DarkMode.Dark ? Color.White : Color.FromArgb(20, 90, 40);
+                    }
+                    catch (Exception ex)
+                    {
+                        failed.Add((it.IsPdf ? it.PdfPath : it.Project + " : " + it.Number) + "  -  " + ex.Message);
+                        row.BackColor = DarkMode.Dark ? Color.FromArgb(110, 35, 35) : Color.FromArgb(250, 205, 205);
+                    }
+                    _bar.Value = (i + 1) * 100.0 / items.Count;
+                    Pump();
+                }
+                _bar.Value = 100; Pump();
+                string msg = $"{made} DWG file(s), one for each line\nin " + folder;
+                if (failed.Count > 0) msg += "\n\nNot exported:\n" + string.Join("\n", failed.Take(20));
+                if (Exporter.Notes.Count > 0) msg += "\n\n" + string.Join("\n", Exporter.Notes);
+                Say(failed.Count == 0 ? "Done." : $"Done - {failed.Count} not exported.");
+                Busy(false); Cursor = Cursors.Default;
+                MessageBox.Show(this, msg, "AB EXPORT");
+                if (_open.Checked) try { Process.Start("explorer.exe", "\"" + folder + "\""); } catch { }
+            }
+            catch (Exception ex) { Busy(false); Cursor = Cursors.Default; MessageBox.Show(this, "Could not export: " + ex.Message, "AB EXPORT"); Say("Failed."); }
             finally
             {
                 Busy(false); Cursor = Cursors.Default;
