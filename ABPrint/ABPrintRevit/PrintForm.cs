@@ -1,0 +1,428 @@
+// AB PRINT - PDF Print window: the sheets of every open project (left), the delivery in order (right), Create PDF.
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Windows.Forms;
+using Autodesk.Revit.DB;
+using Autodesk.Revit.UI;
+using Color = System.Drawing.Color;
+using Form = System.Windows.Forms.Form;
+using Point = System.Drawing.Point;
+using ComboBox = System.Windows.Forms.ComboBox;
+using TextBox = System.Windows.Forms.TextBox;
+using CheckBox = System.Windows.Forms.CheckBox;
+using Panel = System.Windows.Forms.Panel;
+using Control = System.Windows.Forms.Control;
+using View = System.Windows.Forms.View;
+
+namespace ABPrintRevit
+{
+    internal sealed class PrintForm : Form
+    {
+        private static readonly Color Navy = Color.FromArgb(31, 58, 95), Orange = Color.FromArgb(232, 119, 34),
+            Page = Color.FromArgb(22, 26, 32), CardC = Color.FromArgb(32, 37, 45), LineC = Color.FromArgb(60, 68, 80),
+            Ink = Color.FromArgb(230, 235, 242), Dim = Color.FromArgb(150, 160, 175), Field = Color.FromArgb(40, 46, 56);
+
+        private readonly UIApplication _ui;
+        private readonly List<Document> _docs;
+        private readonly TreeView _tree = new TreeView();
+        private readonly TextBox _search = new TextBox();
+        private readonly ListView _list = new ListView();
+        private readonly TextBox _folder = new TextBox(), _file = new TextBox();
+        private readonly CheckBox _one = new CheckBox(), _each = new CheckBox(), _open = new CheckBox();
+        private readonly ComboBox _setup = new ComboBox();
+        private readonly Label _status = new Label();
+        private const string DefaultSetup = "<Default - colour, sheet size>";
+
+        public PrintForm(UIApplication ui)
+        {
+            _ui = ui;
+            _docs = ui.Application.Documents.Cast<Document>().Where(d => !d.IsFamilyDocument && !d.IsLinked).ToList();
+
+            Text = "AB PRINT - PDF Print";
+            ClientSize = new Size(1180, 720);
+            MinimumSize = new Size(900, 560);
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Page; ForeColor = Ink; Font = new Font("Segoe UI", 9.5f);
+            KeyPreview = true;
+
+            // header
+            var head = new Panel { Dock = DockStyle.Top, Height = 52, BackColor = Navy };
+            var t1 = new Label { Text = "AB PRINT", Font = new Font("Segoe UI Semibold", 13f), ForeColor = Color.White, AutoSize = true, Location = new Point(16, 13) };
+            head.Controls.Add(t1);
+            head.Controls.Add(new Label { Text = "PDF Print  -  sheets of the open projects and PDF files, in one delivery", ForeColor = Color.FromArgb(175, 192, 214), AutoSize = true, Location = new Point(16 + TextRenderer.MeasureText("AB PRINT", t1.Font).Width + 14, 19) });
+
+            // left: open projects and their sheets
+            var left = Card("Open projects", out Panel lb);
+            _search.Dock = DockStyle.Top; _search.BackColor = Field; _search.ForeColor = Ink; _search.BorderStyle = BorderStyle.FixedSingle;
+            _search.TextChanged += (s, e) => FillTree();
+            var searchLbl = new Label { Dock = DockStyle.Top, Height = 20, Text = "Search (number or name):", ForeColor = Dim };
+            _tree.Dock = DockStyle.Fill; _tree.CheckBoxes = true; _tree.BackColor = CardC; _tree.ForeColor = Ink; _tree.BorderStyle = BorderStyle.None;
+            _tree.ItemHeight = 22; _tree.HideSelection = false; _tree.LineColor = LineC;
+            _tree.AfterCheck += (s, e) => { if (e.Action != TreeViewAction.Unknown && e.Node.Nodes.Count > 0) foreach (TreeNode n in e.Node.Nodes) n.Checked = e.Node.Checked; };
+            _tree.NodeMouseDoubleClick += (s, e) => { if (e.Node.Tag is Item it) AddItems(new[] { it }); };
+            var lbtn = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 84, BackColor = CardC, Padding = new Padding(0, 6, 0, 0) };
+            lbtn.Controls.Add(Btn("Add checked  ›", (s, e) => AddChecked(), 140, true));
+            lbtn.Controls.Add(Btn("Add all of project", (s, e) => AddAllOfProject(), 150));
+            lbtn.Controls.Add(Btn("+ PDF files…", (s, e) => AddPdfs(), 120));
+            lbtn.Controls.Add(Btn("Uncheck all", (s, e) => { foreach (TreeNode n in _tree.Nodes) { n.Checked = false; foreach (TreeNode c in n.Nodes) c.Checked = false; } }, 110));
+            lb.Controls.Add(_tree); lb.Controls.Add(_search); lb.Controls.Add(searchLbl); lb.Controls.Add(lbtn);
+
+            // right: the delivery in order
+            var right = Card("Delivery  (the order of the PDF)", out Panel rb);
+            _list.Dock = DockStyle.Fill; _list.View = View.Details; _list.FullRowSelect = true; _list.HideSelection = false;
+            _list.BackColor = CardC; _list.ForeColor = Ink; _list.BorderStyle = BorderStyle.None; _list.AllowDrop = true;
+            _list.Columns.Add("#", 40); _list.Columns.Add("Project / file", 230); _list.Columns.Add("Sheet no.", 90); _list.Columns.Add("Name", 300); _list.Columns.Add("Size", 80);
+            _list.ItemDrag += (s, e) => _list.DoDragDrop(_list.SelectedItems.Cast<ListViewItem>().ToList(), DragDropEffects.Move);
+            _list.DragEnter += ListDragOver; _list.DragOver += ListDragOver; _list.DragDrop += ListDragDrop;
+            _list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) RemoveSel(); };
+            var rbtn = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, BackColor = CardC, Padding = new Padding(0, 6, 0, 0) };
+            rbtn.Controls.Add(Btn("↑", (s, e) => MoveSel(-1), 40));
+            rbtn.Controls.Add(Btn("↓", (s, e) => MoveSel(1), 40));
+            rbtn.Controls.Add(Btn("Remove", (s, e) => RemoveSel(), 80));
+            rbtn.Controls.Add(Btn("Sort by project", (s, e) => SortBy(true), 120));
+            rbtn.Controls.Add(Btn("Sort by sheet no.", (s, e) => SortBy(false), 125));
+            rbtn.Controls.Add(Btn("Clear", (s, e) => { _list.Items.Clear(); Renumber(); }, 60));
+            rbtn.Controls.Add(Btn("Save set…", (s, e) => SaveSet(), 85));
+            rbtn.Controls.Add(Btn("Load set…", (s, e) => LoadSet(), 85));
+            rb.Controls.Add(_list); rb.Controls.Add(rbtn);
+            rb.Controls.Add(new Label { Dock = DockStyle.Top, Height = 20, ForeColor = Dim, Text = "Drag the rows up / down (or PDF files onto the list) · Del removes · double click a sheet on the left adds it" });
+
+            var split = new SplitContainer { Dock = DockStyle.Fill, BackColor = Page, SplitterWidth = 8 };
+            split.Panel1.Controls.Add(left); split.Panel2.Controls.Add(right);
+            split.Panel1.Padding = new Padding(12, 12, 0, 0); split.Panel2.Padding = new Padding(0, 12, 12, 0);
+            Shown += (s, e) => { try { split.SplitterDistance = (int)(split.Width * 0.38); } catch { } };
+
+            // bottom: output
+            var foot = new Panel { Dock = DockStyle.Bottom, Height = 132, BackColor = Page, Padding = new Padding(12) };
+            var out1 = Card("Output", out Panel ob); out1.Dock = DockStyle.Fill;
+            Lbl(ob, "Folder", 0, 4); Fld(ob, _folder, 70, 0, 520);
+            var br = Btn("Browse…", (s, e) => { using (var d = new FolderBrowserDialog { SelectedPath = _folder.Text }) if (d.ShowDialog(this) == DialogResult.OK) _folder.Text = d.SelectedPath; }, 90);
+            br.Location = new Point(598, -2); ob.Controls.Add(br);
+            Lbl(ob, "File name", 0, 36); Fld(ob, _file, 70, 32, 520);
+            ob.Controls.Add(new Label { Text = ".pdf", Location = new Point(596, 36), AutoSize = true, ForeColor = Dim });
+            Chk(ob, _one, "One PDF with everything", 720, 0, true);
+            Chk(ob, _each, "A PDF for each sheet / file", 720, 24, false);
+            Chk(ob, _open, "Open the folder after", 720, 48, true);
+            Lbl(ob, "PDF setup", 950, 4);
+            _setup.Location = new Point(950, 24); _setup.Width = 180; _setup.DropDownStyle = ComboBoxStyle.DropDownList;
+            _setup.BackColor = Field; _setup.ForeColor = Ink; _setup.FlatStyle = FlatStyle.Flat;
+            _setup.Items.Add(DefaultSetup);
+            foreach (string n in Exporter.Setups(_docs)) _setup.Items.Add(n);
+            _setup.SelectedIndex = 0;
+            ob.Controls.Add(_setup);
+            foot.Controls.Add(out1);
+
+            var bar = new Panel { Dock = DockStyle.Bottom, Height = 50, BackColor = Page };
+            _status.Location = new Point(14, 16); _status.AutoSize = false; _status.Size = new Size(800, 22); _status.ForeColor = Dim;
+            _status.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
+            var create = Btn("Create PDF  ›", (s, e) => Create(), 140, true);
+            var close = Btn("Close", (s, e) => Close(), 90);
+            bar.Controls.Add(_status); bar.Controls.Add(create); bar.Controls.Add(close);
+            bar.Layout += (s, e) => { create.Location = new Point(bar.Width - 154, 8); close.Location = new Point(bar.Width - 254, 8); };
+
+            Controls.Add(split); Controls.Add(foot); Controls.Add(bar); Controls.Add(head);
+
+            Document active = ui.ActiveUIDocument?.Document;
+            _folder.Text = active != null && !string.IsNullOrEmpty(active.PathName) ? Path.GetDirectoryName(active.PathName) : Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+            _file.Text = (active != null ? Exporter.Safe(active.Title) + " - " : "") + "Delivery " + DateTime.Now.ToString("yyyy-MM-dd");
+            FillTree();
+            Renumber();
+        }
+
+        // ---------------------------------------------------------------- looks
+        private static Panel Card(string title, out Panel body)
+        {
+            var c = new Panel { Dock = DockStyle.Fill, BackColor = CardC, Padding = new Padding(12, 34, 12, 10) };
+            c.Paint += (s, e) => { using (var p = new Pen(LineC)) e.Graphics.DrawRectangle(p, 0, 0, c.Width - 1, c.Height - 1); };
+            c.Controls.Add(new Label { Text = title, Font = new Font("Segoe UI Semibold", 10f), ForeColor = Color.White, AutoSize = true, Location = new Point(12, 9) });
+            body = new Panel { Dock = DockStyle.Fill, BackColor = CardC };
+            c.Controls.Add(body);
+            return c;
+        }
+
+        private static Button Btn(string text, EventHandler click, int w, bool primary = false)
+        {
+            var b = new Button { Text = text, Width = w, Height = 32, FlatStyle = FlatStyle.Flat, BackColor = primary ? Orange : Field, ForeColor = Color.White, Margin = new Padding(0, 0, 6, 6), Cursor = Cursors.Hand };
+            b.FlatAppearance.BorderColor = primary ? Orange : LineC;
+            b.Click += click;
+            return b;
+        }
+        private static void Lbl(Control p, string t, int x, int y) => p.Controls.Add(new Label { Text = t, Location = new Point(x, y), AutoSize = true, ForeColor = Dim });
+        private static void Fld(Control p, TextBox tb, int x, int y, int w)
+        {
+            tb.Location = new Point(x, y); tb.Width = w; tb.BackColor = Field; tb.ForeColor = Ink; tb.BorderStyle = BorderStyle.FixedSingle;
+            p.Controls.Add(tb);
+        }
+        private static void Chk(Control p, CheckBox c, string t, int x, int y, bool on)
+        {
+            c.Text = t; c.Location = new Point(x, y); c.AutoSize = true; c.Checked = on; c.ForeColor = Ink;
+            p.Controls.Add(c);
+        }
+
+        // ---------------------------------------------------------------- left: the open projects
+        private void FillTree()
+        {
+            string q = _search.Text.Trim();
+            _tree.BeginUpdate();
+            _tree.Nodes.Clear();
+            foreach (Document d in _docs)
+            {
+                var sheets = new FilteredElementCollector(d).OfClass(typeof(ViewSheet)).Cast<ViewSheet>()
+                    .Where(s => !s.IsPlaceholder && !s.IsTemplate)
+                    .OrderBy(s => s.SheetNumber, new NaturalCompare()).ToList();
+                var dn = new TreeNode($"{d.Title}   ({sheets.Count} sheets)") { Tag = d, NodeFont = new Font("Segoe UI Semibold", 9.5f) };
+                foreach (ViewSheet s in sheets)
+                {
+                    if (q.Length > 0 && s.SheetNumber.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0 && s.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    var it = new Item { Doc = d, Sheet = s, Size = Exporter.SizeOf(s) };
+                    dn.Nodes.Add(new TreeNode($"{s.SheetNumber}  {s.Name}   [{it.Size}]") { Tag = it });
+                }
+                _tree.Nodes.Add(dn);
+                if (q.Length > 0 || _docs.Count == 1) dn.Expand();
+            }
+            if (_docs.Count == 0) _tree.Nodes.Add(new TreeNode("No project is open."));
+            _tree.EndUpdate();
+        }
+
+        private void AddChecked()
+        {
+            var items = _tree.Nodes.Cast<TreeNode>().SelectMany(n => n.Nodes.Cast<TreeNode>()).Where(n => n.Checked).Select(n => n.Tag).OfType<Item>().ToList();
+            if (items.Count == 0) { Say("Tick sheets on the left first (or the project to tick all its sheets)."); return; }
+            AddItems(items);
+        }
+
+        private void AddAllOfProject()
+        {
+            TreeNode n = _tree.SelectedNode;
+            while (n?.Parent != null) n = n.Parent;
+            if (n == null && _tree.Nodes.Count == 1) n = _tree.Nodes[0];
+            if (n == null) { Say("Click a project on the left first."); return; }
+            AddItems(n.Nodes.Cast<TreeNode>().Select(x => x.Tag).OfType<Item>());
+        }
+
+        private void AddPdfs()
+        {
+            using (var d = new OpenFileDialog { Filter = "PDF files (*.pdf)|*.pdf", Multiselect = true, Title = "PDF files to add to the delivery" })
+                if (d.ShowDialog(this) == DialogResult.OK) AddFiles(d.FileNames);
+        }
+
+        private void AddFiles(IEnumerable<string> files) =>
+            AddItems(files.Where(f => f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) && File.Exists(f)).Select(f => new Item { PdfPath = f, Size = Exporter.PagesText(f) }));
+
+        // ---------------------------------------------------------------- right: the delivery
+        private void AddItems(IEnumerable<Item> items, int at = -1)
+        {
+            var have = new HashSet<string>(_list.Items.Cast<ListViewItem>().Select(x => ((Item)x.Tag).Key));
+            int added = 0, twice = 0;
+            foreach (Item it in items)
+            {
+                if (!have.Add(it.Key)) { twice++; continue; }
+                var lv = new ListViewItem(new[] { "", it.Project, it.Number, it.Name, it.Size }) { Tag = it };
+                if (it.IsPdf) lv.ForeColor = Color.FromArgb(255, 190, 120);
+                if (at >= 0 && at <= _list.Items.Count) _list.Items.Insert(at++, lv); else _list.Items.Add(lv);
+                added++;
+            }
+            Renumber();
+            if (twice > 0) Say($"{added} added · {twice} already in the delivery (not added twice).");
+        }
+
+        private void ListDragOver(object s, DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop)) { e.Effect = DragDropEffects.Copy; return; }
+            e.Effect = e.Data.GetDataPresent(typeof(List<ListViewItem>)) ? DragDropEffects.Move : DragDropEffects.None;
+            Point p = _list.PointToClient(new Point(e.X, e.Y));
+            var over = _list.GetItemAt(p.X, p.Y);
+            _list.InsertionMark.Index = over?.Index ?? -1;
+        }
+
+        private void ListDragDrop(object s, DragEventArgs e)
+        {
+            Point p = _list.PointToClient(new Point(e.X, e.Y));
+            var over = _list.GetItemAt(p.X, p.Y);
+            int at = over?.Index ?? _list.Items.Count;
+            _list.InsertionMark.Index = -1;
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                var files = (string[])e.Data.GetData(DataFormats.FileDrop);
+                AddItems(files.Where(f => f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) && File.Exists(f)).Select(f => new Item { PdfPath = f, Size = Exporter.PagesText(f) }), at);
+                return;
+            }
+            var moving = e.Data.GetData(typeof(List<ListViewItem>)) as List<ListViewItem>;
+            if (moving == null || moving.Count == 0) return;
+            if (over != null && moving.Contains(over)) return;
+            int before = moving.Count(m => m.Index < at);
+            foreach (var m in moving) _list.Items.Remove(m);
+            at = Math.Max(0, Math.Min(_list.Items.Count, at - before));
+            foreach (var m in moving) { _list.Items.Insert(at++, m); m.Selected = true; }
+            Renumber();
+        }
+
+        private void MoveSel(int dir)
+        {
+            var sel = _list.SelectedItems.Cast<ListViewItem>().OrderBy(x => x.Index).ToList();
+            if (sel.Count == 0) return;
+            if (dir < 0 && sel[0].Index == 0) return;
+            if (dir > 0 && sel[sel.Count - 1].Index == _list.Items.Count - 1) return;
+            if (dir > 0) sel.Reverse();
+            foreach (var it in sel) { int i = it.Index; _list.Items.RemoveAt(i); _list.Items.Insert(i + dir, it); it.Selected = true; }
+            Renumber();
+        }
+
+        private void RemoveSel()
+        {
+            foreach (ListViewItem it in _list.SelectedItems.Cast<ListViewItem>().ToList()) _list.Items.Remove(it);
+            Renumber();
+        }
+
+        // by project: the projects in the order they first appear, sheets by number inside; by sheet no.: all by number. PDF files stay in place.
+        private void SortBy(bool project)
+        {
+            var all = _list.Items.Cast<ListViewItem>().ToList();
+            var sheets = all.Where(x => !((Item)x.Tag).IsPdf).ToList();
+            var projOrder = sheets.Select(x => ((Item)x.Tag).Project).Distinct().ToList();
+            var cmp = new NaturalCompare();
+            var sorted = project
+                ? sheets.OrderBy(x => projOrder.IndexOf(((Item)x.Tag).Project)).ThenBy(x => ((Item)x.Tag).Number, cmp).ToList()
+                : sheets.OrderBy(x => ((Item)x.Tag).Number, cmp).ThenBy(x => ((Item)x.Tag).Project).ToList();
+            var result = new List<ListViewItem>();
+            int k = 0;
+            foreach (var x in all) result.Add(((Item)x.Tag).IsPdf ? x : sorted[k++]);
+            _list.Items.Clear(); _list.Items.AddRange(result.ToArray());
+            Renumber();
+        }
+
+        private void Renumber()
+        {
+            int sheets = 0, pdfs = 0;
+            for (int i = 0; i < _list.Items.Count; i++)
+            {
+                _list.Items[i].Text = (i + 1).ToString();
+                if (((Item)_list.Items[i].Tag).IsPdf) pdfs++; else sheets++;
+            }
+            Say(_list.Items.Count == 0 ? "Tick sheets on the left and Add, or add PDF files - then put them in order and Create PDF."
+                                       : $"{sheets} sheet(s) · {pdfs} PDF file(s) in the delivery");
+        }
+
+        private void Say(string s) { _status.Text = s; _status.Refresh(); }
+
+        private void SaveSet()
+        {
+            if (_list.Items.Count == 0) return;
+            using (var d = new SaveFileDialog { Filter = "AB PRINT set (*.abprint)|*.abprint", FileName = _file.Text + ".abprint", InitialDirectory = _folder.Text })
+                if (d.ShowDialog(this) == DialogResult.OK)
+                {
+                    Exporter.SaveSet(d.FileName, _list.Items.Cast<ListViewItem>().Select(x => (Item)x.Tag));
+                    Say("Set saved: " + d.FileName);
+                }
+        }
+
+        private void LoadSet()
+        {
+            using (var d = new OpenFileDialog { Filter = "AB PRINT set (*.abprint)|*.abprint", InitialDirectory = _folder.Text })
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                var missing = new List<string>();
+                var items = Exporter.LoadSet(d.FileName, _docs, missing);
+                _list.Items.Clear();
+                AddItems(items);
+                _file.Text = Path.GetFileNameWithoutExtension(d.FileName);
+                if (missing.Count > 0) MessageBox.Show(this, "Not found (left out):\n" + string.Join("\n", missing.Take(30)), Text);
+            }
+        }
+
+        // ---------------------------------------------------------------- Create PDF
+        private void Create()
+        {
+            var items = _list.Items.Cast<ListViewItem>().Select(x => (Item)x.Tag).ToList();
+            if (items.Count == 0) { Say("The delivery is empty."); return; }
+            if (!_one.Checked && !_each.Checked) { Say("Tick \"One PDF\" or \"A PDF for each sheet\"."); return; }
+            string folder = _folder.Text.Trim();
+            try { Directory.CreateDirectory(folder); } catch { Say("The output folder is not valid."); return; }
+            string name = Exporter.Safe(_file.Text.Trim().Length > 0 ? _file.Text.Trim() : "Delivery");
+            string combined = Path.Combine(folder, name + ".pdf");
+            if (_one.Checked && File.Exists(combined) &&
+                MessageBox.Show(this, name + ".pdf is already there. Replace it?", Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            string setup = _setup.SelectedIndex > 0 ? (string)_setup.SelectedItem : null;
+
+            string tmp = Path.Combine(Path.GetTempPath(), "ABPrint_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(tmp);
+            var parts = new List<string>();
+            var failed = new List<string>();
+            Cursor = Cursors.WaitCursor; Enabled = false;
+            try
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    Item it = items[i];
+                    Say($"{i + 1} / {items.Count}  -  {(it.IsPdf ? Path.GetFileName(it.PdfPath) : it.Number + " " + it.Name)}");
+                    System.Windows.Forms.Application.DoEvents();
+                    try
+                    {
+                        string part = it.IsPdf ? it.PdfPath
+                            : Exporter.ExportSheet(it.Doc, it.Sheet, tmp, $"{i + 1:000}_{Exporter.Safe(it.Number)}", setup);
+                        parts.Add(part);
+                        if (_each.Checked)
+                        {
+                            string each = Path.Combine(folder, Exporter.Safe($"{i + 1:00} - " + (it.IsPdf ? Path.GetFileNameWithoutExtension(it.PdfPath) : it.Number + " - " + it.Name)) + ".pdf");
+                            File.Copy(part, each, true);
+                        }
+                    }
+                    catch (Exception ex) { failed.Add((it.IsPdf ? it.PdfPath : it.Project + " : " + it.Number) + "  -  " + ex.Message); }
+                }
+                int pages = 0;
+                if (_one.Checked && parts.Count > 0)
+                {
+                    Say("Joining into one PDF…");
+                    pages = Exporter.Join(parts, combined);
+                }
+                string msg = (_one.Checked ? $"{name}.pdf  -  {pages} page(s)\n" : "") + (_each.Checked ? $"{parts.Count} PDF file(s), one for each line\n" : "") + "in " + folder;
+                if (failed.Count > 0) msg += "\n\nNot printed:\n" + string.Join("\n", failed.Take(20));
+                Say(failed.Count == 0 ? "Done." : $"Done - {failed.Count} not printed.");
+                Enabled = true; Cursor = Cursors.Default;
+                MessageBox.Show(this, msg, "AB PRINT");
+                if (_open.Checked)
+                    try { Process.Start("explorer.exe", _one.Checked ? "/select,\"" + combined + "\"" : "\"" + folder + "\""); } catch { }
+            }
+            catch (Exception ex) { Enabled = true; Cursor = Cursors.Default; MessageBox.Show(this, "Could not make the PDF: " + ex.Message, "AB PRINT"); Say("Failed."); }
+            finally
+            {
+                Enabled = true; Cursor = Cursors.Default;
+                try { Directory.Delete(tmp, true); } catch { }
+            }
+        }
+    }
+
+    // A1-101 < A1-102 < A1-1010 (numbers inside compared as numbers)
+    internal sealed class NaturalCompare : IComparer<string>
+    {
+        public int Compare(string a, string b)
+        {
+            a = a ?? ""; b = b ?? "";
+            int i = 0, j = 0;
+            while (i < a.Length && j < b.Length)
+            {
+                if (char.IsDigit(a[i]) && char.IsDigit(b[j]))
+                {
+                    int si = i, sj = j;
+                    while (i < a.Length && char.IsDigit(a[i])) i++;
+                    while (j < b.Length && char.IsDigit(b[j])) j++;
+                    string na = a.Substring(si, i - si).TrimStart('0'), nb = b.Substring(sj, j - sj).TrimStart('0');
+                    if (na.Length != nb.Length) return na.Length.CompareTo(nb.Length);
+                    int c = string.CompareOrdinal(na, nb);
+                    if (c != 0) return c;
+                }
+                else
+                {
+                    int c = char.ToUpperInvariant(a[i]).CompareTo(char.ToUpperInvariant(b[j]));
+                    if (c != 0) return c;
+                    i++; j++;
+                }
+            }
+            return (a.Length - i).CompareTo(b.Length - j);
+        }
+    }
+}

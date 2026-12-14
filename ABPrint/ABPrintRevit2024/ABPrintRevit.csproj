@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    AB PRINT for Revit 2024 (.NET Framework 4.8) - same code as the Revit 2025 version.
+    The Revit 2024 API comes from NuGet (Nice3point.Revit.Api 2024).
+    Installs to %APPDATA%\Autodesk\Revit\Addins\2024 (ABPrint.addin + ABPrint folder).
+  -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <AssemblyName>ABPrintRevit</AssemblyName>
+    <RootNamespace>ABPrintRevit</RootNamespace>
+    <Version>1.0.0</Version>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <RevitVersion>2024</RevitVersion>
+    <NoWarn>$(NoWarn);MSB3277;CA1416;NU1701;CS0618</NoWarn>
+    <AddinDir>$(APPDATA)\Autodesk\Revit\Addins\$(RevitVersion)</AddinDir>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="2024.*" ExcludeAssets="runtime" />
+    <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="2024.*" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="PDFsharp" Version="6.1.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="System.Xaml" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="PresentationCore" />
+  </ItemGroup>
+  <Target Name="DeployAddin" AfterTargets="Build">
+    <ItemGroup><OutDlls Include="$(TargetDir)*.dll" /></ItemGroup>
+    <Copy SourceFiles="ABPrint.addin" DestinationFolder="$(AddinDir)" ContinueOnError="true" />
+    <Copy SourceFiles="@(OutDlls)" DestinationFolder="$(AddinDir)\ABPrint" ContinueOnError="true" />
+    <Message Importance="high" Text="AB PRINT for Revit $(RevitVersion) installed to $(AddinDir)" />
+  </Target>
+</Project>
