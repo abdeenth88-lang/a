@@ -28,6 +28,10 @@
     <Reference Include="RevitAPIUI"><HintPath>$(RevitPath)\RevitAPIUI.dll</HintPath><Private>false</Private></Reference>
     <PackageReference Include="PDFsharp" Version="6.1.1" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="AB_logo_256.png" />
+    <EmbeddedResource Include="AB.ico" />
+  </ItemGroup>
   <Target Name="DeployAddin" AfterTargets="Build">
     <ItemGroup><OutDlls Include="$(TargetDir)*.dll;$(TargetDir)*.deps.json" /></ItemGroup>
     <Copy SourceFiles="ABPrint.addin" DestinationFolder="$(AddinDir)" ContinueOnError="true" />

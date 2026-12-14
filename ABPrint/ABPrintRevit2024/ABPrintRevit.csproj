@@ -33,6 +33,10 @@
     <Reference Include="WindowsBase" />
     <Reference Include="PresentationCore" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="AB_logo_256.png" />
+    <EmbeddedResource Include="AB.ico" />
+  </ItemGroup>
   <Target Name="DeployAddin" AfterTargets="Build">
     <ItemGroup><OutDlls Include="$(TargetDir)*.dll" /></ItemGroup>
     <Copy SourceFiles="ABPrint.addin" DestinationFolder="$(AddinDir)" ContinueOnError="true" />
