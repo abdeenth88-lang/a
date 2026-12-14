@@ -84,6 +84,21 @@ namespace ABExportRevit
             HideUnreferencedViewTags = true
         };
 
+        // the open projects: a setting made in one project is used for the sheets of the others too
+        // (read from the project that has it; nothing is added to the other projects)
+        public static List<Document> All = new List<Document>();
+
+        private static IEnumerable<Document> DocsFor(Document doc)
+        {
+            yield return doc;
+            foreach (Document d in All.ToList())
+            {
+                bool ok = false;
+                try { ok = d != null && d.IsValidObject && !d.Equals(doc); } catch { }
+                if (ok) yield return d;
+            }
+        }
+
         private static PDFExportOptions Options(Document doc, string choice)
         {
             if (string.IsNullOrEmpty(choice) || choice == SheetSize) return SheetSizeOptions();
@@ -92,9 +107,12 @@ namespace ABExportRevit
                 if (choice.StartsWith(PdfPrefix))
                 {
                     string n = choice.Substring(PdfPrefix.Length);
-                    var st = new FilteredElementCollector(doc).OfClass(typeof(ExportPDFSettings)).Cast<ExportPDFSettings>()
-                        .FirstOrDefault(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase));
-                    if (st != null) return st.GetOptions();
+                    foreach (Document d in DocsFor(doc))
+                    {
+                        var st = new FilteredElementCollector(d).OfClass(typeof(ExportPDFSettings)).Cast<ExportPDFSettings>()
+                            .FirstOrDefault(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase));
+                        if (st != null) return st.GetOptions();
+                    }
                     Note(doc, choice);
                     return SheetSizeOptions();
                 }
@@ -103,8 +121,12 @@ namespace ABExportRevit
                 else if (choice.StartsWith(PrintPrefix))
                 {
                     string n = choice.Substring(PrintPrefix.Length);
-                    ps = new FilteredElementCollector(doc).OfClass(typeof(PrintSetting)).Cast<PrintSetting>()
-                        .FirstOrDefault(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase));
+                    foreach (Document d in DocsFor(doc))
+                    {
+                        ps = new FilteredElementCollector(d).OfClass(typeof(PrintSetting)).Cast<PrintSetting>()
+                            .FirstOrDefault(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase));
+                        if (ps != null) break;
+                    }
                 }
                 if (ps == null) { Note(doc, choice); return SheetSizeOptions(); }
                 return FromPrint(ps.PrintParameters);
@@ -235,15 +257,19 @@ namespace ABExportRevit
             DWGExportOptions o = null;
             if (!string.IsNullOrEmpty(setup) && setup != DwgDefault)
             {
-                try { o = DWGExportOptions.GetPredefinedOptions(doc, setup); } catch { }
-                if (o == null)
-                    try
-                    {
-                        var st = new FilteredElementCollector(doc).OfClass(typeof(ExportDWGSettings)).Cast<ExportDWGSettings>()
-                            .FirstOrDefault(x => string.Equals(x.Name, setup, StringComparison.OrdinalIgnoreCase));
-                        if (st != null) o = st.GetDWGExportOptions();
-                    }
-                    catch { }
+                foreach (Document d in DocsFor(doc))
+                {
+                    try { o = DWGExportOptions.GetPredefinedOptions(d, setup); } catch { }
+                    if (o == null)
+                        try
+                        {
+                            var st = new FilteredElementCollector(d).OfClass(typeof(ExportDWGSettings)).Cast<ExportDWGSettings>()
+                                .FirstOrDefault(x => string.Equals(x.Name, setup, StringComparison.OrdinalIgnoreCase));
+                            if (st != null) o = st.GetDWGExportOptions();
+                        }
+                        catch { }
+                    if (o != null) break;
+                }
                 if (o == null) Note(doc, setup, "the Revit default used");
             }
             if (o == null) o = new DWGExportOptions();

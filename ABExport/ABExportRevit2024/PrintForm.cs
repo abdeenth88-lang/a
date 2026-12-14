@@ -56,6 +56,7 @@ namespace ABExportRevit
             ShowInTaskbar = true; MinimizeBox = true;
             FormClosed += (s, e) => { if (Open[(int)_mode] == this) Open[(int)_mode] = null; Shared.Changed -= OnShared; };
             Shared.Changed += OnShared;
+            Activated += (s, e) => { if (_setupOpen) { _setupOpen = false; _run.Run(app => ReadSetups(app)); } };
 
             Text = "AB EXPORT - " + (Cad ? "Export CAD" : "PDF Print");
             // fits the screen (the buttons at the bottom were below the taskbar)
@@ -183,6 +184,9 @@ namespace ABExportRevit
             Chk(ob, _open, "Open the folder after", 720, 48, true);
             var setLbl = new Label { Text = Cad ? "DWG setup" : "Print setting", Location = new Point(950, 4), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy };
             ob.Controls.Add(setLbl);
+            // Setup…: Revit's own window (Modify DWG/DXF Export Setup, or Print Setup) for the project in front
+            var setBtn = Btn("Setup…", (s, e) => OpenRevitSetup(), 70);
+            ob.Controls.Add(setBtn);
             _setup.Location = new Point(950, 24); _setup.Width = 180; _setup.DropDownStyle = ComboBoxStyle.DropDownList;
             _setup.BackColor = Color.White; _setup.ForeColor = Color.Black;
             foreach (string n in SetupList()) _setup.Items.Add(n);
@@ -199,7 +203,8 @@ namespace ABExportRevit
                 int cx = Math.Max(br.Right + 16, W - rightW + 10);
                 _one.Left = cx; _each.Left = cx; _open.Left = cx;
                 int sx = cx + 225;
-                setLbl.Left = sx; _setup.Left = sx; _setup.Width = Math.Max(140, W - sx - 4);
+                setLbl.Left = sx; _setup.Left = sx; _setup.Width = Math.Max(120, W - sx - 4 - 76);
+                setBtn.Location = new Point(_setup.Right + 6, 22);
             };
             // Export CAD: one DWG for each line, named by its bookmark - no file name, no combined file
             if (Cad)
@@ -260,6 +265,47 @@ namespace ABExportRevit
         }
 
         private List<string> SetupList() => Cad ? Exporter.DwgSetups(_docs) : Exporter.Setups(_docs);
+
+        // ---- Revit's setup window; when it is closed (this window comes to the front again) the list is read again
+        private bool _setupOpen;
+
+        private void OpenRevitSetup()
+        {
+            _run.Run(app =>
+            {
+                if (app.ActiveUIDocument == null || app.ActiveUIDocument.Document.IsFamilyDocument) { Say("Open a project in front first (the setup is made in it)."); return; }
+                string[] want = Cad ? new[] { "ExportSetupsDWGDXF", "ExportSetupDWG", "ExportOptionsDWG" } : new[] { "PrintSetup", "PrinterSetup" };
+                PostableCommand? pc = null;
+                foreach (string n in Enum.GetNames(typeof(PostableCommand)))
+                {
+                    string k = n.Replace("_", "");
+                    if (want.Any(w => k.Equals(w, StringComparison.OrdinalIgnoreCase))) { pc = (PostableCommand)Enum.Parse(typeof(PostableCommand), n); break; }
+                }
+                if (pc == null && Cad)   // another name in this Revit: the command with Export, Setup and DWG in it
+                    foreach (string n in Enum.GetNames(typeof(PostableCommand)))
+                        if (n.IndexOf("Setup", StringComparison.OrdinalIgnoreCase) >= 0 && n.IndexOf("DWG", StringComparison.OrdinalIgnoreCase) >= 0) { pc = (PostableCommand)Enum.Parse(typeof(PostableCommand), n); break; }
+                if (pc == null) { Say("This Revit has no command for that window - open it from Revit (" + (Cad ? "File > Export > Export Setups DWG/DXF" : "File > Print > Setup") + ")."); return; }
+                try
+                {
+                    app.PostCommand(RevitCommandId.LookupPostableCommandId(pc.Value));
+                    _setupOpen = true;
+                    Say("The setup window of " + app.ActiveUIDocument.Document.Title + " - when you close it, the list is read again.");
+                }
+                catch (Exception ex) { Say("Could not open it: " + ex.Message); }
+            });
+        }
+
+        private void ReadSetups(UIApplication app)
+        {
+            _docs = Ordered(OpenDocs(app));
+            var before = new HashSet<string>(_setup.Items.Cast<string>());
+            object sel = _setup.SelectedItem;
+            _setup.Items.Clear();
+            foreach (string n in SetupList()) _setup.Items.Add(n);
+            string added = _setup.Items.Cast<string>().FirstOrDefault(n => !before.Contains(n));
+            _setup.SelectedItem = added ?? (sel != null && _setup.Items.Contains(sel) ? sel : _setup.Items[0]);
+            if (added != null) Say("New setup: " + added);
+        }
 
         // the other window changed a number / name / bookmark (reauto: the bookmarks were made again)
         private void OnShared(object from, bool reauto)
@@ -627,6 +673,7 @@ namespace ABExportRevit
             if (_one.Checked && File.Exists(combined) &&
                 MessageBox.Show(this, name + ".pdf is already there. Replace it?", Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             string setup = (string)_setup.SelectedItem;
+            Exporter.All = _docs.ToList();
             Exporter.Notes.Clear();
 
             string tmp = Path.Combine(Path.GetTempPath(), "ABExport_" + Guid.NewGuid().ToString("N").Substring(0, 8));
@@ -705,6 +752,7 @@ namespace ABExportRevit
             string folder = _folder.Text.Trim();
             try { Directory.CreateDirectory(folder); } catch { Say("The output folder is not valid."); return; }
             string setup = (string)_setup.SelectedItem;
+            Exporter.All = _docs.ToList();
             Exporter.Notes.Clear();
             string tmp = Path.Combine(Path.GetTempPath(), "ABExport_" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(tmp);
