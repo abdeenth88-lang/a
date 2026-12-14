@@ -129,7 +129,6 @@ namespace ABPrintRevit
             rbtn.Controls.Add(Btn("Load set…", (s, e) => LoadSet(), 85));
             _bmBtn = Btn("Bookmark", (s, e) => ShowBookmarks(!BmShown), 90);
             rbtn.Controls.Add(_bmBtn);
-            rbtn.Controls.Add(Btn("Reset bookmarks", (s, e) => ResetBookmarks(), 130));
             // the number of sheets of every model in the delivery, and the total
             _count.Dock = DockStyle.Bottom; _count.Height = 44; _count.ForeColor = Color.FromArgb(31, 58, 95); _count.BackColor = Color.FromArgb(234, 240, 248);
             _count.Padding = new Padding(8, 4, 8, 4); _count.Font = LinkTheme.Bold; _count.AutoEllipsis = true;
@@ -497,7 +496,7 @@ namespace ABPrintRevit
             EndEdit(true);
             _list.Columns[BmCol].Width = on ? BmWidth : 0;
             if (_bmBtn is LinkButton lb) { lb.Look = on ? LinkLook.Primary : LinkLook.Normal; lb.Invalidate(); }
-            if (on) Say("Bookmarks: double click a name (or F2) to type it · Reset bookmarks gives back the names of the naming convention.");
+            if (on) Say("Bookmarks: double click a name (or F2) to type it · an empty name goes back to the naming convention.");
         }
 
         // a name typed by hand shows in orange
