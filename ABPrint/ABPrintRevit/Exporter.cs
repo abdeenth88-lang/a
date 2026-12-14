@@ -22,6 +22,9 @@ namespace ABPrintRevit
         public string Number => _n ?? (_n = Sheet != null ? Sheet.SheetNumber : "");
         public string Name => _m ?? (_m = Sheet != null ? Sheet.Name : Path.GetFileNameWithoutExtension(PdfPath));
         public string Size;
+        public string Bookmark;       // typed by hand in the Bookmark column (null = from the naming convention)
+        public string Auto;           // the name from the naming convention (or the file name of a PDF)
+        public string Mark => !string.IsNullOrEmpty(Bookmark) ? Bookmark : (Auto ?? (IsPdf ? Path.GetFileNameWithoutExtension(PdfPath) : Number + " - " + Name));
         public string Key => _k ?? (_k = Doc != null ? "S|" + Doc.Title + "|" + Sheet.UniqueId : "P|" + PdfPath);
         public bool IsPdf => Doc == null;
     }
@@ -178,14 +181,21 @@ namespace ABPrintRevit
             return path;
         }
 
-        public static int Join(IList<string> files, string output)
+        // the files one after the other; marks: the bookmark of each file (on its first page)
+        public static int Join(IList<string> files, string output, IList<string> marks = null)
         {
             int pages = 0;
             using (var outDoc = new PdfDocument())
             {
-                foreach (string f in files)
-                    using (var inDoc = PdfReader.Open(f, PdfDocumentOpenMode.Import))
-                        foreach (PdfPage p in inDoc.Pages) { outDoc.AddPage(p); pages++; }
+                for (int i = 0; i < files.Count; i++)
+                    using (var inDoc = PdfReader.Open(files[i], PdfDocumentOpenMode.Import))
+                    {
+                        PdfPage first = null;
+                        foreach (PdfPage p in inDoc.Pages) { PdfPage np = outDoc.AddPage(p); if (first == null) first = np; pages++; }
+                        if (first != null && marks != null && i < marks.Count && !string.IsNullOrWhiteSpace(marks[i]))
+                            try { outDoc.Outlines.Add(marks[i], first, true); } catch { }
+                    }
+                if (marks != null) try { outDoc.PageMode = PdfPageMode.UseOutlines; } catch { }
                 outDoc.Save(output);
             }
             return pages;
@@ -218,26 +228,30 @@ namespace ABPrintRevit
         }
 
         // ---- a saved set: one line per item (S|project|sheet unique id  or  P|pdf path)
+        // a bookmark typed by hand goes on the next line: B|text
         public static void SaveSet(string path, IEnumerable<Item> items) =>
-            File.WriteAllLines(path, new[] { "AB PRINT set 1" }.Concat(items.Select(i => i.Key)), Encoding.UTF8);
+            File.WriteAllLines(path, new[] { "AB PRINT set 1" }.Concat(items.SelectMany(i => string.IsNullOrEmpty(i.Bookmark) ? new[] { i.Key } : new[] { i.Key, "B|" + i.Bookmark })), Encoding.UTF8);
 
         public static List<Item> LoadSet(string path, IEnumerable<Document> docs, List<string> missing)
         {
             var r = new List<Item>();
+            bool last = false;
             foreach (string line in File.ReadAllLines(path, Encoding.UTF8).Skip(1))
             {
                 string[] p = line.Split('|');
                 if (p.Length < 2) continue;
+                if (p[0] == "B") { if (r.Count > 0 && last) r[r.Count - 1].Bookmark = line.Substring(2); continue; }
+                last = false;
                 if (p[0] == "P")
                 {
                     string f = line.Substring(2);
-                    if (File.Exists(f)) r.Add(new Item { PdfPath = f, Size = PagesText(f) }); else missing.Add(f);
+                    if (File.Exists(f)) { r.Add(new Item { PdfPath = f, Size = PagesText(f) }); last = true; } else missing.Add(f);
                 }
                 else if (p[0] == "S" && p.Length >= 3)
                 {
                     Document d = docs.FirstOrDefault(x => x.Title == p[1]);
                     var s = d?.GetElement(p[2]) as ViewSheet;
-                    if (s != null) r.Add(new Item { Doc = d, Sheet = s, Size = SizeOf(s) });
+                    if (s != null) { r.Add(new Item { Doc = d, Sheet = s, Size = SizeOf(s) }); last = true; }
                     else missing.Add(p[1] + " : sheet not found (is the project open?)");
                 }
             }

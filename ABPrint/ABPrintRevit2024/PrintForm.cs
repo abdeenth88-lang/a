@@ -39,6 +39,11 @@ namespace ABPrintRevit
         private readonly CheckBox _one = new CheckBox(), _each = new CheckBox(), _open = new CheckBox();
         private readonly ComboBox _setup = new ComboBox();
         private readonly Label _status = new Label();
+        private readonly TextBox _namePrev = new TextBox();          // the naming convention (the bookmarks), Edit… opens its window
+        private readonly TextBox _edit = new TextBox();             // typing a bookmark by hand, over its cell
+        private Button _bmBtn;
+        private const int BmCol = 5, BmWidth = 300;
+        private readonly List<string> _order = new List<string>(); // the order of the projects on the left (dragged by hand)
 
         public PrintForm(UIApplication ui)
         {
@@ -52,7 +57,8 @@ namespace ABPrintRevit
             // fits the screen (the buttons at the bottom were below the taskbar)
             Rectangle wa = Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
             Size = new Size(Math.Min(1200, wa.Width - 40), Math.Min(800, wa.Height - 30));
-            MinimumSize = new Size(900, 560);
+            // every button stays on the screen however small the window is made
+            MinimumSize = new Size(Math.Min(980, wa.Width - 40), Math.Min(640, wa.Height - 30));
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = LinkTheme.Page; ForeColor = Color.Black; Font = LinkTheme.Body;
             KeyPreview = true;
@@ -65,12 +71,18 @@ namespace ABPrintRevit
             var left = Card("Open projects", out Panel lb);
             _search.Dock = DockStyle.Top; _search.BackColor = Color.White; _search.ForeColor = Color.Black; _search.BorderStyle = BorderStyle.FixedSingle;
             _search.TextChanged += (s, e) => FillTree();
-            var searchLbl = new Label { Dock = DockStyle.Top, Height = 20, Text = "Search (number or name):", ForeColor = Muted };
+            var searchLbl = new Label { Dock = DockStyle.Top, Height = 20, Text = "Search (number or name) · drag a project up / down to order:", ForeColor = Muted, AutoEllipsis = true };
             _tree.Dock = DockStyle.Fill; _tree.CheckBoxes = true; _tree.BackColor = Color.White; _tree.ForeColor = Color.Black; _tree.BorderStyle = BorderStyle.None;
             _tree.ItemHeight = 22; _tree.HideSelection = false; _tree.LineColor = Border;
             _tree.AfterCheck += (s, e) => { if (e.Action != TreeViewAction.Unknown && e.Node.Nodes.Count > 0) foreach (TreeNode n in e.Node.Nodes) n.Checked = e.Node.Checked; };
             _tree.NodeMouseDoubleClick += (s, e) => { if (e.Node.Tag is Item it) AddItems(new[] { it }); };
+            // the projects are dragged up / down to put them in order (Sort by project follows this order)
+            _tree.AllowDrop = true;
+            _tree.ItemDrag += (s, e) => { if (e.Item is TreeNode n && n.Parent == null && n.Tag is Document) _tree.DoDragDrop(n, DragDropEffects.Move); };
+            _tree.DragOver += (s, e) => e.Effect = e.Data.GetDataPresent(typeof(TreeNode)) ? DragDropEffects.Move : DragDropEffects.None;
+            _tree.DragDrop += TreeDragDrop;
             var lbtn = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 80, BackColor = Color.White, Padding = new Padding(0, 6, 0, 0) };
+            AutoHeight(lbtn);
             lbtn.Controls.Add(Btn("Add checked  ›", (s, e) => AddChecked(), 140, true));
             lbtn.Controls.Add(Btn("Add all of project", (s, e) => AddAllOfProject(), 150));
             lbtn.Controls.Add(Btn("+ PDF files…", (s, e) => AddPdfs(), 120));
@@ -83,10 +95,31 @@ namespace ABPrintRevit
             _list.Dock = DockStyle.Fill; _list.View = View.Details; _list.FullRowSelect = true; _list.HideSelection = false;
             _list.BackColor = Color.White; _list.ForeColor = Color.Black; _list.BorderStyle = BorderStyle.None; _list.AllowDrop = true;
             _list.Columns.Add("#", 40); _list.Columns.Add("Project / file", 230); _list.Columns.Add("Sheet no.", 90); _list.Columns.Add("Name", 300); _list.Columns.Add("Size", 80);
+            _list.Columns.Add("Bookmark", 0);                     // hidden until the Bookmark button
+            _list.ColumnWidthChanging += (s, e) => { if (e.ColumnIndex == BmCol && !BmShown) { e.Cancel = true; e.NewWidth = 0; } };
+            _list.MouseDoubleClick += (s, e) =>
+            {
+                var h = _list.HitTest(e.Location);
+                if (BmShown && h.Item != null && h.SubItem != null && h.Item.SubItems.IndexOf(h.SubItem) == BmCol) StartEdit(h.Item);
+            };
+            _edit.Visible = false; _edit.BorderStyle = BorderStyle.FixedSingle;
+            _edit.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; EndEdit(true); }
+                else if (e.KeyCode == Keys.Escape) { e.Handled = e.SuppressKeyPress = true; EndEdit(false); }
+            };
+            _edit.Leave += (s, e) => EndEdit(true);
+            _list.Controls.Add(_edit);
+            _list.ColumnWidthChanged += (s, e) => EndEdit(true);
             _list.ItemDrag += (s, e) => _list.DoDragDrop(_list.SelectedItems.Cast<ListViewItem>().ToList(), DragDropEffects.Move);
             _list.DragEnter += ListDragOver; _list.DragOver += ListDragOver; _list.DragDrop += ListDragDrop;
-            _list.KeyDown += (s, e) => { if (e.KeyCode == Keys.Delete) RemoveSel(); };
+            _list.KeyDown += (s, e) =>
+            {
+                if (e.KeyCode == Keys.Delete) RemoveSel();
+                else if (e.KeyCode == Keys.F2 && BmShown && _list.SelectedItems.Count > 0) StartEdit(_list.SelectedItems[0]);
+            };
             var rbtn = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, BackColor = Color.White, Padding = new Padding(0, 6, 0, 0) };
+            AutoHeight(rbtn);
             rbtn.Controls.Add(Btn("↑", (s, e) => MoveSel(-1), 40));
             rbtn.Controls.Add(Btn("↓", (s, e) => MoveSel(1), 40));
             rbtn.Controls.Add(Btn("Remove", (s, e) => RemoveSel(), 80));
@@ -95,35 +128,57 @@ namespace ABPrintRevit
             rbtn.Controls.Add(Btn("Clear", (s, e) => { _list.Items.Clear(); Renumber(); }, 60));
             rbtn.Controls.Add(Btn("Save set…", (s, e) => SaveSet(), 85));
             rbtn.Controls.Add(Btn("Load set…", (s, e) => LoadSet(), 85));
+            _bmBtn = Btn("Bookmark", (s, e) => ShowBookmarks(!BmShown), 90);
+            rbtn.Controls.Add(_bmBtn);
+            rbtn.Controls.Add(Btn("Reset bookmarks", (s, e) => ResetBookmarks(), 130));
             // the number of sheets of every model in the delivery, and the total
             _count.Dock = DockStyle.Bottom; _count.Height = 44; _count.ForeColor = Color.FromArgb(31, 58, 95); _count.BackColor = Color.FromArgb(234, 240, 248);
             _count.Padding = new Padding(8, 4, 8, 4); _count.Font = LinkTheme.Bold; _count.AutoEllipsis = true;
             rb.Controls.Add(_list); rb.Controls.Add(_count); rb.Controls.Add(rbtn);
-            rb.Controls.Add(new Label { Dock = DockStyle.Top, Height = 20, ForeColor = Muted, Text = "Drag the rows up / down (or PDF files onto the list) · Del removes · double click a sheet on the left adds it" });
+            rb.Controls.Add(new Label { Dock = DockStyle.Top, Height = 20, ForeColor = Muted, AutoEllipsis = true, Text = "Drag the rows up / down (or PDF files onto the list) · Del removes · Bookmark: double click (or F2) to type a name" });
 
             var split = new SplitContainer { Dock = DockStyle.Fill, BackColor = LinkTheme.Page, SplitterWidth = 8 };
             split.Panel1.Controls.Add(left); split.Panel2.Controls.Add(right);
             split.Panel1.Padding = new Padding(12, 12, 0, 0); split.Panel2.Padding = new Padding(0, 12, 12, 0);
-            Shown += (s, e) => { try { split.SplitterDistance = (int)(split.Width * 0.38); } catch { } };
+            Shown += (s, e) => { try { split.Panel1MinSize = 260; split.Panel2MinSize = 420; split.SplitterDistance = (int)(split.Width * 0.38); } catch { } };
 
             // bottom: output
-            var foot = new Panel { Dock = DockStyle.Bottom, Height = 132, BackColor = LinkTheme.Page, Padding = new Padding(12) };
+            var foot = new Panel { Dock = DockStyle.Bottom, Height = 164, BackColor = LinkTheme.Page, Padding = new Padding(12) };
             var out1 = Card("Output", out Panel ob); out1.Dock = DockStyle.Fill;
-            Lbl(ob, "Folder", 0, 4); Fld(ob, _folder, 70, 0, 520);
+            Lbl(ob, "Folder", 0, 4); Fld(ob, _folder, 80, 0, 520);
             var br = Btn("Browse…", (s, e) => { using (var d = new FolderBrowserDialog { SelectedPath = _folder.Text }) if (d.ShowDialog(this) == DialogResult.OK) _folder.Text = d.SelectedPath; }, 90);
-            br.Location = new Point(598, -1); ob.Controls.Add(br);
-            Lbl(ob, "File name", 0, 36); Fld(ob, _file, 70, 32, 520);
-            ob.Controls.Add(new Label { Text = ".pdf", Location = new Point(596, 36), AutoSize = true, ForeColor = Muted });
+            br.Location = new Point(608, -1); ob.Controls.Add(br);
+            Lbl(ob, "File name", 0, 36); Fld(ob, _file, 80, 32, 520);
+            var pdfLbl = new Label { Text = ".pdf", Location = new Point(606, 36), AutoSize = true, ForeColor = Muted };
+            ob.Controls.Add(pdfLbl);
+            // the naming convention of the bookmarks: the formula here, Edit… opens its window
+            Lbl(ob, "Naming", 0, 68); Fld(ob, _namePrev, 80, 64, 520);
+            _namePrev.ReadOnly = true; _namePrev.Text = Naming.Formula(Naming.Parts);
+            var ed = Btn("Edit…", (s, e) => EditNaming(), 90);
+            ed.Location = new Point(608, 63); ob.Controls.Add(ed);
             Chk(ob, _one, "Combined sheets", 720, 0, true);
             Chk(ob, _each, "A PDF for each sheet / file", 720, 24, false);
             Chk(ob, _open, "Open the folder after", 720, 48, true);
-            Lbl(ob, "Print setting", 950, 4);
+            var setLbl = new Label { Text = "Print setting", Location = new Point(950, 4), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy };
+            ob.Controls.Add(setLbl);
             _setup.Location = new Point(950, 24); _setup.Width = 180; _setup.DropDownStyle = ComboBoxStyle.DropDownList;
             _setup.BackColor = Color.White; _setup.ForeColor = Color.Black;
             foreach (string n in Exporter.Setups(_docs)) _setup.Items.Add(n);
             _setup.SelectedIndex = 0;
             _setup.DropDownWidth = 320;
             ob.Controls.Add(_setup);
+            // the fields stretch with the window, the options keep to the right: nothing goes out of sight
+            ob.Layout += (s, e) =>
+            {
+                int W = ob.Width, rightW = 420;
+                int fw = Math.Max(150, W - rightW - 80 - 110);
+                _folder.Width = fw; _file.Width = fw; _namePrev.Width = fw;
+                br.Left = 80 + fw + 8; ed.Left = 80 + fw + 8; pdfLbl.Left = 80 + fw + 6;
+                int cx = Math.Max(br.Right + 16, W - rightW + 10);
+                _one.Left = cx; _each.Left = cx; _open.Left = cx;
+                int sx = cx + 225;
+                setLbl.Left = sx; _setup.Left = sx; _setup.Width = Math.Max(140, W - sx - 4);
+            };
             foot.Controls.Add(out1);
 
             // bottom bar: the status and the green progress bar on the left, Close / Create PDF on the right
@@ -146,6 +201,7 @@ namespace ABPrintRevit
             Document active = ui.ActiveUIDocument?.Document;
             _folder.Text = active != null && !string.IsNullOrEmpty(active.PathName) ? Path.GetDirectoryName(active.PathName) : Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
             _file.Text = (active != null ? Exporter.Safe(active.Title) + " - " : "") + "Delivery " + DateTime.Now.ToString("yyyy-MM-dd");
+            _order.AddRange(_docs.Select(d => d.Title));
             FillTree();
             Renumber();
         }
@@ -179,13 +235,27 @@ namespace ABPrintRevit
             p.Controls.Add(c);
         }
 
+        // a row of buttons as high as it needs (it wraps to a second line when the window is narrow)
+        private static void AutoHeight(FlowLayoutPanel f)
+        {
+            f.WrapContents = true;
+            void Fit()
+            {
+                if (f.Width <= 0) return;
+                int h = f.GetPreferredSize(new Size(f.Width, 0)).Height;
+                if (h > 0 && h != f.Height) f.Height = h;
+            }
+            f.Resize += (s, e) => Fit();
+            f.ControlAdded += (s, e) => Fit();
+        }
+
         private static List<Document> OpenDocs(UIApplication ui) =>
             ui.Application.Documents.Cast<Document>().Where(d => !d.IsFamilyDocument && !d.IsLinked).ToList();
 
         // Refresh: the projects open now, their sheets and print settings; lines of a closed project are marked
         private void RefreshDocs(UIApplication app)
         {
-            _docs = OpenDocs(app);
+            _docs = Ordered(OpenDocs(app));
             object sel = _setup.SelectedItem;
             _setup.Items.Clear();
             foreach (string n in Exporter.Setups(_docs)) _setup.Items.Add(n);
@@ -193,6 +263,31 @@ namespace ABPrintRevit
             FillTree();
             MarkClosed();
             Say("Refreshed: " + _docs.Count + " project(s) open.");
+        }
+
+        // the projects in the order dragged on the left; new ones at the end
+        private List<Document> Ordered(List<Document> docs)
+        {
+            foreach (Document d in docs) if (!_order.Contains(d.Title)) _order.Add(d.Title);
+            return docs.OrderBy(d => _order.IndexOf(d.Title)).ToList();
+        }
+
+        private void TreeDragDrop(object s, DragEventArgs e)
+        {
+            var n = e.Data.GetData(typeof(TreeNode)) as TreeNode;
+            if (n == null || !(n.Tag is Document)) return;
+            TreeNode over = _tree.GetNodeAt(_tree.PointToClient(new Point(e.X, e.Y)));
+            while (over?.Parent != null) over = over.Parent;
+            int to = over == null ? _tree.Nodes.Count - 1 : over.Index;
+            if (over == n || to < 0) return;
+            _tree.BeginUpdate();
+            _tree.Nodes.Remove(n);
+            _tree.Nodes.Insert(Math.Min(to, _tree.Nodes.Count), n);
+            _tree.EndUpdate();
+            _tree.SelectedNode = n;
+            var d = (Document)n.Tag;
+            _docs.Remove(d); _docs.Insert(Math.Min(n.Index, _docs.Count), d);
+            _order.Clear(); _order.AddRange(_docs.Select(x => x.Title));
         }
 
         private static bool Alive(Item it) { try { return it.IsPdf || (it.Doc != null && it.Doc.IsValidObject && it.Sheet != null && it.Sheet.IsValidObject); } catch { return false; } }
@@ -261,7 +356,9 @@ namespace ABPrintRevit
             foreach (Item it in items)
             {
                 if (!have.Add(it.Key)) { twice++; continue; }
-                var lv = new ListViewItem(new[] { "", it.Project, it.Number, it.Name, it.Size }) { Tag = it };
+                if (!it.IsPdf && it.Auto == null) try { it.Auto = Naming.Eval(it.Sheet); } catch { }
+                var lv = new ListViewItem(new[] { "", it.Project, it.Number, it.Name, it.Size, it.Mark }) { Tag = it };
+                MarkLook(lv);
                 if (it.IsPdf) lv.ForeColor = Color.FromArgb(178, 34, 34);
                 if (at >= 0 && at <= _list.Items.Count) _list.Items.Insert(at++, lv); else _list.Items.Add(lv);
                 added++;
@@ -318,12 +415,13 @@ namespace ABPrintRevit
             Renumber();
         }
 
-        // by project: the projects in the order they first appear, sheets by number inside; by sheet no.: all by number. PDF files stay in place.
+        // by project: the projects in the order of the left list, sheets by number inside; by sheet no.: all by number. PDF files stay in place.
         private void SortBy(bool project)
         {
             var all = _list.Items.Cast<ListViewItem>().ToList();
             var sheets = all.Where(x => !((Item)x.Tag).IsPdf).ToList();
-            var projOrder = sheets.Select(x => ((Item)x.Tag).Project).Distinct().ToList();
+            // the projects in the order they are on the left (dragged by hand), then any other in the order they come
+            var projOrder = _docs.Select(d => d.Title).Concat(sheets.Select(x => ((Item)x.Tag).Project)).Distinct().ToList();
             var cmp = new NaturalCompare();
             var sorted = project
                 ? sheets.OrderBy(x => projOrder.IndexOf(((Item)x.Tag).Project)).ThenBy(x => ((Item)x.Tag).Number, cmp).ToList()
@@ -391,6 +489,88 @@ namespace ABPrintRevit
             try { if (!Visible) Show(); Refresh(); System.Windows.Forms.Application.DoEvents(); } catch { }
         }
 
+        // ---------------------------------------------------------------- bookmarks (the names inside the combined PDF)
+        private bool BmShown => _list.Columns.Count > BmCol && _list.Columns[BmCol].Width > 0;
+
+        private void ShowBookmarks(bool on)
+        {
+            EndEdit(true);
+            _list.Columns[BmCol].Width = on ? BmWidth : 0;
+            if (_bmBtn is LinkButton lb) { lb.Look = on ? LinkLook.Primary : LinkLook.Normal; lb.Invalidate(); }
+            if (on) Say("Bookmarks: double click a name (or F2) to type it · Reset bookmarks gives back the names of the naming convention.");
+        }
+
+        // a name typed by hand shows in orange
+        private void MarkLook(ListViewItem lv)
+        {
+            var it = (Item)lv.Tag;
+            while (lv.SubItems.Count <= BmCol) lv.SubItems.Add("");
+            lv.SubItems[BmCol].Text = it.Mark;
+            if (!string.IsNullOrEmpty(it.Bookmark)) { lv.UseItemStyleForSubItems = false; lv.SubItems[BmCol].ForeColor = Brand.Accent; }
+            else lv.SubItems[BmCol].ForeColor = lv.ForeColor;
+        }
+
+        private ListViewItem _editing;
+
+        private void StartEdit(ListViewItem lv)
+        {
+            EndEdit(true);
+            _editing = lv;
+            Rectangle r = lv.SubItems[BmCol].Bounds;
+            _edit.BackColor = DarkMode.Dark ? DarkMode.DInput : Color.White;
+            _edit.ForeColor = DarkMode.Dark ? DarkMode.DInk : Color.Black;
+            _edit.Font = _list.Font;
+            _edit.Bounds = new Rectangle(r.X, r.Y, Math.Max(80, r.Width), r.Height);
+            _edit.Text = ((Item)lv.Tag).Mark;
+            _edit.Visible = true; _edit.BringToFront(); _edit.Focus(); _edit.SelectAll();
+        }
+
+        private void EndEdit(bool keep)
+        {
+            ListViewItem lv = _editing;
+            if (lv == null) return;
+            _editing = null;
+            _edit.Visible = false;
+            if (!keep || lv.ListView == null) return;
+            var it = (Item)lv.Tag;
+            string t = _edit.Text.Trim();
+            string auto = it.Auto ?? (it.IsPdf ? Path.GetFileNameWithoutExtension(it.PdfPath) : it.Number + " - " + it.Name);
+            it.Bookmark = t.Length == 0 || t == auto ? null : t;
+            MarkLook(lv);
+        }
+
+        // the selected lines (or all) go back to the names of the naming convention
+        private void ResetBookmarks()
+        {
+            EndEdit(false);
+            var rows = _list.SelectedItems.Count > 0 ? _list.SelectedItems.Cast<ListViewItem>().ToList() : _list.Items.Cast<ListViewItem>().ToList();
+            foreach (var lv in rows) { ((Item)lv.Tag).Bookmark = null; ReAuto(lv); }
+            Say(rows.Count + " bookmark(s) from the naming convention.");
+        }
+
+        private void ReAuto(ListViewItem lv)
+        {
+            var it = (Item)lv.Tag;
+            if (!it.IsPdf && Alive(it)) try { it.Auto = Naming.Eval(it.Sheet); } catch { }
+            MarkLook(lv);
+        }
+
+        // the window of the naming convention; OK keeps it (and it is the default the next time)
+        private void EditNaming()
+        {
+            var names = Naming.ParamNames(_docs);
+            ViewSheet sample = _list.Items.Cast<ListViewItem>().Select(x => (Item)x.Tag).Where(x => !x.IsPdf && Alive(x)).Select(x => x.Sheet).FirstOrDefault()
+                ?? _tree.Nodes.Cast<TreeNode>().SelectMany(n => n.Nodes.Cast<TreeNode>()).Select(n => n.Tag).OfType<Item>().Where(Alive).Select(x => x.Sheet).FirstOrDefault();
+            using (var f = new NamingForm(Naming.Parts, names, p => sample == null ? "" : sample.SheetNumber + "   →   " + Naming.Eval(sample, p)))
+            {
+                if (f.ShowDialog(this) != DialogResult.OK || f.Result == null) return;
+                Naming.Save(f.Result);
+            }
+            _namePrev.Text = Naming.Formula(Naming.Parts);
+            foreach (ListViewItem lv in _list.Items) ReAuto(lv);
+            Say("Naming convention saved: " + _namePrev.Text);
+        }
+
         // ---------------------------------------------------------------- Create PDF
         private void Create() => _run.Run(app => CreateNow());
 
@@ -412,6 +592,7 @@ namespace ABPrintRevit
             string tmp = Path.Combine(Path.GetTempPath(), "ABPrint_" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(tmp);
             var parts = new List<string>();
+            var marks = new List<string>();      // the bookmark of every part in the combined PDF
             var failed = new List<string>();
             // the window stays in front while printing: the line being printed is marked, a printed one turns green,
             // one that failed red; the green bar runs to 100 %
@@ -435,6 +616,7 @@ namespace ABPrintRevit
                         string part = it.IsPdf ? it.PdfPath
                             : Exporter.ExportSheet(it.Doc, it.Sheet, tmp, $"{i + 1:000}_{Exporter.Safe(it.Number)}", setup);
                         parts.Add(part);
+                        marks.Add(it.Mark);
                         row.BackColor = DarkMode.Dark ? Color.FromArgb(30, 92, 50) : Color.FromArgb(200, 240, 205);
                         row.ForeColor = DarkMode.Dark ? Color.White : Color.FromArgb(20, 90, 40);
                         if (_each.Checked)
@@ -455,7 +637,7 @@ namespace ABPrintRevit
                 if (_one.Checked && parts.Count > 0)
                 {
                     Say("Joining into one PDF…"); Pump();
-                    pages = Exporter.Join(parts, combined);
+                    pages = Exporter.Join(parts, combined, marks);
                 }
                 _bar.Value = 100; Pump();
                 string msg = (_one.Checked ? $"{name}.pdf  -  {pages} page(s)\n" : "") + (_each.Checked ? $"{parts.Count} PDF file(s), one for each line\n" : "") + "in " + folder;
