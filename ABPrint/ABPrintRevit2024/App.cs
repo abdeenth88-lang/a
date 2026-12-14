@@ -1,5 +1,6 @@
 // AB PRINT for Revit - ribbon tab "AB PRINT", panel "PDF": PDF Print (sheets of every open project + PDF files -> one delivery).
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -75,10 +76,36 @@ namespace ABPrintRevit
         {
             try
             {
-                using (var f = new PrintForm(data.Application)) f.ShowDialog();
+                // a free window: minimize it and work in Revit; pressing PDF Print again brings it back
+                if (PrintForm.Current != null && !PrintForm.Current.IsDisposed)
+                {
+                    if (PrintForm.Current.WindowState == System.Windows.Forms.FormWindowState.Minimized) PrintForm.Current.WindowState = System.Windows.Forms.FormWindowState.Normal;
+                    PrintForm.Current.Activate();
+                    return Result.Succeeded;
+                }
+                var f = new PrintForm(data.Application);
+                f.Show();
                 return Result.Succeeded;
             }
             catch (Exception ex) { message = ex.Message; return Result.Failed; }
         }
+    }
+
+    // runs work in Revit's context for the free window (Revit allows its API only from such an event)
+    internal sealed class Runner : IExternalEventHandler
+    {
+        private readonly Queue<Action<UIApplication>> _jobs = new Queue<Action<UIApplication>>();
+        private readonly ExternalEvent _ev;
+        public Runner() { _ev = ExternalEvent.Create(this); }
+        public void Run(Action<UIApplication> job) { _jobs.Enqueue(job); _ev.Raise(); }
+        public void Execute(UIApplication app)
+        {
+            while (_jobs.Count > 0)
+            {
+                var j = _jobs.Dequeue();
+                try { j(app); } catch (Exception ex) { System.Windows.Forms.MessageBox.Show("AB PRINT: " + ex.Message, "AB PRINT"); }
+            }
+        }
+        public string GetName() => "AB PRINT";
     }
 }

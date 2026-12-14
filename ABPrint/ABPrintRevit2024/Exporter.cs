@@ -16,11 +16,13 @@ namespace ABPrintRevit
         public Document Doc;          // null for a PDF file
         public ViewSheet Sheet;
         public string PdfPath;        // a PDF file from this computer
-        public string Project => Doc != null ? Doc.Title : "PDF";
-        public string Number => Sheet != null ? Sheet.SheetNumber : "";
-        public string Name => Sheet != null ? Sheet.Name : Path.GetFileNameWithoutExtension(PdfPath);
+        // read once (while the project is open) and kept: a closed project's lines still show their names
+        private string _p, _n, _m, _k;
+        public string Project => _p ?? (_p = Doc != null ? Doc.Title : "PDF");
+        public string Number => _n ?? (_n = Sheet != null ? Sheet.SheetNumber : "");
+        public string Name => _m ?? (_m = Sheet != null ? Sheet.Name : Path.GetFileNameWithoutExtension(PdfPath));
         public string Size;
-        public string Key => Doc != null ? "S|" + Doc.Title + "|" + Sheet.UniqueId : "P|" + PdfPath;
+        public string Key => _k ?? (_k = Doc != null ? "S|" + Doc.Title + "|" + Sheet.UniqueId : "P|" + PdfPath);
         public bool IsPdf => Doc == null;
     }
 

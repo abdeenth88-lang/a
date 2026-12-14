@@ -28,7 +28,9 @@ namespace ABPrintRevit
         private Button _create, _close;
 
         private readonly UIApplication _ui;
-        private readonly List<Document> _docs;
+        private List<Document> _docs;
+        public static PrintForm Current;
+        private readonly Runner _run = new Runner();
         private readonly TreeView _tree = new TreeView();
         private readonly TextBox _search = new TextBox();
         private readonly ListView _list = new ListView();
@@ -40,7 +42,10 @@ namespace ABPrintRevit
         public PrintForm(UIApplication ui)
         {
             _ui = ui;
-            _docs = ui.Application.Documents.Cast<Document>().Where(d => !d.IsFamilyDocument && !d.IsLinked).ToList();
+            _docs = OpenDocs(ui);
+            Current = this;
+            ShowInTaskbar = true; MinimizeBox = true;
+            FormClosed += (s, e) => { if (Current == this) Current = null; };
 
             Text = "AB PRINT - PDF Print";
             // fits the screen (the buttons at the bottom were below the taskbar)
@@ -68,6 +73,7 @@ namespace ABPrintRevit
             lbtn.Controls.Add(Btn("Add checked  ›", (s, e) => AddChecked(), 140, true));
             lbtn.Controls.Add(Btn("Add all of project", (s, e) => AddAllOfProject(), 150));
             lbtn.Controls.Add(Btn("+ PDF files…", (s, e) => AddPdfs(), 120));
+            lbtn.Controls.Add(Btn("Refresh", (s, e) => _run.Run(app => RefreshDocs(app)), 90));
             lbtn.Controls.Add(Btn("Uncheck all", (s, e) => { foreach (TreeNode n in _tree.Nodes) { n.Checked = false; foreach (TreeNode c in n.Nodes) c.Checked = false; } }, 110));
             lb.Controls.Add(_tree); lb.Controls.Add(_search); lb.Controls.Add(searchLbl); lb.Controls.Add(lbtn);
 
@@ -170,6 +176,30 @@ namespace ABPrintRevit
         {
             c.Text = t; c.Location = new Point(x, y); c.AutoSize = true; c.Checked = on; c.ForeColor = Color.Black;
             p.Controls.Add(c);
+        }
+
+        private static List<Document> OpenDocs(UIApplication ui) =>
+            ui.Application.Documents.Cast<Document>().Where(d => !d.IsFamilyDocument && !d.IsLinked).ToList();
+
+        // Refresh: the projects open now, their sheets and print settings; lines of a closed project are marked
+        private void RefreshDocs(UIApplication app)
+        {
+            _docs = OpenDocs(app);
+            object sel = _setup.SelectedItem;
+            _setup.Items.Clear();
+            foreach (string n in Exporter.Setups(_docs)) _setup.Items.Add(n);
+            _setup.SelectedItem = sel != null && _setup.Items.Contains(sel) ? sel : _setup.Items[0];
+            FillTree();
+            MarkClosed();
+            Say("Refreshed: " + _docs.Count + " project(s) open.");
+        }
+
+        private static bool Alive(Item it) { try { return it.IsPdf || (it.Doc != null && it.Doc.IsValidObject && it.Sheet != null && it.Sheet.IsValidObject); } catch { return false; } }
+
+        private void MarkClosed()
+        {
+            foreach (ListViewItem lv in _list.Items)
+                if (!Alive((Item)lv.Tag)) { lv.ForeColor = Color.FromArgb(178, 34, 34); lv.SubItems[1].Text = "(project closed)"; }
         }
 
         // ---------------------------------------------------------------- left: the open projects
@@ -361,8 +391,11 @@ namespace ABPrintRevit
         }
 
         // ---------------------------------------------------------------- Create PDF
-        private void Create()
+        private void Create() => _run.Run(app => CreateNow());
+
+        private void CreateNow()
         {
+            MarkClosed();
             var items = _list.Items.Cast<ListViewItem>().Select(x => (Item)x.Tag).ToList();
             if (items.Count == 0) { Say("The delivery is empty."); return; }
             if (!_one.Checked && !_each.Checked) { Say("Tick \"One PDF\" or \"A PDF for each sheet\"."); return; }
@@ -397,6 +430,7 @@ namespace ABPrintRevit
                     Pump();
                     try
                     {
+                        if (!Alive(it)) throw new Exception("the project is closed");
                         string part = it.IsPdf ? it.PdfPath
                             : Exporter.ExportSheet(it.Doc, it.Sheet, tmp, $"{i + 1:000}_{Exporter.Safe(it.Number)}", setup);
                         parts.Add(part);
