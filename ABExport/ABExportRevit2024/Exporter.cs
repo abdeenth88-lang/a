@@ -20,7 +20,8 @@ namespace ABExportRevit
         private string _p, _n, _m, _k;
         public string Project => _p ?? (_p = Doc != null ? Doc.Title : "PDF");
         public string Number => _n ?? (_n = Sheet != null ? Sheet.SheetNumber : "");     // as in Revit
-        public string Name => _m ?? (_m = Sheet != null ? Sheet.Name : Path.GetFileNameWithoutExtension(PdfPath));
+        public string Name => _m ?? (_m = Sheet != null ? Sheet.Name : Path.GetFileNameWithoutExtension(PdfPath) + (Page > 0 ? " - p" + Page : ""));
+        public int Page;              // a page of a PDF file (1, 2 ...); 0 = the whole file
         public string Size;
         // typed by hand in the delivery only (null = as it is); nothing is changed in Revit.
         // kept in one place for both windows (PDF Print and Export CAD): changed in one, changed in the other
@@ -33,7 +34,7 @@ namespace ABExportRevit
         public string ShowName => NameEdit ?? Name;
         public string Auto;           // the bookmark from the naming convention
         public string Mark => !string.IsNullOrEmpty(Bookmark) ? Bookmark : (Auto ?? (ShowNumber + " - " + ShowName).Trim(' ', '-'));
-        public string Key => _k ?? (_k = Doc != null ? "S|" + Doc.Title + "|" + Sheet.UniqueId : "P|" + PdfPath);
+        public string Key => _k ?? (_k = Doc != null ? "S|" + Doc.Title + "|" + Sheet.UniqueId : Page > 0 ? "Q|" + Page + "|" + PdfPath : "P|" + PdfPath);
         public bool IsPdf => Doc == null;
     }
 
@@ -310,6 +311,27 @@ namespace ABExportRevit
             return pages;
         }
 
+        // one page of a PDF to its own file
+        public static string ExtractPage(string src, int page, string dest)
+        {
+            using (var inDoc = PdfReader.Open(src, PdfDocumentOpenMode.Import))
+            using (var outDoc = new PdfDocument())
+            {
+                outDoc.AddPage(inDoc.Pages[page - 1]);
+                outDoc.Save(dest);
+            }
+            return dest;
+        }
+
+        // a PDF file of several pages: one line for each page
+        public static List<Item> FileItems(string f)
+        {
+            if (!f.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) return new List<Item> { new Item { PdfPath = f, Size = FileSize(f) } };
+            int n = PageCount(f);
+            if (n <= 1) return new List<Item> { new Item { PdfPath = f, Size = FileSize(f) } };
+            return Enumerable.Range(1, n).Select(i => new Item { PdfPath = f, Page = i, Size = "1 page" }).ToList();
+        }
+
         public static int PageCount(string pdf)
         {
             try { using (var d = PdfReader.Open(pdf, PdfDocumentOpenMode.Import)) return d.PageCount; } catch { return -1; }
@@ -367,6 +389,13 @@ namespace ABExportRevit
                     continue;
                 }
                 last = false;
+                if (p[0] == "Q" && p.Length >= 3)          // a page of a PDF file: Q|page|path
+                {
+                    int pg; int.TryParse(p[1], out pg);
+                    string f = line.Substring(line.IndexOf('|', 2) + 1);
+                    if (File.Exists(f) && pg > 0) { r.Add(new Item { PdfPath = f, Page = pg, Size = "1 page" }); last = true; } else missing.Add(f + " (page " + p[1] + ")");
+                    continue;
+                }
                 if (p[0] == "P")
                 {
                     string f = line.Substring(2);

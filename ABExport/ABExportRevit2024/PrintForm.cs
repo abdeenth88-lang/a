@@ -46,7 +46,7 @@ namespace ABExportRevit
         private readonly Label _status = new Label();
         private readonly TextBox _namePrev = new TextBox();          // the naming convention (the bookmarks), Edit… opens its window
         private readonly TextBox _edit = new TextBox();             // typing a bookmark by hand, over its cell
-        private const int NumCol = 2, NameCol = 3, BmCol = 5;   // the cells typed by hand (in the delivery only)
+        private const int EyeCol = 1, ProjCol = 2, NumCol = 3, NameCol = 4, BmCol = 6;   // the cells typed by hand (in the delivery only)
         private readonly List<string> _order = new List<string>(); // the order of the projects on the left (dragged by hand)
 
         public PrintForm(UIApplication ui, ExportMode mode)
@@ -67,6 +67,7 @@ namespace ABExportRevit
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = LinkTheme.Page; ForeColor = Color.Black; Font = LinkTheme.Body;
             KeyPreview = true;
+            KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape && _prev.Visible) { e.Handled = e.SuppressKeyPress = true; HidePreview(); } };
             Brand.SetIcon(this);
 
             // header: the AB Bridges bar with the Dark switch
@@ -109,9 +110,15 @@ namespace ABExportRevit
             var right = Card(Cad ? "Delivery  (one DWG for each line)" : "Delivery  (the order of the PDF)", out Panel rb);
             _list.View = View.Details; _list.FullRowSelect = true; _list.HideSelection = false;
             _list.BackColor = Color.White; _list.ForeColor = Color.Black; _list.BorderStyle = BorderStyle.None; _list.AllowDrop = true;
-            _list.Columns.Add("#", 40); _list.Columns.Add("Project / file", 230); _list.Columns.Add("Sheet no.", 90); _list.Columns.Add("Name", 300); _list.Columns.Add("Size", 80);
+            _list.Columns.Add("#", 40); _list.Columns.Add("", 30); _list.Columns.Add("Project / file", 230); _list.Columns.Add("Sheet no.", 90); _list.Columns.Add("Name", 300); _list.Columns.Add("Size", 80);
             _list.Columns.Add("Bookmark", 280);
             // Sheet no., Name and Bookmark are typed by hand (double click, or F2 for the bookmark) - in the delivery only
+            // 👁 after the number: the sheet alone, in place of the list (Esc closes it)
+            _list.MouseClick += (s, e) =>
+            {
+                var h = _list.HitTest(e.Location);
+                if (h.Item != null && h.SubItem != null && h.Item.SubItems.IndexOf(h.SubItem) == EyeCol) ShowPreview(h.Item);
+            };
             _list.MouseDoubleClick += (s, e) =>
             {
                 var h = _list.HitTest(e.Location);
@@ -149,6 +156,8 @@ namespace ABExportRevit
             _count.Height = 44; _count.ForeColor = Color.FromArgb(31, 58, 95); _count.BackColor = Color.FromArgb(234, 240, 248);
             _count.Padding = new Padding(8, 4, 8, 4); _count.Font = LinkTheme.Bold; _count.AutoEllipsis = true;
             var hint = new Label { Height = 20, ForeColor = Muted, AutoEllipsis = true, Text = "Drag the rows up / down (or " + Kind + " files onto the list) · Del removes · double click Sheet no. / Name / Bookmark to change it (only in the export, not in Revit)" };
+            BuildPreview();
+            rb.Controls.Add(_prev);
             rb.Controls.Add(_list); rb.Controls.Add(_count); rb.Controls.Add(rbtn); rb.Controls.Add(hint);
             rb.Layout += (s, e) =>
             {
@@ -158,6 +167,7 @@ namespace ABExportRevit
                 rbtn.SetBounds(0, Math.Max(0, H - rh), W, rh);
                 _count.SetBounds(0, Math.Max(0, H - rh - 44), W, 44);
                 _list.SetBounds(0, 22, W, Math.Max(30, H - rh - 44 - 22));
+                _prev.SetBounds(0, 0, W, H);
             };
 
             var split = new SplitContainer { Dock = DockStyle.Fill, BackColor = LinkTheme.Page, SplitterWidth = 8 };
@@ -266,6 +276,67 @@ namespace ABExportRevit
 
         private List<string> SetupList() => Cad ? Exporter.DwgSetups(_docs) : Exporter.Setups(_docs);
 
+        // ---- preview: the sheet alone in place of the list, as it will come out (Esc closes it)
+        private readonly Panel _prev = new Panel();
+        private readonly PictureBox _pic = new PictureBox();
+        private readonly Label _prevTitle = new Label();
+        private static readonly Font EyeFont = new Font("Segoe UI Emoji", 9f);
+        private string Eye(Item it) => it.IsPdf && !it.PdfPath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? "" : "👁";
+
+        private void BuildPreview()
+        {
+            _prev.Visible = false; _prev.BackColor = Color.White;
+            var top = new Panel { Dock = DockStyle.Top, Height = 34, BackColor = Color.White };
+            _prevTitle.Dock = DockStyle.Fill; _prevTitle.Font = LinkTheme.Bold; _prevTitle.ForeColor = Brand.Navy; _prevTitle.TextAlign = ContentAlignment.MiddleLeft; _prevTitle.AutoEllipsis = true;
+            var close = Btn("Close  (Esc)", (s, e) => HidePreview(), 100);
+            close.Dock = DockStyle.Right;
+            top.Controls.Add(_prevTitle); top.Controls.Add(close);
+            _pic.Dock = DockStyle.Fill; _pic.SizeMode = PictureBoxSizeMode.Zoom; _pic.BackColor = Color.FromArgb(232, 234, 238);
+            _prev.Controls.Add(_pic); _prev.Controls.Add(top);
+        }
+
+        private void HidePreview()
+        {
+            _prev.Visible = false;
+            var old = _pic.Image; _pic.Image = null; old?.Dispose();
+            _list.Focus();
+        }
+
+        private void ShowPreview(ListViewItem lv)
+        {
+            EndEdit(true);
+            var it = (Item)lv.Tag;
+            if (Eye(it).Length == 0) { Say("A DWG file has no preview."); return; }
+            string setup = (string)_setup.SelectedItem;
+            _prevTitle.Text = "  " + lv.Text + "   " + it.Mark + "   -   " + (Cad ? "sheet size" : setup);
+            var old = _pic.Image; _pic.Image = null; old?.Dispose();
+            _prev.Visible = true; _prev.BringToFront(); DarkMode.Apply(_prev);
+            Say("Making the preview…"); Pump();
+            _run.Run(app =>
+            {
+                string tmp = Path.Combine(Path.GetTempPath(), "ABExport_prev");
+                try
+                {
+                    Directory.CreateDirectory(tmp);
+                    string pdf; int page = 0;
+                    if (it.IsPdf) { pdf = it.PdfPath; page = Math.Max(0, it.Page - 1); }
+                    else
+                    {
+                        if (!Alive(it)) throw new Exception("the project is closed");
+                        Exporter.All = _docs.ToList();
+                        // as it will be printed: the print setting chosen (in Export CAD: the sheet size)
+                        pdf = Exporter.ExportSheet(it.Doc, it.Sheet, tmp, "preview_" + Guid.NewGuid().ToString("N").Substring(0, 6), Cad ? Exporter.SheetSize : setup);
+                    }
+                    Bitmap bmp = PdfView.Render(pdf, page, Math.Max(800, _pic.Width * 2), Math.Max(600, _pic.Height * 2));
+                    if (!_prev.Visible) { bmp.Dispose(); return; }
+                    var was = _pic.Image; _pic.Image = bmp; was?.Dispose();
+                    Say("Preview: " + it.Mark + "   (Esc closes it)");
+                }
+                catch (Exception ex) { Say("No preview: " + ex.Message); }
+                finally { try { foreach (string f in Directory.GetFiles(tmp, "preview_*.pdf")) File.Delete(f); } catch { } }
+            });
+        }
+
         // ---- Revit's setup window; when it is closed (this window comes to the front again) the list is read again
         private bool _setupOpen;
 
@@ -370,7 +441,7 @@ namespace ABExportRevit
         private void MarkClosed()
         {
             foreach (ListViewItem lv in _list.Items)
-                if (!Alive((Item)lv.Tag)) { lv.ForeColor = Color.FromArgb(178, 34, 34); lv.SubItems[1].Text = "(project closed)"; }
+                if (!Alive((Item)lv.Tag)) { lv.ForeColor = Color.FromArgb(178, 34, 34); lv.SubItems[ProjCol].Text = "(project closed)"; foreach (ListViewItem.ListViewSubItem si in lv.SubItems) si.ForeColor = lv.ForeColor; }
         }
 
         // ---------------------------------------------------------------- left: the open projects
@@ -421,7 +492,7 @@ namespace ABExportRevit
         }
 
         private void AddFiles(IEnumerable<string> files) =>
-            AddItems(files.Where(f => f.EndsWith(Ext, StringComparison.OrdinalIgnoreCase) && File.Exists(f)).Select(f => new Item { PdfPath = f, Size = Exporter.FileSize(f) }));
+            AddItems(files.Where(f => f.EndsWith(Ext, StringComparison.OrdinalIgnoreCase) && File.Exists(f)).SelectMany(Exporter.FileItems));
 
         // ---------------------------------------------------------------- right: the delivery
         private void AddItems(IEnumerable<Item> items, int at = -1)
@@ -432,7 +503,7 @@ namespace ABExportRevit
             {
                 if (!have.Add(it.Key)) { twice++; continue; }
                 if (it.Auto == null) try { it.Auto = Naming.Eval(it); } catch { }
-                var lv = new ListViewItem(new[] { "", it.Project, it.ShowNumber, it.ShowName, it.Size, it.Mark }) { Tag = it };
+                var lv = new ListViewItem(new[] { "", Eye(it), it.Project, it.ShowNumber, it.ShowName, it.Size, it.Mark }) { Tag = it };
                 if (it.IsPdf) lv.ForeColor = Color.FromArgb(178, 34, 34);      // a file from this computer: another colour
                 MarkLook(lv);
                 if (at >= 0 && at <= _list.Items.Count) _list.Items.Insert(at++, lv); else _list.Items.Add(lv);
@@ -460,7 +531,7 @@ namespace ABExportRevit
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 var files = (string[])e.Data.GetData(DataFormats.FileDrop);
-                AddItems(files.Where(f => f.EndsWith(Ext, StringComparison.OrdinalIgnoreCase) && File.Exists(f)).Select(f => new Item { PdfPath = f, Size = Exporter.FileSize(f) }), at);
+                AddItems(files.Where(f => f.EndsWith(Ext, StringComparison.OrdinalIgnoreCase) && File.Exists(f)).SelectMany(Exporter.FileItems), at);
                 return;
             }
             var moving = e.Data.GetData(typeof(List<ListViewItem>)) as List<ListViewItem>;
@@ -574,9 +645,11 @@ namespace ABExportRevit
             var it = (Item)lv.Tag;
             while (lv.SubItems.Count <= BmCol) lv.SubItems.Add("");
             lv.SubItems[NumCol].Text = it.ShowNumber; lv.SubItems[NameCol].Text = it.ShowName; lv.SubItems[BmCol].Text = it.Mark;
-            bool any = it.NumberEdit != null || it.NameEdit != null || !string.IsNullOrEmpty(it.Bookmark);
-            lv.UseItemStyleForSubItems = !any;
-            for (int c = 0; c < lv.SubItems.Count; c++) lv.SubItems[c].ResetStyle();   // the colour of the row / the list (was black on dark)
+            // every cell has its own look here (the 👁 has its own font); a file from this computer keeps its colour
+            lv.UseItemStyleForSubItems = false;
+            for (int c = 0; c < lv.SubItems.Count; c++) { lv.SubItems[c].ResetStyle(); if (it.IsPdf) lv.SubItems[c].ForeColor = Color.FromArgb(178, 34, 34); }
+            lv.SubItems[EyeCol].Text = Eye(it);
+            lv.SubItems[EyeCol].Font = EyeFont;
             if (it.NumberEdit != null) lv.SubItems[NumCol].ForeColor = Brand.Accent;
             if (it.NameEdit != null) lv.SubItems[NameCol].ForeColor = Brand.Accent;
             if (!string.IsNullOrEmpty(it.Bookmark)) lv.SubItems[BmCol].ForeColor = Brand.Accent;
@@ -701,7 +774,7 @@ namespace ABExportRevit
                     try
                     {
                         if (!Alive(it)) throw new Exception("the project is closed");
-                        string part = it.IsPdf ? it.PdfPath
+                        string part = it.IsPdf ? (it.Page > 0 ? Exporter.ExtractPage(it.PdfPath, it.Page, Path.Combine(tmp, $"{i + 1:000}_page.pdf")) : it.PdfPath)
                             : Exporter.ExportSheet(it.Doc, it.Sheet, tmp, $"{i + 1:000}_{Exporter.Safe(it.Number)}", setup);
                         parts.Add(part);
                         marks.Add(it.Mark);

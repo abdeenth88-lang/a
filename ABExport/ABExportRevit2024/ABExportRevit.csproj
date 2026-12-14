@@ -27,6 +27,7 @@
     <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="2024.*" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <PackageReference Include="PDFsharp" Version="6.1.1" />
+    <PackageReference Include="Docnet.Core" Version="2.6.0" />  <!-- PDFium: the preview of a page -->
   </ItemGroup>
   <ItemGroup>
     <Reference Include="System.Xaml" />
@@ -44,6 +45,9 @@
     <RemoveDir Directories="$(AddinDir)\ABPrint" ContinueOnError="true" />
     <Copy SourceFiles="ABExport.addin" DestinationFolder="$(AddinDir)" ContinueOnError="true" />
     <Copy SourceFiles="@(OutDlls)" DestinationFolder="$(AddinDir)\ABExport" ContinueOnError="true" />
+    <!-- pdfium.dll (native, for the preview) next to the add-in -->
+    <ItemGroup><Pdfium Include="$(NuGetPackageRoot)docnet.core\2.6.0\runtimes\win-x64\native\pdfium.dll" /></ItemGroup>
+    <Copy SourceFiles="@(Pdfium)" DestinationFolder="$(AddinDir)\ABExport" ContinueOnError="true" />
     <Message Importance="high" Text="AB EXPORT for Revit $(RevitVersion) installed to $(AddinDir)" />
   </Target>
 </Project>
