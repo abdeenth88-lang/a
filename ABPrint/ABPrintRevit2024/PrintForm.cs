@@ -67,10 +67,10 @@ namespace ABPrintRevit
 
             // left: open projects and their sheets
             var left = Card("Open projects", out Panel lb);
-            _search.Dock = DockStyle.Top; _search.BackColor = Color.White; _search.ForeColor = Color.Black; _search.BorderStyle = BorderStyle.FixedSingle;
+            _search.Dock = DockStyle.None; _search.BackColor = Color.White; _search.ForeColor = Color.Black; _search.BorderStyle = BorderStyle.FixedSingle;
             _search.TextChanged += (s, e) => FillTree();
-            var searchLbl = new Label { Dock = DockStyle.Top, Height = 20, Text = "Search (number or name) · drag a project up / down to order:", ForeColor = Muted, AutoEllipsis = true };
-            _tree.Dock = DockStyle.Fill; _tree.CheckBoxes = true; _tree.BackColor = Color.White; _tree.ForeColor = Color.Black; _tree.BorderStyle = BorderStyle.None;
+            var searchLbl = new Label { Height = 20, Text = "Search (number or name) · drag a project up / down to order:", ForeColor = Muted, AutoEllipsis = true };
+            _tree.CheckBoxes = true; _tree.BackColor = Color.White; _tree.ForeColor = Color.Black; _tree.BorderStyle = BorderStyle.None;
             _tree.ItemHeight = 22; _tree.HideSelection = false; _tree.LineColor = Border;
             _tree.AfterCheck += (s, e) => { if (e.Action != TreeViewAction.Unknown && e.Node.Nodes.Count > 0) foreach (TreeNode n in e.Node.Nodes) n.Checked = e.Node.Checked; };
             _tree.NodeMouseDoubleClick += (s, e) => { if (e.Node.Tag is Item it) AddItems(new[] { it }); };
@@ -79,18 +79,28 @@ namespace ABPrintRevit
             _tree.ItemDrag += (s, e) => { if (e.Item is TreeNode n && n.Parent == null && n.Tag is Document) _tree.DoDragDrop(n, DragDropEffects.Move); };
             _tree.DragOver += (s, e) => e.Effect = e.Data.GetDataPresent(typeof(TreeNode)) ? DragDropEffects.Move : DragDropEffects.None;
             _tree.DragDrop += TreeDragDrop;
-            var lbtn = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 80, BackColor = Color.White, Padding = new Padding(0, 6, 0, 0) };
-            AutoHeight(lbtn);
+            var lbtn = new WrapRow { BackColor = Color.White };
             lbtn.Controls.Add(Btn("Add checked  ›", (s, e) => AddChecked(), 140, true));
             lbtn.Controls.Add(Btn("Add all of project", (s, e) => AddAllOfProject(), 150));
             lbtn.Controls.Add(Btn("+ PDF files…", (s, e) => AddPdfs(), 120));
             lbtn.Controls.Add(Btn("Refresh", (s, e) => _run.Run(app => RefreshDocs(app)), 90));
             lbtn.Controls.Add(Btn("Uncheck all", (s, e) => { foreach (TreeNode n in _tree.Nodes) { n.Checked = false; foreach (TreeNode c in n.Nodes) c.Checked = false; } }, 110));
             lb.Controls.Add(_tree); lb.Controls.Add(_search); lb.Controls.Add(searchLbl); lb.Controls.Add(lbtn);
+            // placed by hand on every size: the buttons always at the bottom, the tree takes what is left
+            lb.Layout += (s, e) =>
+            {
+                int W = lb.ClientSize.Width, H = lb.ClientSize.Height;
+                searchLbl.SetBounds(0, 0, W, 20);
+                _search.SetBounds(0, 20, W, _search.PreferredHeight);
+                int rh = lbtn.Arrange(W);
+                lbtn.SetBounds(0, Math.Max(0, H - rh), W, rh);
+                int top = _search.Bottom + 4;
+                _tree.SetBounds(0, top, W, Math.Max(30, H - rh - top));
+            };
 
             // right: the delivery in order
             var right = Card("Delivery  (the order of the PDF)", out Panel rb);
-            _list.Dock = DockStyle.Fill; _list.View = View.Details; _list.FullRowSelect = true; _list.HideSelection = false;
+            _list.View = View.Details; _list.FullRowSelect = true; _list.HideSelection = false;
             _list.BackColor = Color.White; _list.ForeColor = Color.Black; _list.BorderStyle = BorderStyle.None; _list.AllowDrop = true;
             _list.Columns.Add("#", 40); _list.Columns.Add("Project / file", 230); _list.Columns.Add("Sheet no.", 90); _list.Columns.Add("Name", 300); _list.Columns.Add("Size", 80);
             _list.Columns.Add("Bookmark", 280);
@@ -118,8 +128,7 @@ namespace ABPrintRevit
                 if (e.KeyCode == Keys.Delete) RemoveSel();
                 else if (e.KeyCode == Keys.F2 && _list.SelectedItems.Count > 0) StartEdit(_list.SelectedItems[0], BmCol);
             };
-            var rbtn = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, BackColor = Color.White, Padding = new Padding(0, 6, 0, 0) };
-            AutoHeight(rbtn);
+            var rbtn = new WrapRow { BackColor = Color.White };
             rbtn.Controls.Add(Btn("↑", (s, e) => MoveSel(-1), 40));
             rbtn.Controls.Add(Btn("↓", (s, e) => MoveSel(1), 40));
             rbtn.Controls.Add(Btn("Remove", (s, e) => RemoveSel(), 80));
@@ -130,10 +139,19 @@ namespace ABPrintRevit
             rbtn.Controls.Add(Btn("Load set…", (s, e) => LoadSet(), 85));
             rbtn.Controls.Add(Btn("Reset", (s, e) => ResetAll(), 70));
             // the number of sheets of every model in the delivery, and the total
-            _count.Dock = DockStyle.Bottom; _count.Height = 44; _count.ForeColor = Color.FromArgb(31, 58, 95); _count.BackColor = Color.FromArgb(234, 240, 248);
+            _count.Height = 44; _count.ForeColor = Color.FromArgb(31, 58, 95); _count.BackColor = Color.FromArgb(234, 240, 248);
             _count.Padding = new Padding(8, 4, 8, 4); _count.Font = LinkTheme.Bold; _count.AutoEllipsis = true;
-            rb.Controls.Add(_list); rb.Controls.Add(_count); rb.Controls.Add(rbtn);
-            rb.Controls.Add(new Label { Dock = DockStyle.Top, Height = 20, ForeColor = Muted, AutoEllipsis = true, Text = "Drag the rows up / down (or PDF files onto the list) · Del removes · double click Sheet no. / Name / Bookmark to change it (only in the PDF)" });
+            var hint = new Label { Height = 20, ForeColor = Muted, AutoEllipsis = true, Text = "Drag the rows up / down (or PDF files onto the list) · Del removes · double click Sheet no. / Name / Bookmark to change it (only in the PDF)" };
+            rb.Controls.Add(_list); rb.Controls.Add(_count); rb.Controls.Add(rbtn); rb.Controls.Add(hint);
+            rb.Layout += (s, e) =>
+            {
+                int W = rb.ClientSize.Width, H = rb.ClientSize.Height;
+                hint.SetBounds(0, 0, W, 20);
+                int rh = rbtn.Arrange(W);
+                rbtn.SetBounds(0, Math.Max(0, H - rh), W, rh);
+                _count.SetBounds(0, Math.Max(0, H - rh - 44), W, 44);
+                _list.SetBounds(0, 22, W, Math.Max(30, H - rh - 44 - 22));
+            };
 
             var split = new SplitContainer { Dock = DockStyle.Fill, BackColor = LinkTheme.Page, SplitterWidth = 8 };
             split.Panel1.Controls.Add(left); split.Panel2.Controls.Add(right);
@@ -231,30 +249,6 @@ namespace ABPrintRevit
         {
             c.Text = t; c.Location = new Point(x, y); c.AutoSize = true; c.Checked = on; c.ForeColor = Color.Black;
             p.Controls.Add(c);
-        }
-
-        // a row of buttons as high as it needs (it wraps to a second line when the window is narrow)
-        private static void AutoHeight(FlowLayoutPanel f)
-        {
-            f.WrapContents = true;
-            // counted here (the panel's own preferred size came out wrong when the window was maximized: the buttons went)
-            void Fit()
-            {
-                if (f.Width <= 0) return;
-                int x = f.Padding.Left, y = f.Padding.Top, rowH = 0, right = f.Width - f.Padding.Right;
-                foreach (Control c in f.Controls)
-                {
-                    int w = c.Width + c.Margin.Horizontal, h = c.Height + c.Margin.Vertical;
-                    if (x + w > right && x > f.Padding.Left) { x = f.Padding.Left; y += rowH; rowH = 0; }
-                    x += w; rowH = Math.Max(rowH, h);
-                }
-                int need = y + rowH + f.Padding.Bottom + 2;
-                if (need != f.Height) f.Height = need;
-            }
-            f.Resize += (s, e) => Fit();
-            f.ControlAdded += (s, e) => Fit();
-            f.HandleCreated += (s, e) => Fit();
-            f.VisibleChanged += (s, e) => Fit();
         }
 
         private static List<Document> OpenDocs(UIApplication ui) =>
@@ -506,7 +500,7 @@ namespace ABPrintRevit
             lv.SubItems[NumCol].Text = it.ShowNumber; lv.SubItems[NameCol].Text = it.ShowName; lv.SubItems[BmCol].Text = it.Mark;
             bool any = it.NumberEdit != null || it.NameEdit != null || !string.IsNullOrEmpty(it.Bookmark);
             lv.UseItemStyleForSubItems = !any;
-            for (int c = 0; c < lv.SubItems.Count; c++) lv.SubItems[c].ForeColor = lv.ForeColor;
+            for (int c = 0; c < lv.SubItems.Count; c++) lv.SubItems[c].ResetStyle();   // the colour of the row / the list (was black on dark)
             if (it.NumberEdit != null) lv.SubItems[NumCol].ForeColor = Brand.Accent;
             if (it.NameEdit != null) lv.SubItems[NameCol].ForeColor = Brand.Accent;
             if (!string.IsNullOrEmpty(it.Bookmark)) lv.SubItems[BmCol].ForeColor = Brand.Accent;
@@ -697,6 +691,23 @@ namespace ABPrintRevit
                 }
             }
             return (a.Length - i).CompareTo(b.Length - j);
+        }
+    }
+
+    // a row of buttons that goes on a second line when it is narrow; Arrange places them and gives the height
+    internal sealed class WrapRow : Panel
+    {
+        public int Arrange(int width)
+        {
+            int x = 0, y = 6, rowH = 0;
+            foreach (Control c in Controls)
+            {
+                int w = c.Width + c.Margin.Horizontal;
+                if (x + w > width && x > 0) { x = 0; y += rowH; rowH = 0; }
+                c.Location = new Point(x + c.Margin.Left, y + c.Margin.Top);
+                x += w; rowH = Math.Max(rowH, c.Height + c.Margin.Vertical);
+            }
+            return y + rowH + 2;
         }
     }
 
