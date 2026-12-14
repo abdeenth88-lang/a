@@ -54,13 +54,30 @@ namespace ABPrintRevit
         // the formula as text: [Sheet Number] - [Sheet Name]
         public static string Formula(IEnumerable<string> parts) => string.Concat(parts.Select(p => IsParam(p) ? "[" + ParamName(p) + "]" : p));
 
-        public static string Eval(ViewSheet s, IEnumerable<string> parts = null)
+        // the bookmark of a line of the delivery: Sheet Number / Sheet Name as shown in the delivery (typed by hand or
+        // from Revit), the other parameters from the sheet; a PDF file has only the number and name typed for it
+        public static string Eval(Item it, IEnumerable<string> parts = null)
         {
-            if (s == null) return "";
+            if (it == null) return "";
+            ViewSheet s = null;
+            try { if (!it.IsPdf && it.Sheet != null && it.Sheet.IsValidObject) s = it.Sheet; } catch { }
             var sb = new StringBuilder();
-            foreach (string p in parts ?? Parts) sb.Append(IsParam(p) ? Value(s, ParamName(p)) : p);
-            string r = sb.ToString().Trim();
-            return r.Length > 0 ? r : s.SheetNumber + " - " + s.Name;
+            foreach (string p in parts ?? Parts)
+            {
+                if (!IsParam(p)) { sb.Append(p); continue; }
+                string n = ParamName(p);
+                if (Is(n, "Sheet Number", s, BuiltInParameter.SHEET_NUMBER)) sb.Append(it.ShowNumber);
+                else if (Is(n, "Sheet Name", s, BuiltInParameter.SHEET_NAME)) sb.Append(it.ShowName);
+                else if (s != null) sb.Append(Value(s, n));
+            }
+            string r = sb.ToString().Trim(' ', '-', '_', '.');
+            return r.Length > 0 ? r : (it.ShowNumber + " - " + it.ShowName).Trim(' ', '-');
+        }
+
+        private static bool Is(string name, string english, ViewSheet s, BuiltInParameter bip)
+        {
+            if (string.Equals(name, english, StringComparison.OrdinalIgnoreCase)) return true;
+            try { return s != null && string.Equals(s.get_Parameter(bip)?.Definition?.Name, name, StringComparison.OrdinalIgnoreCase); } catch { return false; }
         }
 
         public static string Value(Element e, string name)

@@ -41,8 +41,7 @@ namespace ABPrintRevit
         private readonly Label _status = new Label();
         private readonly TextBox _namePrev = new TextBox();          // the naming convention (the bookmarks), Edit… opens its window
         private readonly TextBox _edit = new TextBox();             // typing a bookmark by hand, over its cell
-        private Button _bmBtn;
-        private const int BmCol = 5, BmWidth = 300;
+        private const int NumCol = 2, NameCol = 3, BmCol = 5;   // the cells typed by hand (in the delivery only)
         private readonly List<string> _order = new List<string>(); // the order of the projects on the left (dragged by hand)
 
         public PrintForm(UIApplication ui)
@@ -94,12 +93,14 @@ namespace ABPrintRevit
             _list.Dock = DockStyle.Fill; _list.View = View.Details; _list.FullRowSelect = true; _list.HideSelection = false;
             _list.BackColor = Color.White; _list.ForeColor = Color.Black; _list.BorderStyle = BorderStyle.None; _list.AllowDrop = true;
             _list.Columns.Add("#", 40); _list.Columns.Add("Project / file", 230); _list.Columns.Add("Sheet no.", 90); _list.Columns.Add("Name", 300); _list.Columns.Add("Size", 80);
-            _list.Columns.Add("Bookmark", 0);                     // hidden until the Bookmark button
-            _list.ColumnWidthChanging += (s, e) => { if (e.ColumnIndex == BmCol && !BmShown) { e.Cancel = true; e.NewWidth = 0; } };
+            _list.Columns.Add("Bookmark", 280);
+            // Sheet no., Name and Bookmark are typed by hand (double click, or F2 for the bookmark) - in the delivery only
             _list.MouseDoubleClick += (s, e) =>
             {
                 var h = _list.HitTest(e.Location);
-                if (BmShown && h.Item != null && h.SubItem != null && h.Item.SubItems.IndexOf(h.SubItem) == BmCol) StartEdit(h.Item);
+                if (h.Item == null || h.SubItem == null) return;
+                int c = h.Item.SubItems.IndexOf(h.SubItem);
+                if (c == NumCol || c == NameCol || c == BmCol) StartEdit(h.Item, c);
             };
             _edit.Visible = false; _edit.BorderStyle = BorderStyle.FixedSingle;
             _edit.KeyDown += (s, e) =>
@@ -115,7 +116,7 @@ namespace ABPrintRevit
             _list.KeyDown += (s, e) =>
             {
                 if (e.KeyCode == Keys.Delete) RemoveSel();
-                else if (e.KeyCode == Keys.F2 && BmShown && _list.SelectedItems.Count > 0) StartEdit(_list.SelectedItems[0]);
+                else if (e.KeyCode == Keys.F2 && _list.SelectedItems.Count > 0) StartEdit(_list.SelectedItems[0], BmCol);
             };
             var rbtn = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, BackColor = Color.White, Padding = new Padding(0, 6, 0, 0) };
             AutoHeight(rbtn);
@@ -127,13 +128,12 @@ namespace ABPrintRevit
             rbtn.Controls.Add(Btn("Clear", (s, e) => { _list.Items.Clear(); Renumber(); }, 60));
             rbtn.Controls.Add(Btn("Save set…", (s, e) => SaveSet(), 85));
             rbtn.Controls.Add(Btn("Load set…", (s, e) => LoadSet(), 85));
-            _bmBtn = Btn("Bookmark", (s, e) => ShowBookmarks(!BmShown), 90);
-            rbtn.Controls.Add(_bmBtn);
+            rbtn.Controls.Add(Btn("Reset", (s, e) => ResetAll(), 70));
             // the number of sheets of every model in the delivery, and the total
             _count.Dock = DockStyle.Bottom; _count.Height = 44; _count.ForeColor = Color.FromArgb(31, 58, 95); _count.BackColor = Color.FromArgb(234, 240, 248);
             _count.Padding = new Padding(8, 4, 8, 4); _count.Font = LinkTheme.Bold; _count.AutoEllipsis = true;
             rb.Controls.Add(_list); rb.Controls.Add(_count); rb.Controls.Add(rbtn);
-            rb.Controls.Add(new Label { Dock = DockStyle.Top, Height = 20, ForeColor = Muted, AutoEllipsis = true, Text = "Drag the rows up / down (or PDF files onto the list) · Del removes · Bookmark: double click (or F2) to type a name" });
+            rb.Controls.Add(new Label { Dock = DockStyle.Top, Height = 20, ForeColor = Muted, AutoEllipsis = true, Text = "Drag the rows up / down (or PDF files onto the list) · Del removes · double click Sheet no. / Name / Bookmark to change it (only in the PDF)" });
 
             var split = new SplitContainer { Dock = DockStyle.Fill, BackColor = LinkTheme.Page, SplitterWidth = 8 };
             split.Panel1.Controls.Add(left); split.Panel2.Controls.Add(right);
@@ -355,10 +355,10 @@ namespace ABPrintRevit
             foreach (Item it in items)
             {
                 if (!have.Add(it.Key)) { twice++; continue; }
-                if (!it.IsPdf && it.Auto == null) try { it.Auto = Naming.Eval(it.Sheet); } catch { }
-                var lv = new ListViewItem(new[] { "", it.Project, it.Number, it.Name, it.Size, it.Mark }) { Tag = it };
+                if (it.Auto == null) try { it.Auto = Naming.Eval(it); } catch { }
+                var lv = new ListViewItem(new[] { "", it.Project, it.ShowNumber, it.ShowName, it.Size, it.Mark }) { Tag = it };
+                if (it.IsPdf) lv.ForeColor = Color.FromArgb(178, 34, 34);      // a file from this computer: another colour
                 MarkLook(lv);
-                if (it.IsPdf) lv.ForeColor = Color.FromArgb(178, 34, 34);
                 if (at >= 0 && at <= _list.Items.Count) _list.Items.Insert(at++, lv); else _list.Items.Add(lv);
                 added++;
             }
@@ -423,8 +423,8 @@ namespace ABPrintRevit
             var projOrder = _docs.Select(d => d.Title).Concat(sheets.Select(x => ((Item)x.Tag).Project)).Distinct().ToList();
             var cmp = new NaturalCompare();
             var sorted = project
-                ? sheets.OrderBy(x => projOrder.IndexOf(((Item)x.Tag).Project)).ThenBy(x => ((Item)x.Tag).Number, cmp).ToList()
-                : sheets.OrderBy(x => ((Item)x.Tag).Number, cmp).ThenBy(x => ((Item)x.Tag).Project).ToList();
+                ? sheets.OrderBy(x => projOrder.IndexOf(((Item)x.Tag).Project)).ThenBy(x => ((Item)x.Tag).ShowNumber, cmp).ToList()
+                : sheets.OrderBy(x => ((Item)x.Tag).ShowNumber, cmp).ThenBy(x => ((Item)x.Tag).Project).ToList();
             var result = new List<ListViewItem>();
             int k = 0;
             foreach (var x in all) result.Add(((Item)x.Tag).IsPdf ? x : sorted[k++]);
@@ -488,39 +488,34 @@ namespace ABPrintRevit
             try { if (!Visible) Show(); Refresh(); System.Windows.Forms.Application.DoEvents(); } catch { }
         }
 
-        // ---------------------------------------------------------------- bookmarks (the names inside the combined PDF)
-        private bool BmShown => _list.Columns.Count > BmCol && _list.Columns[BmCol].Width > 0;
-
-        private void ShowBookmarks(bool on)
-        {
-            EndEdit(true);
-            _list.Columns[BmCol].Width = on ? BmWidth : 0;
-            if (_bmBtn is LinkButton lb) { lb.Look = on ? LinkLook.Primary : LinkLook.Normal; lb.Invalidate(); }
-            if (on) Say("Bookmarks: double click a name (or F2) to type it · an empty name goes back to the naming convention.");
-        }
-
-        // a name typed by hand shows in orange
+        // ---------------------------------------------------------------- typed by hand: Sheet no., Name, Bookmark (only in the PDF, never in Revit)
+        // a cell typed by hand shows in orange
         private void MarkLook(ListViewItem lv)
         {
             var it = (Item)lv.Tag;
             while (lv.SubItems.Count <= BmCol) lv.SubItems.Add("");
-            lv.SubItems[BmCol].Text = it.Mark;
-            if (!string.IsNullOrEmpty(it.Bookmark)) { lv.UseItemStyleForSubItems = false; lv.SubItems[BmCol].ForeColor = Brand.Accent; }
-            else lv.SubItems[BmCol].ForeColor = lv.ForeColor;
+            lv.SubItems[NumCol].Text = it.ShowNumber; lv.SubItems[NameCol].Text = it.ShowName; lv.SubItems[BmCol].Text = it.Mark;
+            bool any = it.NumberEdit != null || it.NameEdit != null || !string.IsNullOrEmpty(it.Bookmark);
+            lv.UseItemStyleForSubItems = !any;
+            for (int c = 0; c < lv.SubItems.Count; c++) lv.SubItems[c].ForeColor = lv.ForeColor;
+            if (it.NumberEdit != null) lv.SubItems[NumCol].ForeColor = Brand.Accent;
+            if (it.NameEdit != null) lv.SubItems[NameCol].ForeColor = Brand.Accent;
+            if (!string.IsNullOrEmpty(it.Bookmark)) lv.SubItems[BmCol].ForeColor = Brand.Accent;
         }
 
         private ListViewItem _editing;
+        private int _editCol;
 
-        private void StartEdit(ListViewItem lv)
+        private void StartEdit(ListViewItem lv, int col)
         {
             EndEdit(true);
-            _editing = lv;
-            Rectangle r = lv.SubItems[BmCol].Bounds;
+            _editing = lv; _editCol = col;
+            Rectangle r = lv.SubItems[col].Bounds;
             _edit.BackColor = DarkMode.Dark ? DarkMode.DInput : Color.White;
             _edit.ForeColor = DarkMode.Dark ? DarkMode.DInk : Color.Black;
             _edit.Font = _list.Font;
             _edit.Bounds = new Rectangle(r.X, r.Y, Math.Max(80, r.Width), r.Height);
-            _edit.Text = ((Item)lv.Tag).Mark;
+            _edit.Text = lv.SubItems[col].Text;
             _edit.Visible = true; _edit.BringToFront(); _edit.Focus(); _edit.SelectAll();
         }
 
@@ -533,41 +528,50 @@ namespace ABPrintRevit
             if (!keep || lv.ListView == null) return;
             var it = (Item)lv.Tag;
             string t = _edit.Text.Trim();
-            string auto = it.Auto ?? (it.IsPdf ? Path.GetFileNameWithoutExtension(it.PdfPath) : it.Number + " - " + it.Name);
-            it.Bookmark = t.Length == 0 || t == auto ? null : t;
+            if (_editCol == NumCol) it.NumberEdit = t == it.Number ? null : t;
+            else if (_editCol == NameCol) it.NameEdit = t == it.Name ? null : t;
+            else it.Bookmark = t.Length == 0 || t == it.Auto ? null : t;      // empty: back to the naming convention
             MarkLook(lv);
+            if (_editCol == NumCol) Renumber();
         }
 
-        // the selected lines (or all) go back to the names of the naming convention
-        private void ResetBookmarks()
+        // Reset: every line as it came (number and name from Revit / the file name, bookmark from the naming convention)
+        private void ResetAll()
         {
             EndEdit(false);
-            var rows = _list.SelectedItems.Count > 0 ? _list.SelectedItems.Cast<ListViewItem>().ToList() : _list.Items.Cast<ListViewItem>().ToList();
-            foreach (var lv in rows) { ((Item)lv.Tag).Bookmark = null; ReAuto(lv); }
-            Say(rows.Count + " bookmark(s) from the naming convention.");
+            if (_list.Items.Count == 0) return;
+            if (MessageBox.Show(this, "Put every line back as it came?\n(Sheet no. and Name from Revit, Bookmark from the naming convention)", "AB PRINT", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            foreach (ListViewItem lv in _list.Items)
+            {
+                var it = (Item)lv.Tag;
+                it.NumberEdit = null; it.NameEdit = null; it.Bookmark = null;
+                ReAuto(lv);
+            }
+            Say("Every line is back as it came.");
         }
 
         private void ReAuto(ListViewItem lv)
         {
             var it = (Item)lv.Tag;
-            if (!it.IsPdf && Alive(it)) try { it.Auto = Naming.Eval(it.Sheet); } catch { }
+            try { it.Auto = Naming.Eval(it); } catch { }
             MarkLook(lv);
         }
 
-        // the window of the naming convention; OK keeps it (and it is the default the next time)
+        // the window of the naming convention; OK makes every bookmark again from it (and it is the default the next time)
         private void EditNaming()
         {
+            EndEdit(true);
             var names = Naming.ParamNames(_docs);
-            ViewSheet sample = _list.Items.Cast<ListViewItem>().Select(x => (Item)x.Tag).Where(x => !x.IsPdf && Alive(x)).Select(x => x.Sheet).FirstOrDefault()
-                ?? _tree.Nodes.Cast<TreeNode>().SelectMany(n => n.Nodes.Cast<TreeNode>()).Select(n => n.Tag).OfType<Item>().Where(Alive).Select(x => x.Sheet).FirstOrDefault();
-            using (var f = new NamingForm(Naming.Parts, names, p => sample == null ? "" : sample.SheetNumber + "   →   " + Naming.Eval(sample, p)))
+            Item sample = _list.Items.Cast<ListViewItem>().Select(x => (Item)x.Tag).FirstOrDefault(x => !x.IsPdf && Alive(x))
+                ?? _tree.Nodes.Cast<TreeNode>().SelectMany(n => n.Nodes.Cast<TreeNode>()).Select(n => n.Tag).OfType<Item>().FirstOrDefault(Alive);
+            using (var f = new NamingForm(Naming.Parts, names, p => sample == null ? "" : sample.ShowNumber + "   →   " + Naming.Eval(sample, p)))
             {
                 if (f.ShowDialog(this) != DialogResult.OK || f.Result == null) return;
                 Naming.Save(f.Result);
             }
             _namePrev.Text = Naming.Formula(Naming.Parts);
-            foreach (ListViewItem lv in _list.Items) ReAuto(lv);
-            Say("Naming convention saved: " + _namePrev.Text);
+            foreach (ListViewItem lv in _list.Items) { ((Item)lv.Tag).Bookmark = null; ReAuto(lv); }
+            Say("Naming convention saved - every bookmark made again: " + _namePrev.Text);
         }
 
         // ---------------------------------------------------------------- Create PDF
@@ -620,7 +624,7 @@ namespace ABPrintRevit
                         row.ForeColor = DarkMode.Dark ? Color.White : Color.FromArgb(20, 90, 40);
                         if (_each.Checked)
                         {
-                            string each = Path.Combine(folder, Exporter.Safe($"{i + 1:00} - " + (it.IsPdf ? Path.GetFileNameWithoutExtension(it.PdfPath) : it.Number + " - " + it.Name)) + ".pdf");
+                            string each = Path.Combine(folder, Exporter.Safe($"{i + 1:00} - " + (it.ShowNumber + " - " + it.ShowName).Trim(' ', '-')) + ".pdf");
                             File.Copy(part, each, true);
                         }
                     }

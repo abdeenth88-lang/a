@@ -19,12 +19,15 @@ namespace ABPrintRevit
         // read once (while the project is open) and kept: a closed project's lines still show their names
         private string _p, _n, _m, _k;
         public string Project => _p ?? (_p = Doc != null ? Doc.Title : "PDF");
-        public string Number => _n ?? (_n = Sheet != null ? Sheet.SheetNumber : "");
+        public string Number => _n ?? (_n = Sheet != null ? Sheet.SheetNumber : "");     // as in Revit
         public string Name => _m ?? (_m = Sheet != null ? Sheet.Name : Path.GetFileNameWithoutExtension(PdfPath));
         public string Size;
-        public string Bookmark;       // typed by hand in the Bookmark column (null = from the naming convention)
-        public string Auto;           // the name from the naming convention (or the file name of a PDF)
-        public string Mark => !string.IsNullOrEmpty(Bookmark) ? Bookmark : (Auto ?? (IsPdf ? Path.GetFileNameWithoutExtension(PdfPath) : Number + " - " + Name));
+        // typed by hand in the delivery only (null = as it is); nothing is changed in Revit
+        public string NumberEdit, NameEdit, Bookmark;
+        public string ShowNumber => NumberEdit ?? Number;   // a PDF file has no number until one is typed
+        public string ShowName => NameEdit ?? Name;
+        public string Auto;           // the bookmark from the naming convention
+        public string Mark => !string.IsNullOrEmpty(Bookmark) ? Bookmark : (Auto ?? (ShowNumber + " - " + ShowName).Trim(' ', '-'));
         public string Key => _k ?? (_k = Doc != null ? "S|" + Doc.Title + "|" + Sheet.UniqueId : "P|" + PdfPath);
         public bool IsPdf => Doc == null;
     }
@@ -228,9 +231,17 @@ namespace ABPrintRevit
         }
 
         // ---- a saved set: one line per item (S|project|sheet unique id  or  P|pdf path)
-        // a bookmark typed by hand goes on the next line: B|text
+        // what was typed by hand goes on the next lines: N|number  M|name  B|bookmark
         public static void SaveSet(string path, IEnumerable<Item> items) =>
-            File.WriteAllLines(path, new[] { "AB PRINT set 1" }.Concat(items.SelectMany(i => string.IsNullOrEmpty(i.Bookmark) ? new[] { i.Key } : new[] { i.Key, "B|" + i.Bookmark })), Encoding.UTF8);
+            File.WriteAllLines(path, new[] { "AB PRINT set 1" }.Concat(items.SelectMany(Lines)), Encoding.UTF8);
+
+        private static IEnumerable<string> Lines(Item i)
+        {
+            yield return i.Key;
+            if (i.NumberEdit != null) yield return "N|" + i.NumberEdit;
+            if (i.NameEdit != null) yield return "M|" + i.NameEdit;
+            if (!string.IsNullOrEmpty(i.Bookmark)) yield return "B|" + i.Bookmark;
+        }
 
         public static List<Item> LoadSet(string path, IEnumerable<Document> docs, List<string> missing)
         {
@@ -240,7 +251,15 @@ namespace ABPrintRevit
             {
                 string[] p = line.Split('|');
                 if (p.Length < 2) continue;
-                if (p[0] == "B") { if (r.Count > 0 && last) r[r.Count - 1].Bookmark = line.Substring(2); continue; }
+                if (p[0] == "B" || p[0] == "N" || p[0] == "M")
+                {
+                    if (r.Count > 0 && last)
+                    {
+                        Item it = r[r.Count - 1]; string v = line.Substring(2);
+                        if (p[0] == "B") it.Bookmark = v; else if (p[0] == "N") it.NumberEdit = v; else it.NameEdit = v;
+                    }
+                    continue;
+                }
                 last = false;
                 if (p[0] == "P")
                 {
