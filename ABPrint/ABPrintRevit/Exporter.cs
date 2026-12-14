@@ -26,37 +26,135 @@ namespace ABPrintRevit
 
     internal static class Exporter
     {
-        // the PDF setups saved in the open projects (Revit: Export > PDF > setups)
+        public const string SheetSize = "<Sheet size (title block) - colour>";
+        public const string CurrentPrint = "<Current print setting in Revit>";
+        public const string PrintPrefix = "Print: ", PdfPrefix = "PDF: ";
+        public static readonly List<string> Notes = new List<string>();   // projects that did not have the chosen setting
+
+        // the print settings (Print > Setup) and PDF export setups saved in the open projects
         public static List<string> Setups(IEnumerable<Document> docs)
         {
-            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var prints = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var pdfs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (Document d in docs)
-                try { foreach (ExportPDFSettings s in new FilteredElementCollector(d).OfClass(typeof(ExportPDFSettings))) names.Add(s.Name); } catch { }
-            return names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+            {
+                try { foreach (PrintSetting s in new FilteredElementCollector(d).OfClass(typeof(PrintSetting))) prints.Add(s.Name); } catch { }
+                try { foreach (ExportPDFSettings s in new FilteredElementCollector(d).OfClass(typeof(ExportPDFSettings))) pdfs.Add(s.Name); } catch { }
+            }
+            var r = new List<string> { SheetSize, CurrentPrint };
+            r.AddRange(prints.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).Select(n => PrintPrefix + n));
+            r.AddRange(pdfs.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).Select(n => PdfPrefix + n));
+            return r;
         }
 
-        private static PDFExportOptions Options(Document doc, string setup)
+        private static PDFExportOptions SheetSizeOptions() => new PDFExportOptions
         {
-            if (!string.IsNullOrEmpty(setup))
-                try
-                {
-                    var st = new FilteredElementCollector(doc).OfClass(typeof(ExportPDFSettings)).Cast<ExportPDFSettings>()
-                        .FirstOrDefault(x => string.Equals(x.Name, setup, StringComparison.OrdinalIgnoreCase));
-                    if (st != null) return st.GetOptions();
-                }
-                catch { }
-            // the default: each sheet on its own paper size (its title block), in colour
-            return new PDFExportOptions
+            PaperFormat = ExportPaperFormat.Default,
+            ColorDepth = ColorDepthType.Color,
+            ZoomType = ZoomType.Zoom,
+            ZoomPercentage = 100,
+            HideCropBoundaries = true,
+            HideScopeBoxes = true,
+            HideReferencePlane = true,
+            HideUnreferencedViewTags = true
+        };
+
+        private static PDFExportOptions Options(Document doc, string choice)
+        {
+            if (string.IsNullOrEmpty(choice) || choice == SheetSize) return SheetSizeOptions();
+            try
             {
-                PaperFormat = ExportPaperFormat.Default,
-                ColorDepth = ColorDepthType.Color,
-                ZoomType = ZoomType.Zoom,
-                ZoomPercentage = 100,
-                HideCropBoundaries = true,
-                HideScopeBoxes = true,
-                HideReferencePlane = true,
-                HideUnreferencedViewTags = true
-            };
+                if (choice.StartsWith(PdfPrefix))
+                {
+                    string n = choice.Substring(PdfPrefix.Length);
+                    var st = new FilteredElementCollector(doc).OfClass(typeof(ExportPDFSettings)).Cast<ExportPDFSettings>()
+                        .FirstOrDefault(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase));
+                    if (st != null) return st.GetOptions();
+                    Note(doc, choice);
+                    return SheetSizeOptions();
+                }
+                IPrintSetting ps = null;
+                if (choice == CurrentPrint) ps = doc.PrintManager.PrintSetup.CurrentPrintSetting;
+                else if (choice.StartsWith(PrintPrefix))
+                {
+                    string n = choice.Substring(PrintPrefix.Length);
+                    ps = new FilteredElementCollector(doc).OfClass(typeof(PrintSetting)).Cast<PrintSetting>()
+                        .FirstOrDefault(x => string.Equals(x.Name, n, StringComparison.OrdinalIgnoreCase));
+                }
+                if (ps == null) { Note(doc, choice); return SheetSizeOptions(); }
+                return FromPrint(ps.PrintParameters);
+            }
+            catch (Exception ex) { Note(doc, choice + " (" + ex.Message + ")"); return SheetSizeOptions(); }
+        }
+
+        private static void Note(Document doc, string choice)
+        {
+            string s = $"{doc.Title}: \"{choice}\" not in this project - sheet size, colour used";
+            if (!Notes.Contains(s)) Notes.Add(s);
+        }
+
+        // the print setting turned into PDF export options (same names where Revit has them; read and set by name so a
+        // property missing in one Revit version is just skipped)
+        private static PDFExportOptions FromPrint(PrintParameters pp)
+        {
+            var o = SheetSizeOptions();
+            Copy(pp, "ColorDepth", o, "ColorDepth");
+            Copy(pp, "PageOrientation", o, "PaperOrientation");
+            Copy(pp, "ZoomType", o, "ZoomType");
+            Copy(pp, "Zoom", o, "ZoomPercentage");
+            Copy(pp, "RasterQuality", o, "RasterQuality");
+            Copy(pp, "PaperPlacement", o, "PaperPlacement");
+            Copy(pp, "HideCropBoundaries", o, "HideCropBoundaries");
+            Copy(pp, "HideReforWorkPlanes", o, "HideReferencePlane");
+            Copy(pp, "HideScopeBoxes", o, "HideScopeBoxes");
+            Copy(pp, "HideUnreferencedViewTags", o, "HideUnreferencedViewTags");
+            Copy(pp, "ViewLinksinBlue", o, "ViewLinksInBlue");
+            Copy(pp, "ReplaceHalftoneWithThinLines", o, "ReplaceHalftoneWithThinLines");
+            Copy(pp, "MaskCoincidentLines", o, "MaskCoincidentLines");
+            // paper: the size named in the print setting (A0 ... A4, ANSI, ARCH ...), else each sheet on its own size
+            try
+            {
+                string paper = (pp.GetType().GetProperty("PaperSize")?.GetValue(pp) as PaperSize)?.Name ?? "";
+                ExportPaperFormat f = PaperFormatOf(paper);
+                o.PaperFormat = f;
+            }
+            catch { }
+            return o;
+        }
+
+        private static void Copy(object from, string fromProp, object to, string toProp)
+        {
+            try
+            {
+                var pf = from.GetType().GetProperty(fromProp);
+                var pt = to.GetType().GetProperty(toProp);
+                if (pf == null || pt == null || !pt.CanWrite) return;
+                object v = pf.GetValue(from);
+                if (v == null) return;
+                if (pt.PropertyType.IsEnum)
+                {
+                    string name = v.ToString();
+                    if (!Enum.GetNames(pt.PropertyType).Contains(name)) return;
+                    v = Enum.Parse(pt.PropertyType, name);
+                }
+                else v = Convert.ChangeType(v, pt.PropertyType);
+                pt.SetValue(to, v);
+            }
+            catch { }
+        }
+
+        private static ExportPaperFormat PaperFormatOf(string paper)
+        {
+            string p = new string((paper ?? "").ToUpperInvariant().Where(char.IsLetterOrDigit).ToArray());
+            if (p.Length == 0) return ExportPaperFormat.Default;
+            var m = System.Text.RegularExpressions.Regex.Match((paper ?? "").ToUpperInvariant(), @"\bA\s?([0-4])\b");
+            foreach (string n in Enum.GetNames(typeof(ExportPaperFormat)))
+            {
+                string k = new string(n.ToUpperInvariant().Where(char.IsLetterOrDigit).ToArray());
+                if (m.Success && k == "ISOA" + m.Groups[1].Value) return (ExportPaperFormat)Enum.Parse(typeof(ExportPaperFormat), n);
+                if (k.Length > 2 && (p == k || p.StartsWith(k))) return (ExportPaperFormat)Enum.Parse(typeof(ExportPaperFormat), n);
+            }
+            return ExportPaperFormat.Default;
         }
 
         // one sheet to <folder>\<name>.pdf

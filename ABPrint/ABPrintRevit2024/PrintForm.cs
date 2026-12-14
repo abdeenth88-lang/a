@@ -35,7 +35,6 @@ namespace ABPrintRevit
         private readonly CheckBox _one = new CheckBox(), _each = new CheckBox(), _open = new CheckBox();
         private readonly ComboBox _setup = new ComboBox();
         private readonly Label _status = new Label();
-        private const string DefaultSetup = "<Default - colour, sheet size>";
 
         public PrintForm(UIApplication ui)
         {
@@ -107,12 +106,12 @@ namespace ABPrintRevit
             Chk(ob, _one, "One PDF with everything", 720, 0, true);
             Chk(ob, _each, "A PDF for each sheet / file", 720, 24, false);
             Chk(ob, _open, "Open the folder after", 720, 48, true);
-            Lbl(ob, "PDF setup", 950, 4);
+            Lbl(ob, "Print setting", 950, 4);
             _setup.Location = new Point(950, 24); _setup.Width = 180; _setup.DropDownStyle = ComboBoxStyle.DropDownList;
             _setup.BackColor = Field; _setup.ForeColor = Ink; _setup.FlatStyle = FlatStyle.Flat;
-            _setup.Items.Add(DefaultSetup);
             foreach (string n in Exporter.Setups(_docs)) _setup.Items.Add(n);
             _setup.SelectedIndex = 0;
+            _setup.DropDownWidth = 320;
             ob.Controls.Add(_setup);
             foot.Controls.Add(out1);
 
@@ -346,7 +345,8 @@ namespace ABPrintRevit
             string combined = Path.Combine(folder, name + ".pdf");
             if (_one.Checked && File.Exists(combined) &&
                 MessageBox.Show(this, name + ".pdf is already there. Replace it?", Text, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-            string setup = _setup.SelectedIndex > 0 ? (string)_setup.SelectedItem : null;
+            string setup = (string)_setup.SelectedItem;
+            Exporter.Notes.Clear();
 
             string tmp = Path.Combine(Path.GetTempPath(), "ABPrint_" + Guid.NewGuid().ToString("N").Substring(0, 8));
             Directory.CreateDirectory(tmp);
@@ -381,6 +381,7 @@ namespace ABPrintRevit
                 }
                 string msg = (_one.Checked ? $"{name}.pdf  -  {pages} page(s)\n" : "") + (_each.Checked ? $"{parts.Count} PDF file(s), one for each line\n" : "") + "in " + folder;
                 if (failed.Count > 0) msg += "\n\nNot printed:\n" + string.Join("\n", failed.Take(20));
+                if (Exporter.Notes.Count > 0) msg += "\n\n" + string.Join("\n", Exporter.Notes);
                 Say(failed.Count == 0 ? "Done." : $"Done - {failed.Count} not printed.");
                 Enabled = true; Cursor = Cursors.Default;
                 MessageBox.Show(this, msg, "AB PRINT");
