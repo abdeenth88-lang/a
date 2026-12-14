@@ -209,7 +209,21 @@ namespace ABExportRevit
         {
             var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (Document d in docs)
+            {
+                // the names Revit keeps for the export dialog (Export > CAD formats > Modify setup), and the setup elements
+                // (read by name: GetPredefinedSetupNames / ListNames, whichever this Revit has)
+                foreach (var t in new[] { typeof(DWGExportOptions), typeof(BaseExportOptions), typeof(ExportDWGSettings) })
+                    foreach (string m in new[] { "GetPredefinedSetupNames", "ListNames" })
+                        try
+                        {
+                            var mi = t.GetMethod(m, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.FlattenHierarchy, null, new[] { typeof(Document) }, null);
+                            if (mi?.Invoke(null, new object[] { d }) is IEnumerable<string> list)
+                                foreach (string n in list) if (!string.IsNullOrWhiteSpace(n)) names.Add(n);
+                        }
+                        catch { }
                 try { foreach (ExportDWGSettings s in new FilteredElementCollector(d).OfClass(typeof(ExportDWGSettings))) names.Add(s.Name); } catch { }
+                try { foreach (Element s in new FilteredElementCollector(d).OfClass(typeof(ExportDWGSettings)).WhereElementIsNotElementType()) names.Add(s.Name); } catch { }
+            }
             var r = new List<string> { DwgDefault };
             r.AddRange(names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase));
             return r;
@@ -222,6 +236,14 @@ namespace ABExportRevit
             if (!string.IsNullOrEmpty(setup) && setup != DwgDefault)
             {
                 try { o = DWGExportOptions.GetPredefinedOptions(doc, setup); } catch { }
+                if (o == null)
+                    try
+                    {
+                        var st = new FilteredElementCollector(doc).OfClass(typeof(ExportDWGSettings)).Cast<ExportDWGSettings>()
+                            .FirstOrDefault(x => string.Equals(x.Name, setup, StringComparison.OrdinalIgnoreCase));
+                        if (st != null) o = st.GetDWGExportOptions();
+                    }
+                    catch { }
                 if (o == null) Note(doc, setup, "the Revit default used");
             }
             if (o == null) o = new DWGExportOptions();
