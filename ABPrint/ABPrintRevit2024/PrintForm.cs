@@ -9,6 +9,7 @@ using System.Windows.Forms;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.UI;
 using Color = System.Drawing.Color;
+using Rectangle = System.Drawing.Rectangle;
 using Form = System.Windows.Forms.Form;
 using Point = System.Drawing.Point;
 using ComboBox = System.Windows.Forms.ComboBox;
