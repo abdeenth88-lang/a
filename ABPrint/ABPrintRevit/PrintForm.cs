@@ -24,6 +24,8 @@ namespace ABPrintRevit
     {
         private static readonly Color Muted = Color.FromArgb(105, 105, 105), Border = Color.FromArgb(217, 222, 229);
         private readonly Label _count = new Label();
+        private readonly GreenBar _bar = new GreenBar();
+        private Button _create, _close;
 
         private readonly UIApplication _ui;
         private readonly List<Document> _docs;
@@ -41,8 +43,10 @@ namespace ABPrintRevit
             _docs = ui.Application.Documents.Cast<Document>().Where(d => !d.IsFamilyDocument && !d.IsLinked).ToList();
 
             Text = "AB PRINT - PDF Print";
-            ClientSize = new Size(1180, 740);
-            MinimumSize = new Size(900, 580);
+            // fits the screen (the buttons at the bottom were below the taskbar)
+            Rectangle wa = Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
+            Size = new Size(Math.Min(1200, wa.Width - 40), Math.Min(800, wa.Height - 30));
+            MinimumSize = new Size(900, 560);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = LinkTheme.Page; ForeColor = Color.Black; Font = LinkTheme.Body;
             KeyPreview = true;
@@ -115,13 +119,19 @@ namespace ABPrintRevit
             ob.Controls.Add(_setup);
             foot.Controls.Add(out1);
 
-            var bar = new Panel { Dock = DockStyle.Bottom, Height = 50, BackColor = LinkTheme.Page };
-            _status.Location = new Point(14, 16); _status.AutoSize = false; _status.Size = new Size(800, 22); _status.ForeColor = Muted;
-            _status.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
-            var create = Btn("Create PDF  ›", (s, e) => Create(), 140, true);
-            var close = Btn("Close", (s, e) => Close(), 90);
-            bar.Controls.Add(_status); bar.Controls.Add(create); bar.Controls.Add(close);
-            bar.Layout += (s, e) => { create.Location = new Point(bar.Width - 154, 8); close.Location = new Point(bar.Width - 254, 8); };
+            // bottom bar: the status and the green progress bar on the left, Close / Create PDF on the right
+            var bar = new Panel { Dock = DockStyle.Bottom, Height = 54, BackColor = LinkTheme.Page };
+            _status.AutoSize = false; _status.ForeColor = Muted;
+            _create = Btn("Create PDF  ›", (s, e) => Create(), 140, true);
+            _close = Btn("Close", (s, e) => Close(), 90);
+            bar.Controls.Add(_status); bar.Controls.Add(_bar); bar.Controls.Add(_create); bar.Controls.Add(_close);
+            bar.Layout += (s, e) =>
+            {
+                _create.Location = new Point(bar.Width - 154, 13); _close.Location = new Point(bar.Width - 252, 13);
+                int w = Math.Max(100, bar.Width - 290);
+                _status.Location = new Point(14, 6); _status.Size = new Size(w, 20);
+                _bar.Location = new Point(14, 28); _bar.Size = new Size(w, 16);
+            };
 
             Controls.Add(split); Controls.Add(foot); Controls.Add(bar); Controls.Add(head);
             Shown += (s, e) => DarkMode.Apply(this);              // dark by default, the switch at the top right
@@ -336,6 +346,20 @@ namespace ABPrintRevit
             }
         }
 
+        // while printing: the window stays visible and in front (Revit takes the focus when it exports), the buttons wait
+        private void Busy(bool on)
+        {
+            TopMost = on;
+            foreach (Control c in new Control[] { _create, _close, _tree, _search }) if (c != null) c.Enabled = !on;
+            _list.AllowDrop = !on;
+            if (on) { Show(); Activate(); }
+        }
+
+        private void Pump()
+        {
+            try { if (!Visible) Show(); Refresh(); System.Windows.Forms.Application.DoEvents(); } catch { }
+        }
+
         // ---------------------------------------------------------------- Create PDF
         private void Create()
         {
@@ -355,46 +379,63 @@ namespace ABPrintRevit
             Directory.CreateDirectory(tmp);
             var parts = new List<string>();
             var failed = new List<string>();
-            Cursor = Cursors.WaitCursor; Enabled = false;
+            // the window stays in front while printing: the line being printed is marked, a printed one turns green,
+            // one that failed red; the green bar runs to 100 %
+            Cursor = Cursors.WaitCursor; Busy(true);
+            foreach (ListViewItem lv in _list.Items) { lv.BackColor = _list.BackColor; lv.ForeColor = ((Item)lv.Tag).IsPdf ? Color.FromArgb(178, 34, 34) : _list.ForeColor; lv.UseItemStyleForSubItems = true; }
+            int steps = items.Count + (_one.Checked ? 1 : 0);
+            _bar.Value = 0;
             try
             {
                 for (int i = 0; i < items.Count; i++)
                 {
                     Item it = items[i];
-                    Say($"{i + 1} / {items.Count}  -  {(it.IsPdf ? Path.GetFileName(it.PdfPath) : it.Number + " " + it.Name)}");
-                    System.Windows.Forms.Application.DoEvents();
+                    ListViewItem row = _list.Items[i];
+                    row.BackColor = DarkMode.Dark ? Color.FromArgb(70, 64, 30) : Color.FromArgb(255, 244, 200);
+                    row.EnsureVisible();
+                    Say($"Printing {i + 1} / {items.Count}  -  {(it.IsPdf ? Path.GetFileName(it.PdfPath) : it.Number + " " + it.Name)}");
+                    Pump();
                     try
                     {
                         string part = it.IsPdf ? it.PdfPath
                             : Exporter.ExportSheet(it.Doc, it.Sheet, tmp, $"{i + 1:000}_{Exporter.Safe(it.Number)}", setup);
                         parts.Add(part);
+                        row.BackColor = DarkMode.Dark ? Color.FromArgb(30, 92, 50) : Color.FromArgb(200, 240, 205);
+                        row.ForeColor = DarkMode.Dark ? Color.White : Color.FromArgb(20, 90, 40);
                         if (_each.Checked)
                         {
                             string each = Path.Combine(folder, Exporter.Safe($"{i + 1:00} - " + (it.IsPdf ? Path.GetFileNameWithoutExtension(it.PdfPath) : it.Number + " - " + it.Name)) + ".pdf");
                             File.Copy(part, each, true);
                         }
                     }
-                    catch (Exception ex) { failed.Add((it.IsPdf ? it.PdfPath : it.Project + " : " + it.Number) + "  -  " + ex.Message); }
+                    catch (Exception ex)
+                    {
+                        failed.Add((it.IsPdf ? it.PdfPath : it.Project + " : " + it.Number) + "  -  " + ex.Message);
+                        row.BackColor = DarkMode.Dark ? Color.FromArgb(110, 35, 35) : Color.FromArgb(250, 205, 205);
+                    }
+                    _bar.Value = (i + 1) * 100.0 / steps;
+                    Pump();
                 }
                 int pages = 0;
                 if (_one.Checked && parts.Count > 0)
                 {
-                    Say("Joining into one PDF…");
+                    Say("Joining into one PDF…"); Pump();
                     pages = Exporter.Join(parts, combined);
                 }
+                _bar.Value = 100; Pump();
                 string msg = (_one.Checked ? $"{name}.pdf  -  {pages} page(s)\n" : "") + (_each.Checked ? $"{parts.Count} PDF file(s), one for each line\n" : "") + "in " + folder;
                 if (failed.Count > 0) msg += "\n\nNot printed:\n" + string.Join("\n", failed.Take(20));
                 if (Exporter.Notes.Count > 0) msg += "\n\n" + string.Join("\n", Exporter.Notes);
                 Say(failed.Count == 0 ? "Done." : $"Done - {failed.Count} not printed.");
-                Enabled = true; Cursor = Cursors.Default;
+                Busy(false); Cursor = Cursors.Default;
                 MessageBox.Show(this, msg, "AB PRINT");
                 if (_open.Checked)
                     try { Process.Start("explorer.exe", _one.Checked ? "/select,\"" + combined + "\"" : "\"" + folder + "\""); } catch { }
             }
-            catch (Exception ex) { Enabled = true; Cursor = Cursors.Default; MessageBox.Show(this, "Could not make the PDF: " + ex.Message, "AB PRINT"); Say("Failed."); }
+            catch (Exception ex) { Busy(false); Cursor = Cursors.Default; MessageBox.Show(this, "Could not make the PDF: " + ex.Message, "AB PRINT"); Say("Failed."); }
             finally
             {
-                Enabled = true; Cursor = Cursors.Default;
+                Busy(false); Cursor = Cursors.Default;
                 try { Directory.Delete(tmp, true); } catch { }
             }
         }
@@ -427,6 +468,27 @@ namespace ABPrintRevit
                 }
             }
             return (a.Length - i).CompareTo(b.Length - j);
+        }
+    }
+
+    // the green progress bar (0 ... 100 %)
+    internal sealed class GreenBar : Control
+    {
+        private double _v;
+        public double Value { get => _v; set { _v = Math.Max(0, Math.Min(100, value)); Invalidate(); Update(); } }
+        public GreenBar() { SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(Parent?.BackColor ?? Color.White);
+            var r = new Rectangle(0, 0, Width - 1, Height - 1);
+            using (var b = new SolidBrush(DarkMode.Dark ? DarkMode.DInput : Color.FromArgb(232, 236, 241))) g.FillRectangle(b, r);
+            int w = (int)(r.Width * _v / 100.0);
+            if (w > 0) using (var b = new SolidBrush(Color.FromArgb(46, 160, 67))) g.FillRectangle(b, 0, 0, w, r.Height + 1);
+            using (var p = new Pen(DarkMode.Dark ? DarkMode.DLine : Color.FromArgb(200, 206, 214))) g.DrawRectangle(p, r);
+            string t = $"{_v:0} %";
+            TextRenderer.DrawText(g, t, new Font("Segoe UI Semibold", 8.5f), r, _v > 50 ? Color.White : (DarkMode.Dark ? DarkMode.DInk : Color.Black),
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
     }
 }
