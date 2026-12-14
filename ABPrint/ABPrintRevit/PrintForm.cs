@@ -113,7 +113,7 @@ namespace ABPrintRevit
             br.Location = new Point(598, -1); ob.Controls.Add(br);
             Lbl(ob, "File name", 0, 36); Fld(ob, _file, 70, 32, 520);
             ob.Controls.Add(new Label { Text = ".pdf", Location = new Point(596, 36), AutoSize = true, ForeColor = Muted });
-            Chk(ob, _one, "One PDF with everything", 720, 0, true);
+            Chk(ob, _one, "Combined sheets", 720, 0, true);
             Chk(ob, _each, "A PDF for each sheet / file", 720, 24, false);
             Chk(ob, _open, "Open the folder after", 720, 48, true);
             Lbl(ob, "Print setting", 950, 4);
@@ -398,7 +398,7 @@ namespace ABPrintRevit
             MarkClosed();
             var items = _list.Items.Cast<ListViewItem>().Select(x => (Item)x.Tag).ToList();
             if (items.Count == 0) { Say("The delivery is empty."); return; }
-            if (!_one.Checked && !_each.Checked) { Say("Tick \"One PDF\" or \"A PDF for each sheet\"."); return; }
+            if (!_one.Checked && !_each.Checked) { Say("Tick \"Combined sheets\" or \"A PDF for each sheet\"."); return; }
             string folder = _folder.Text.Trim();
             try { Directory.CreateDirectory(folder); } catch { Say("The output folder is not valid."); return; }
             string name = Exporter.Safe(_file.Text.Trim().Length > 0 ? _file.Text.Trim() : "Delivery");
