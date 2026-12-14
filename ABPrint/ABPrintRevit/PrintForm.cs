@@ -237,15 +237,24 @@ namespace ABPrintRevit
         private static void AutoHeight(FlowLayoutPanel f)
         {
             f.WrapContents = true;
+            // counted here (the panel's own preferred size came out wrong when the window was maximized: the buttons went)
             void Fit()
             {
-                if (f.Width <= 0 || !f.IsHandleCreated) return;
-                int h = f.GetPreferredSize(new Size(f.Width, 0)).Height;
-                if (h > 0 && h != f.Height) f.Height = h;
+                if (f.Width <= 0) return;
+                int x = f.Padding.Left, y = f.Padding.Top, rowH = 0, right = f.Width - f.Padding.Right;
+                foreach (Control c in f.Controls)
+                {
+                    int w = c.Width + c.Margin.Horizontal, h = c.Height + c.Margin.Vertical;
+                    if (x + w > right && x > f.Padding.Left) { x = f.Padding.Left; y += rowH; rowH = 0; }
+                    x += w; rowH = Math.Max(rowH, h);
+                }
+                int need = y + rowH + f.Padding.Bottom + 2;
+                if (need != f.Height) f.Height = need;
             }
             f.Resize += (s, e) => Fit();
             f.ControlAdded += (s, e) => Fit();
             f.HandleCreated += (s, e) => Fit();
+            f.VisibleChanged += (s, e) => Fit();
         }
 
         private static List<Document> OpenDocs(UIApplication ui) =>
