@@ -15,12 +15,14 @@ namespace ABExportRevit
     {
         public Document Doc;          // null for a PDF file
         public ViewSheet Sheet;
+        public View3D View;           // Export IFC: a 3D view of the project
         public string PdfPath;        // a file from this computer (PDF in PDF Print, DWG in Export CAD)
         // read once (while the project is open) and kept: a closed project's lines still show their names
         private string _p, _n, _m, _k;
         public string Project => _p ?? (_p = Doc != null ? Doc.Title : "PDF");
         public string Number => _n ?? (_n = Sheet != null ? Sheet.SheetNumber : "");     // as in Revit
-        public string Name => _m ?? (_m = Sheet != null ? Sheet.Name : Path.GetFileNameWithoutExtension(PdfPath) + (Page > 0 ? " - p" + Page : ""));
+        // a 3D view (Export IFC): the name of the project, the name of the IFC file
+        public string Name => _m ?? (_m = Sheet != null ? Sheet.Name : View != null ? Doc.Title : Path.GetFileNameWithoutExtension(PdfPath) + (Page > 0 ? " - p" + Page : ""));
         public int Page;              // a page of a PDF file (1, 2 ...); 0 = the whole file
         public string Size;
         // typed by hand in the delivery only (null = as it is); nothing is changed in Revit.
@@ -34,11 +36,11 @@ namespace ABExportRevit
         public string ShowName => NameEdit ?? Name;
         public string Auto;           // the bookmark from the naming convention
         public string Mark => !string.IsNullOrEmpty(Bookmark) ? Bookmark : (Auto ?? (ShowNumber + " - " + ShowName).Trim(' ', '-'));
-        public string Key => _k ?? (_k = Doc != null ? "S|" + Doc.Title + "|" + Sheet.UniqueId : Page > 0 ? "Q|" + Page + "|" + PdfPath : "P|" + PdfPath);
+        public string Key => _k ?? (_k = Doc != null ? (View != null ? "V|" + Doc.Title + "|" + View.UniqueId : "S|" + Doc.Title + "|" + Sheet.UniqueId) : Page > 0 ? "Q|" + Page + "|" + PdfPath : "P|" + PdfPath);
         public bool IsPdf => Doc == null;
     }
 
-    internal enum ExportMode { Pdf = 0, Cad = 1 }
+    internal enum ExportMode { Pdf = 0, Cad = 1, Dgn = 2, Ifc = 3 }
 
     internal sealed class Edit { public string Number, Name, Bookmark; }
 
@@ -283,6 +285,100 @@ namespace ABExportRevit
             return f;
         }
 
+        // ---- DGN: the export setups saved in the open projects, and one sheet to one DGN (its views inside it)
+        public const string DgnDefault = "<Revit default DGN settings>";
+
+        public static List<string> DgnSetups(IEnumerable<Document> docs)
+        {
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Document d in docs)
+            {
+                foreach (var t in new[] { typeof(DGNExportOptions), typeof(ExportDGNSettings) })
+                    foreach (string m in new[] { "GetPredefinedSetupNames", "ListNames" })
+                        try
+                        {
+                            var mi = t.GetMethod(m, System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.DeclaredOnly, null, new[] { typeof(Document) }, null);
+                            if (mi?.Invoke(null, new object[] { d }) is IEnumerable<string> list)
+                                foreach (string n in list) if (!string.IsNullOrWhiteSpace(n)) names.Add(n);
+                        }
+                        catch { }
+                try { foreach (ExportDGNSettings s in new FilteredElementCollector(d).OfClass(typeof(ExportDGNSettings))) names.Add(s.Name); } catch { }
+            }
+            var r = new List<string> { DgnDefault };
+            r.AddRange(names.OrderBy(n => n, StringComparer.OrdinalIgnoreCase));
+            return r;
+        }
+
+        public static string ExportDgn(Document doc, ViewSheet sheet, string tmp, string setup)
+        {
+            DGNExportOptions o = null;
+            if (!string.IsNullOrEmpty(setup) && setup != DgnDefault)
+            {
+                foreach (Document d in DocsFor(doc))
+                {
+                    try { o = DGNExportOptions.GetPredefinedOptions(d, setup); } catch { }
+                    if (o == null)
+                        try
+                        {
+                            var st = new FilteredElementCollector(d).OfClass(typeof(ExportDGNSettings)).Cast<ExportDGNSettings>()
+                                .FirstOrDefault(x => string.Equals(x.Name, setup, StringComparison.OrdinalIgnoreCase));
+                            if (st != null) o = st.GetDGNExportOptions();
+                        }
+                        catch { }
+                    if (o != null) break;
+                }
+                if (o == null) Note(doc, setup, "the Revit default used");
+            }
+            if (o == null) o = new DGNExportOptions();
+            // the views inside the same file (where this Revit has the option)
+            try { var pi = o.GetType().GetProperty("MergedViews"); if (pi != null && pi.CanWrite) pi.SetValue(o, true); } catch { }
+            string sub = Path.Combine(tmp, Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(sub);
+            doc.Export(sub, "sheet", new List<ElementId> { sheet.Id }, o);
+            string f = Directory.GetFiles(sub, "*.dgn").OrderByDescending(File.GetLastWriteTime).FirstOrDefault();
+            if (f == null) throw new Exception("Revit did not export the sheet.");
+            return f;
+        }
+
+        // ---- IFC: the 3D view to one IFC file (only what the view shows), in the IFC version chosen
+        public static readonly string[][] IfcVersions =
+        {
+            new[] { "IFC4 Reference View", "IFC4RV" }, new[] { "IFC4 Design Transfer View", "IFC4DTV" },
+            new[] { "IFC2x3 Coordination View 2.0", "IFC2x3CV2" }, new[] { "IFC2x3 Coordination View", "IFC2x3" },
+            new[] { "IFC4x3", "IFC4x3" }, new[] { "IFC4", "IFC4" }, new[] { "IFC2x3 Basic FM Handover View", "IFC2x3BFM" },
+        };
+
+        public static List<string> IfcSetups() =>
+            IfcVersions.Where(v => Enum.GetNames(typeof(IFCVersion)).Contains(v[1])).Select(v => v[0]).ToList();
+
+        public static string ExportIfc(Document doc, View3D view, string tmp, string version)
+        {
+            var o = new IFCExportOptions();
+            var v = IfcVersions.FirstOrDefault(x => x[0] == version);
+            if (v != null && Enum.GetNames(typeof(IFCVersion)).Contains(v[1])) o.FileVersion = (IFCVersion)Enum.Parse(typeof(IFCVersion), v[1]);
+            o.FilterViewId = view.Id;
+            o.AddOption("VisibleElementsOfCurrentView", "true");
+            string sub = Path.Combine(tmp, Guid.NewGuid().ToString("N").Substring(0, 8));
+            Directory.CreateDirectory(sub);
+            // Revit asks for an open transaction for IFC; it is rolled back, nothing changes in the project
+            bool done = false;
+            try
+            {
+                using (var t = new Transaction(doc, "AB EXPORT - IFC"))
+                {
+                    t.Start();
+                    doc.Export(sub, "model.ifc", o);
+                    t.RollBack();
+                    done = true;
+                }
+            }
+            catch (Autodesk.Revit.Exceptions.InvalidOperationException) { }
+            if (!done) doc.Export(sub, "model.ifc", o);
+            string f = Directory.GetFiles(sub, "*.ifc").OrderByDescending(File.GetLastWriteTime).FirstOrDefault();
+            if (f == null) throw new Exception("Revit did not export the 3D view.");
+            return f;
+        }
+
         // name, name (2), name (3) ... so no file is written over another of the same delivery
         public static string Unique(HashSet<string> used, string name)
         {
@@ -401,6 +497,13 @@ namespace ABExportRevit
                     string f = line.Substring(2);
                     if (File.Exists(f)) { r.Add(new Item { PdfPath = f, Size = FileSize(f) }); last = true; } else missing.Add(f);
                 }
+                else if (p[0] == "V" && p.Length >= 3)        // a 3D view (Export IFC)
+                {
+                    Document d = docs.FirstOrDefault(x => x.Title == p[1]);
+                    var v = d?.GetElement(p[2]) as View3D;
+                    if (v != null) { r.Add(new Item { Doc = d, View = v, Size = v.Name }); last = true; }
+                    else missing.Add(p[1] + " : 3D view not found (is the project open?)");
+                }
                 else if (p[0] == "S" && p.Length >= 3)
                 {
                     Document d = docs.FirstOrDefault(x => x.Title == p[1]);
@@ -412,7 +515,11 @@ namespace ABExportRevit
             return r;
         }
 
-        public static string FileSize(string f) => f.EndsWith(".dwg", StringComparison.OrdinalIgnoreCase) ? "DWG file" : PagesText(f);
+        public static string FileSize(string f)
+        {
+            string e = Path.GetExtension(f).ToLowerInvariant();
+            return e == ".pdf" ? PagesText(f) : e.TrimStart('.').ToUpperInvariant() + " file";
+        }
 
         public static string PagesText(string pdf) { int n = PageCount(pdf); return n < 0 ? "?" : n + (n == 1 ? " page" : " pages"); }
     }

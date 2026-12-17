@@ -31,11 +31,13 @@ namespace ABExportRevit
 
         private readonly UIApplication _ui;
         private List<Document> _docs;
-        public static readonly PrintForm[] Open = new PrintForm[2];   // the PDF Print window, the Export CAD window
+        public static readonly PrintForm[] Open = new PrintForm[4];   // the PDF Print window, the Export CAD window
         private readonly ExportMode _mode;
-        private bool Cad => _mode == ExportMode.Cad;
-        private string Ext => Cad ? ".dwg" : ".pdf";
-        private string Kind => Cad ? "DWG" : "PDF";
+        private bool Cad => _mode != ExportMode.Pdf;          // one file for each line: DWG, DGN or IFC
+        private bool Ifc => _mode == ExportMode.Ifc;          // 3D views, not sheets
+        private string Ext => _mode == ExportMode.Pdf ? ".pdf" : _mode == ExportMode.Cad ? ".dwg" : _mode == ExportMode.Dgn ? ".dgn" : ".ifc";
+        private string Kind => Ext.Substring(1).ToUpperInvariant();
+        private string Tool => _mode == ExportMode.Pdf ? "PDF Print" : _mode == ExportMode.Cad ? "Export CAD" : _mode == ExportMode.Dgn ? "Export DGN" : "Export IFC";
         private readonly Runner _run = new Runner();
         private readonly TreeView _tree = new TreeView();
         private readonly TextBox _search = new TextBox();
@@ -46,7 +48,7 @@ namespace ABExportRevit
         private readonly Label _status = new Label();
         private readonly TextBox _namePrev = new TextBox();          // the naming convention (the bookmarks), Edit… opens its window
         private readonly TextBox _edit = new TextBox();             // typing a bookmark by hand, over its cell
-        private const int EyeCol = 1, ProjCol = 2, NumCol = 3, NameCol = 4, BmCol = 6;   // the cells typed by hand (in the delivery only)
+        private const int EyeCol = 1, ProjCol = 2, NumCol = 3, NameCol = 4, SizeCol = 5, BmCol = 6;   // the cells typed by hand (in the delivery only)
         private readonly List<string> _order = new List<string>(); // the order of the projects on the left (dragged by hand)
 
         public PrintForm(UIApplication ui, ExportMode mode)
@@ -58,7 +60,7 @@ namespace ABExportRevit
             Shared.Changed += OnShared;
             Activated += (s, e) => { if (_setupOpen) { _setupOpen = false; _run.Run(app => ReadSetups(app)); } };
 
-            Text = "AB EXPORT - " + (Cad ? "Export CAD" : "PDF Print");
+            Text = "AB EXPORT - " + Tool;
             // fits the screen (the buttons at the bottom were below the taskbar)
             Rectangle wa = Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
             Size = new Size(Math.Min(1200, wa.Width - 40), Math.Min(800, wa.Height - 30));
@@ -71,7 +73,7 @@ namespace ABExportRevit
             Brand.SetIcon(this);
 
             // header: the AB Bridges bar with the Dark switch
-            var head = new PagesHeader(Cad ? "Export CAD" : "PDF Print", "Sheets and files") { Active = 0 };
+            var head = new PagesHeader(Tool, Ifc ? "3D views and files" : "Sheets and files") { Active = 0 };
 
             // left: open projects and their sheets
             var left = Card("Open projects", out Panel lb);
@@ -107,7 +109,7 @@ namespace ABExportRevit
             };
 
             // right: the delivery in order
-            var right = Card(Cad ? "Delivery  (one DWG for each line)" : "Delivery  (the order of the PDF)", out Panel rb);
+            var right = Card(Cad ? $"Delivery  (one {Kind} for each line)" : "Delivery  (the order of the PDF)", out Panel rb);
             _list.View = View.Details; _list.FullRowSelect = true; _list.HideSelection = false;
             _list.BackColor = Color.White; _list.ForeColor = Color.Black; _list.BorderStyle = BorderStyle.None; _list.AllowDrop = true;
             _list.Columns.Add("#", 40); _list.Columns.Add("", 30); _list.Columns.Add("Project / file", 230); _list.Columns.Add("Sheet no.", 90); _list.Columns.Add("Name", 300); _list.Columns.Add("Size", 80);
@@ -192,7 +194,7 @@ namespace ABExportRevit
             Chk(ob, _one, "Combined sheets", 720, 0, true);
             Chk(ob, _each, "A PDF for each sheet / file", 720, 24, false);
             Chk(ob, _open, "Open the folder after", 720, 48, true);
-            var setLbl = new Label { Text = Cad ? "DWG setup" : "Print setting", Location = new Point(950, 4), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy };
+            var setLbl = new Label { Text = Ifc ? "IFC version" : Cad ? Kind + " setup" : "Print setting", Location = new Point(950, 4), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy };
             ob.Controls.Add(setLbl);
             // Setup…: Revit's own window (Modify DWG/DXF Export Setup, or Print Setup) for the project in front
             var setBtn = Btn("Setup…", (s, e) => OpenRevitSetup(), 70);
@@ -223,12 +225,20 @@ namespace ABExportRevit
                 _one.Checked = false; _each.Checked = true;
                 nameLbl.Top = 36; _namePrev.Top = 32; ed.Top = 31;
             }
+            // Export IFC: each file is named by its Name (the project, changed by double click): no naming, no bookmark
+            if (Ifc)
+            {
+                nameLbl.Visible = _namePrev.Visible = ed.Visible = false;
+                _list.Columns[BmCol].Width = 0;
+                _list.Columns[NumCol].Width = 0;
+                _list.Columns[SizeCol].Text = "3D view";
+            }
             foot.Controls.Add(out1);
 
             // bottom bar: the status and the green progress bar on the left, Close / Create PDF on the right
             var bar = new Panel { Dock = DockStyle.Bottom, Height = 54, BackColor = LinkTheme.Page };
             _status.AutoSize = false; _status.ForeColor = Muted;
-            _create = Btn(Cad ? "Export DWG  ›" : "Create PDF  ›", (s, e) => Create(), 140, true);
+            _create = Btn(Cad ? $"Export {Kind}  ›" : "Create PDF  ›", (s, e) => Create(), 140, true);
             _close = Btn("Close", (s, e) => Close(), 90);
             bar.Controls.Add(_status); bar.Controls.Add(_bar); bar.Controls.Add(_create); bar.Controls.Add(_close);
             bar.Layout += (s, e) =>
@@ -274,7 +284,9 @@ namespace ABExportRevit
             return l;
         }
 
-        private List<string> SetupList() => Cad ? Exporter.DwgSetups(_docs) : Exporter.Setups(_docs);
+        private List<string> SetupList() =>
+            _mode == ExportMode.Ifc ? Exporter.IfcSetups() : _mode == ExportMode.Dgn ? Exporter.DgnSetups(_docs)
+            : _mode == ExportMode.Cad ? Exporter.DwgSetups(_docs) : Exporter.Setups(_docs);
 
         // ---- preview: the sheet alone in place of the list, as it will come out (Esc closes it)
         private readonly Panel _prev = new Panel();
@@ -306,9 +318,9 @@ namespace ABExportRevit
         {
             EndEdit(true);
             var it = (Item)lv.Tag;
-            if (Eye(it).Length == 0) { Say("A DWG file has no preview."); return; }
+            if (Eye(it).Length == 0) { Say("A " + Kind + " file has no preview."); return; }
             string setup = (string)_setup.SelectedItem;
-            _prevTitle.Text = "  " + lv.Text + "   " + it.Mark + "   -   " + (Cad ? "sheet size" : setup);
+            _prevTitle.Text = "  " + lv.Text + "   " + it.Mark + "   -   " + (it.View != null ? "3D view " + it.Size : Cad ? "sheet size" : setup);
             var old = _pic.Image; _pic.Image = null; old?.Dispose();
             _prev.Visible = true; _prev.BringToFront(); DarkMode.Apply(_prev);
             Say("Making the preview…"); Pump();
@@ -318,8 +330,24 @@ namespace ABExportRevit
                 try
                 {
                     Directory.CreateDirectory(tmp);
-                    string pdf; int page = 0;
+                    string pdf = null; int page = 0; Bitmap bmp = null;
                     if (it.IsPdf) { pdf = it.PdfPath; page = Math.Max(0, it.Page - 1); }
+                    else if (it.View != null)
+                    {
+                        // a 3D view: its picture as Revit shows it
+                        if (!Alive(it)) throw new Exception("the project is closed");
+                        var io = new ImageExportOptions
+                        {
+                            ExportRange = ExportRange.SetOfViews, FilePath = Path.Combine(tmp, "preview_" + Guid.NewGuid().ToString("N").Substring(0, 6)),
+                            ZoomType = ZoomFitType.FitToPage, PixelSize = Math.Max(1200, _pic.Width * 2),
+                            HLRandWFViewsFileType = ImageFileType.PNG, ShadowViewsFileType = ImageFileType.PNG
+                        };
+                        io.SetViewsAndSheets(new List<ElementId> { it.View.Id });
+                        it.Doc.ExportImage(io);
+                        string png = Directory.GetFiles(tmp, "preview_*.png").OrderByDescending(File.GetLastWriteTime).FirstOrDefault();
+                        if (png == null) throw new Exception("Revit made no picture of the view");
+                        using (var b = new Bitmap(png)) bmp = new Bitmap(b);
+                    }
                     else
                     {
                         if (!Alive(it)) throw new Exception("the project is closed");
@@ -327,13 +355,13 @@ namespace ABExportRevit
                         // as it will be printed: the print setting chosen (in Export CAD: the sheet size)
                         pdf = Exporter.ExportSheet(it.Doc, it.Sheet, tmp, "preview_" + Guid.NewGuid().ToString("N").Substring(0, 6), Cad ? Exporter.SheetSize : setup);
                     }
-                    Bitmap bmp = PdfView.Render(pdf, page, Math.Max(800, _pic.Width * 2), Math.Max(600, _pic.Height * 2));
+                    if (bmp == null) bmp = PdfView.Render(pdf, page, Math.Max(800, _pic.Width * 2), Math.Max(600, _pic.Height * 2));
                     if (!_prev.Visible) { bmp.Dispose(); return; }
                     var was = _pic.Image; _pic.Image = bmp; was?.Dispose();
                     Say("Preview: " + it.Mark + "   (Esc closes it)");
                 }
                 catch (Exception ex) { Say("No preview: " + ex.Message); }
-                finally { try { foreach (string f in Directory.GetFiles(tmp, "preview_*.pdf")) File.Delete(f); } catch { } }
+                finally { try { foreach (string f in Directory.GetFiles(tmp, "preview_*")) File.Delete(f); } catch { } }
             });
         }
 
@@ -345,17 +373,21 @@ namespace ABExportRevit
             _run.Run(app =>
             {
                 if (app.ActiveUIDocument == null || app.ActiveUIDocument.Document.IsFamilyDocument) { Say("Open a project in front first (the setup is made in it)."); return; }
-                string[] want = Cad ? new[] { "ExportSetupsDWGDXF", "ExportSetupDWG", "ExportOptionsDWG" } : new[] { "PrintSetup", "PrinterSetup" };
+                string[] want = _mode == ExportMode.Cad ? new[] { "ExportSetupsDWGDXF", "ExportSetupDWG", "ExportOptionsDWG" }
+                    : _mode == ExportMode.Dgn ? new[] { "ExportSetupsDGN", "ExportSetupDGN", "ExportOptionsDGN" }
+                    : _mode == ExportMode.Ifc ? new[] { "ExportIFCOptions", "ExportOptionsIFC", "IFCOptions", "ExportIFC" }
+                    : new[] { "PrintSetup", "PrinterSetup" };
                 PostableCommand? pc = null;
                 foreach (string n in Enum.GetNames(typeof(PostableCommand)))
                 {
                     string k = n.Replace("_", "");
                     if (want.Any(w => k.Equals(w, StringComparison.OrdinalIgnoreCase))) { pc = (PostableCommand)Enum.Parse(typeof(PostableCommand), n); break; }
                 }
-                if (pc == null && Cad)   // another name in this Revit: the command with Export, Setup and DWG in it
+                if (pc == null && Cad)   // another name in this Revit: the command with Setup / Option and DWG, DGN or IFC in it
                     foreach (string n in Enum.GetNames(typeof(PostableCommand)))
-                        if (n.IndexOf("Setup", StringComparison.OrdinalIgnoreCase) >= 0 && n.IndexOf("DWG", StringComparison.OrdinalIgnoreCase) >= 0) { pc = (PostableCommand)Enum.Parse(typeof(PostableCommand), n); break; }
-                if (pc == null) { Say("This Revit has no command for that window - open it from Revit (" + (Cad ? "File > Export > Export Setups DWG/DXF" : "File > Print > Setup") + ")."); return; }
+                        if ((n.IndexOf("Setup", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Option", StringComparison.OrdinalIgnoreCase) >= 0)
+                            && n.IndexOf(Kind, StringComparison.OrdinalIgnoreCase) >= 0) { pc = (PostableCommand)Enum.Parse(typeof(PostableCommand), n); break; }
+                if (pc == null) { Say("This Revit has no command for that window - open it from Revit (" + (Cad ? "File > Export > Options > " + Kind : "File > Print > Setup") + ")."); return; }
                 try
                 {
                     app.PostCommand(RevitCommandId.LookupPostableCommandId(pc.Value));
@@ -436,7 +468,11 @@ namespace ABExportRevit
             _order.Clear(); _order.AddRange(_docs.Select(x => x.Title));
         }
 
-        private static bool Alive(Item it) { try { return it.IsPdf || (it.Doc != null && it.Doc.IsValidObject && it.Sheet != null && it.Sheet.IsValidObject); } catch { return false; } }
+        private static bool Alive(Item it)
+        {
+            try { return it.IsPdf || (it.Doc != null && it.Doc.IsValidObject && (it.Sheet != null ? it.Sheet.IsValidObject : it.View != null && it.View.IsValidObject)); }
+            catch { return false; }
+        }
 
         private void MarkClosed()
         {
@@ -452,6 +488,7 @@ namespace ABExportRevit
             _tree.Nodes.Clear();
             foreach (Document d in _docs)
             {
+                if (Ifc) { FillViews(d, q); continue; }
                 var sheets = new FilteredElementCollector(d).OfClass(typeof(ViewSheet)).Cast<ViewSheet>()
                     .Where(s => !s.IsPlaceholder && !s.IsTemplate)
                     .OrderBy(s => s.SheetNumber, new NaturalCompare()).ToList();
@@ -469,6 +506,23 @@ namespace ABExportRevit
             _tree.EndUpdate();
         }
 
+        // Export IFC: the 3D views of the project ({3D} first)
+        private void FillViews(Document d, string q)
+        {
+            var views = new FilteredElementCollector(d).OfClass(typeof(View3D)).Cast<View3D>()
+                .Where(v => !v.IsTemplate)
+                .OrderBy(v => v.Name == "{3D}" ? 0 : 1).ThenBy(v => v.Name, new NaturalCompare()).ToList();
+            var dn = new TreeNode($"{d.Title}   ({views.Count} 3D views)") { Tag = d, NodeFont = new Font("Segoe UI Semibold", 9.5f) };
+            foreach (View3D v in views)
+            {
+                if (q.Length > 0 && v.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                var it = new Item { Doc = d, View = v, Size = v.Name };
+                dn.Nodes.Add(new TreeNode(v.Name) { Tag = it });
+            }
+            _tree.Nodes.Add(dn);
+            if (q.Length > 0 || _docs.Count == 1) dn.Expand();
+        }
+
         private void AddChecked()
         {
             var items = _tree.Nodes.Cast<TreeNode>().SelectMany(n => n.Nodes.Cast<TreeNode>()).Where(n => n.Checked).Select(n => n.Tag).OfType<Item>().ToList();
@@ -482,7 +536,10 @@ namespace ABExportRevit
             while (n?.Parent != null) n = n.Parent;
             if (n == null && _tree.Nodes.Count == 1) n = _tree.Nodes[0];
             if (n == null) { Say("Click a project on the left first."); return; }
-            AddItems(n.Nodes.Cast<TreeNode>().Select(x => x.Tag).OfType<Item>());
+            var all = n.Nodes.Cast<TreeNode>().Select(x => x.Tag).OfType<Item>().ToList();
+            // Export IFC: the whole project = its {3D} view
+            if (Ifc) all = all.Where(x => x.View != null && x.View.Name == "{3D}").DefaultIfEmpty(all.FirstOrDefault()).Where(x => x != null).ToList();
+            AddItems(all);
         }
 
         private void AddPdfs()
@@ -587,10 +644,10 @@ namespace ABExportRevit
             int pdfPages = items.Where(x => x.IsPdf).Sum(x => { int n; return int.TryParse((x.Size ?? "").Split(' ')[0], out n) ? n : 0; });
             // sheets of every model (in the order they come in the delivery) and the total
             var per = items.Where(x => !x.IsPdf).GroupBy(x => x.Project).Select(g => $"{g.Key}: {g.Count()}");
-            string line1 = string.Join("    ·    ", per.Concat(pdfs > 0 ? new[] { Cad ? $"DWG files: {pdfs}" : $"PDF files: {pdfs} ({pdfPages} pages)" } : new string[0]));
+            string line1 = string.Join("    ·    ", per.Concat(pdfs > 0 ? new[] { Cad ? $"{Kind} files: {pdfs}" : $"PDF files: {pdfs} ({pdfPages} pages)" } : new string[0]));
             _count.Text = items.Count == 0 ? "Nothing in the delivery yet." :
-                line1 + "\r\n" + $"TOTAL:  {sheets} sheet(s)" + (pdfs > 0 ? (Cad ? $"  +  {pdfs} DWG file(s)  =  {sheets + pdfs} file(s)" : $"  +  {pdfs} PDF file(s)  =  {sheets + pdfPages} page(s)") : "");
-            Say(items.Count == 0 ? $"Tick sheets on the left and Add, or add {Kind} files - then put them in order and {(Cad ? "Export DWG" : "Create PDF")}."
+                line1 + "\r\n" + $"TOTAL:  {sheets} {(Ifc ? "3D view(s)" : "sheet(s)")}" + (pdfs > 0 ? (Cad ? $"  +  {pdfs} {Kind} file(s)  =  {sheets + pdfs} file(s)" : $"  +  {pdfs} PDF file(s)  =  {sheets + pdfPages} page(s)") : "");
+            Say(items.Count == 0 ? $"Tick {(Ifc ? "3D views" : "sheets")} on the left and Add, or add {Kind} files - then put them in order and {(Cad ? "Export " + Kind : "Create PDF")}."
                                  : $"{sheets} sheet(s) · {pdfs} {Kind} file(s) in the delivery");
         }
 
@@ -616,6 +673,8 @@ namespace ABExportRevit
                 var items = Exporter.LoadSet(d.FileName, _docs, missing);
                 // files of the other kind (a PDF in Export CAD, a DWG in PDF Print) are left out
                 foreach (var x in items.Where(x => x.IsPdf && !x.PdfPath.EndsWith(Ext, StringComparison.OrdinalIgnoreCase)).ToList()) { missing.Add(x.PdfPath + " (not a " + Kind + " file)"); items.Remove(x); }
+                // sheets in Export IFC, 3D views elsewhere: left out
+                foreach (var x in items.Where(x => !x.IsPdf && (Ifc ? x.View == null : x.Sheet == null)).ToList()) { missing.Add(x.Project + " : " + (Ifc ? "a sheet (not a 3D view)" : "a 3D view (not a sheet)")); items.Remove(x); }
                 _list.Items.Clear();
                 AddItems(items);
                 Shared.Touch(this, false);
@@ -848,8 +907,12 @@ namespace ABExportRevit
                     try
                     {
                         if (!Alive(it)) throw new Exception("the project is closed");
-                        string src = it.IsPdf ? it.PdfPath : Exporter.ExportDwg(it.Doc, it.Sheet, tmp, setup);
-                        string dst = Path.Combine(folder, Exporter.Unique(used, Exporter.Safe(it.Mark)) + ".dwg");
+                        string src = it.IsPdf ? it.PdfPath
+                            : _mode == ExportMode.Ifc ? Exporter.ExportIfc(it.Doc, it.View, tmp, setup)
+                            : _mode == ExportMode.Dgn ? Exporter.ExportDgn(it.Doc, it.Sheet, tmp, setup)
+                            : Exporter.ExportDwg(it.Doc, it.Sheet, tmp, setup);
+                        // DWG / DGN: named by the bookmark; IFC: by the Name (the project, or what was typed)
+                        string dst = Path.Combine(folder, Exporter.Unique(used, Exporter.Safe(Ifc ? it.ShowName : it.Mark)) + Ext);
                         File.Copy(src, dst, true);
                         made++;
                         row.BackColor = DarkMode.Dark ? Color.FromArgb(30, 92, 50) : Color.FromArgb(200, 240, 205);
@@ -864,7 +927,7 @@ namespace ABExportRevit
                     Pump();
                 }
                 _bar.Value = 100; Pump();
-                string msg = $"{made} DWG file(s), one for each line\nin " + folder;
+                string msg = $"{made} {Kind} file(s), one for each line\nin " + folder;
                 if (failed.Count > 0) msg += "\n\nNot exported:\n" + string.Join("\n", failed.Take(20));
                 if (Exporter.Notes.Count > 0) msg += "\n\n" + string.Join("\n", Exporter.Notes);
                 Say(failed.Count == 0 ? "Done." : $"Done - {failed.Count} not exported.");

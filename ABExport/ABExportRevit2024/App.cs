@@ -1,4 +1,4 @@
-// AB EXPORT for Revit - ribbon tab "AB EXPORT", one panel: PDF Print and Export CAD (sheets of every open project + files -> one delivery).
+// AB EXPORT for Revit - ribbon tab "AB EXPORT", one panel: PDF Print, Export CAD, Export DGN, Export IFC (sheets of every open project + files -> one delivery).
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -34,6 +34,16 @@ namespace ABExportRevit
                 {
                     ToolTip = "Sheets of every open project to DWG files (one file for each sheet, named by its bookmark), with the DWG export setups saved in Revit; DWG files from this computer are copied with them.",
                     LargeImage = Icon(32, "DWG", Color.FromArgb(46, 125, 190)), Image = Icon(16, "DWG", Color.FromArgb(46, 125, 190))
+                });
+                panel.AddItem(new PushButtonData("ABE_ExportDgn", "Export\nDGN", asm, typeof(ExportDgnCommand).FullName)
+                {
+                    ToolTip = "Sheets of every open project to DGN files (one file for each sheet, named by its bookmark), with the DGN export setups saved in Revit; DGN files from this computer are copied with them.",
+                    LargeImage = Icon(32, "DGN", Color.FromArgb(46, 150, 90)), Image = Icon(16, "DGN", Color.FromArgb(46, 150, 90))
+                });
+                panel.AddItem(new PushButtonData("ABE_ExportIfc", "Export\nIFC", asm, typeof(ExportIfcCommand).FullName)
+                {
+                    ToolTip = "3D views of every open project to IFC files (one file for each view, named by the project or by what you type), in the IFC version you choose; IFC files from this computer are copied with them.",
+                    LargeImage = Icon(32, "IFC", Color.FromArgb(124, 82, 180)), Image = Icon(16, "IFC", Color.FromArgb(124, 82, 180))
                 });
             }
             catch { }
@@ -84,6 +94,18 @@ namespace ABExportRevit
     public class ExportCadCommand : IExternalCommand
     {
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => Opener.Open(data, ExportMode.Cad);
+    }
+
+    [Transaction(TransactionMode.Manual)]
+    public class ExportDgnCommand : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => Opener.Open(data, ExportMode.Dgn);
+    }
+
+    [Transaction(TransactionMode.Manual)]
+    public class ExportIfcCommand : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => Opener.Open(data, ExportMode.Ifc);
     }
 
     internal static class Opener
