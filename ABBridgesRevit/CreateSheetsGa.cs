@@ -60,6 +60,9 @@ namespace ABBridgesRevit
         public List<AxisFam> PerAxis = new List<AxisFam>();   // changes for single axes (empty: the same for all)
         public double CapBelow = 0.5;                         // pile cap top below the FGL (m)
         public bool Ngl = true, Roads = true, Bubbles = true, Spans = true, Clearance = true;
+        public bool FromRight;                                // the profile starts on the right (first axis on the right)
+        public double Rotation;                               // the plan views (degrees, counterclockwise)
+        public string Stamp = "";                             // the Excel (its time): a new Excel updates every view
     }
 
     internal sealed class FlSettings
@@ -69,12 +72,92 @@ namespace ABBridgesRevit
         public ViewPick Piles = new ViewPick { Name = "PILES LAYOUT" };
         public string SpotType = "", CapFamily = "", PileFamily = "";
         public bool CapCorners = true, CapDims = true, PileCentres = true;
+        public double Rotation;                               // the same as the General Arrangement plan
+        public string Stamp = "";
+    }
+
+    // one view of a page for Create / Update: its key, what it is made of (Sig), how it is made, its row on the sheet
+    internal sealed class ViewSpec
+    {
+        public string Key, Sig; public Func<View> Make; public int Row;
+    }
+
+    // the views and sheets made the last time for a page of a bridge: Create makes them all again, Update keeps the views
+    // whose Sig did not change (with any change made by hand), makes the changed ones again in their place on the sheet,
+    // adds the new ones and takes away the ones not wanted any more
+    internal sealed class SheetKeep
+    {
+        private readonly Document _doc;
+        private readonly string _sk, _vk;
+        public readonly Dictionary<string, (ElementId id, string sig)> Old = new Dictionary<string, (ElementId, string)>();
+        public readonly Dictionary<string, (ElementId id, string sig)> Now = new Dictionary<string, (ElementId, string)>();
+        public List<ViewSheet> Sheets = new List<ViewSheet>();
+        public bool Update;
+
+        public SheetKeep(Document doc, Dictionary<string, string> map, string page, string bridge, bool update)
+        {
+            _doc = doc;
+            _sk = "SHEETS|" + page + "|" + bridge; _vk = _sk + "|V";
+            if (map.TryGetValue(_sk, out string ids))
+                Sheets = AbStore.Ids(ids).Select(i => doc.GetElement(i) as ViewSheet).Where(x => x != null).ToList();
+            if (map.TryGetValue(_vk, out string lines))
+                foreach (string line in lines.Split('\n'))
+                {
+                    string[] p = line.Split('\t');
+                    if (p.Length >= 3 && long.TryParse(p[1], out long id)) Old[p[0]] = (new ElementId(id), p[2]);
+                }
+            Update = update && Sheets.Count > 0;
+            if (!Update)
+            {
+                // Create: the sheets and views of the last time go
+                foreach (ViewSheet sh in Sheets) { try { doc.Delete(sh.Id); } catch { } }
+                foreach (var o in Old.Values) { try { if (doc.GetElement(o.id) != null) doc.Delete(o.id); } catch { } }
+                Sheets = new List<ViewSheet>();
+            }
+        }
+
+        // Update: this view is kept as it is
+        public bool Keep(ViewSpec sp)
+        {
+            if (!Update || !Old.TryGetValue(sp.Key, out var o) || o.sig != sp.Sig || !(_doc.GetElement(o.id) is View)) return false;
+            Now[sp.Key] = o;
+            return true;
+        }
+
+        // Update: the old view goes; where its viewport was (to put the new one there)
+        public (ElementId sheet, XYZ centre)? Take(string key)
+        {
+            if (!Old.TryGetValue(key, out var o) || _doc.GetElement(o.id) == null) return null;
+            Viewport vp = new FilteredElementCollector(_doc).OfClass(typeof(Viewport)).Cast<Viewport>().FirstOrDefault(x => x.ViewId == o.id);
+            (ElementId, XYZ)? at = vp == null ? ((ElementId, XYZ)?)null : (vp.SheetId, vp.GetBoxCenter());
+            try { _doc.Delete(o.id); } catch { }
+            return at;
+        }
+
+        // the old views not wanted any more
+        public int DropRest()
+        {
+            int n = 0;
+            foreach (var kv in Old)
+                if (!Now.ContainsKey(kv.Key) && _doc.GetElement(kv.Value.id) != null) { try { _doc.Delete(kv.Value.id); n++; } catch { } }
+            return n;
+        }
+
+        public void Save(Dictionary<string, string> map, string sheetName)
+        {
+            Sheets = Sheets.Where(x => x.IsValidObject).ToList();
+            for (int i = 0; i < Sheets.Count; i++) try { Sheets[i].Name = sheetName + (i > 0 ? $" ({i + 1})" : ""); } catch { }
+            map[_sk] = AbStore.Ids(Sheets.Select(x => x.Id));
+            map[_vk] = string.Join("\n", Now.Select(kv => kv.Key + "\t" + kv.Value.id.Value.ToString(CultureInfo.InvariantCulture) + "\t" + kv.Value.sig));
+        }
     }
 
     // ================================================================ the two pages of the dialog
     internal sealed partial class SheetsForm
     {
-        private CheckBox _gaOn, _flOn, _dsOn;
+        private NumericUpDown _gaRot;
+        private RadioButton _gaLeft, _gaRight;
+        private Label _flRot;
         private TextBox _gaSheet, _flSheet;
         private readonly Dictionary<string, (CheckBox on, TextBox name, ComboBox vt, ComboBox scale)> _vp = new Dictionary<string, (CheckBox, TextBox, ComboBox, ComboBox)>();
         private ComboBox _gaAxB, _gaAxM, _gaBear, _gaPier, _gaCap, _gaFill, _flSpot, _flCapFam, _flPileFam;
@@ -82,6 +165,25 @@ namespace ABBridgesRevit
         private NumericUpDown _gaCapBelow;
         private CheckBox _gaNgl, _gaRoads, _gaBub, _gaSpans, _gaClr, _flCorners, _flDims, _flCentres;
         private List<AxisFam> _perAxis = new List<AxisFam>();
+        private bool _loadingGa;
+
+        // the angle of the line from the centre of the first axis to the centre of the last one, in the project
+        // (from the right: + 180°), so the bridge lies level on the sheet
+        private void AlignPlan()
+        {
+            if (_bx == null) { _msg.Text = "Choose a bridge first."; return; }
+            List<StationRow> ax = _bx.Stations.Values.Where(r => r.Type.Equals("Axis", StringComparison.OrdinalIgnoreCase) && r.HasPoints).OrderBy(r => r.Sta).ToList();
+            if (ax.Count < 2) { _msg.Text = "The Excel has less than two axes."; return; }
+            StationRow a0 = ax[0], a1 = ax[ax.Count - 1];
+            double dx = (a1.LX + a1.RX) / 2 - (a0.LX + a0.RX) / 2, dy = (a1.LY + a1.RY) / 2 - (a0.LY + a0.RY) / 2;
+            XYZ d;
+            try { d = new Geo(_doc).Vec(dx, dy); } catch { d = new XYZ(dx, dy, 0).Normalize(); }
+            double deg = Math.Atan2(d.Y, d.X) * 180 / Math.PI + (_gaRight.Checked ? 180 : 0);
+            while (deg > 180) deg -= 360;
+            while (deg <= -180) deg += 360;
+            _gaRot.Value = (decimal)Math.Round(deg, 2);
+            _msg.Text = $"Plan rotation: {deg:0.00}°";
+        }
         private List<string> _detailSyms = new List<string>();
 
         private static List<string> Templates(Document doc, params ViewType[] types) =>
@@ -154,15 +256,13 @@ namespace ABBridgesRevit
             return f;
         }
 
-        private Panel SheetBar(out CheckBox on, out TextBox name, string key, string def, Dictionary<string, string> map, string what)
+        private Panel SheetBar(out TextBox name, string key, string def, Dictionary<string, string> map, string what)
         {
             var top = new Panel { Dock = DockStyle.Top, Height = 40, BackColor = LinkTheme.Page };
-            on = new CheckBox { Text = "Make this sheet", Checked = Get(map, key + "|SHEET", "1") == "1", Location = new Point(0, 9), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy };
-            top.Controls.Add(on);
-            top.Controls.Add(LinkTheme.Lbl("Sheet", 160, 5, 50));
-            name = new TextBox { Text = Get(map, key + "|NAME", def), Location = new Point(214, 5), Size = new Size(320, 26), Font = LinkTheme.Body };
+            top.Controls.Add(LinkTheme.Lbl("Sheet", 0, 5, 50));
+            name = new TextBox { Text = Get(map, key + "|NAME", def), Location = new Point(54, 5), Size = new Size(380, 26), Font = LinkTheme.Body };
             top.Controls.Add(name);
-            top.Controls.Add(new Label { Text = what, Location = new Point(546, 10), AutoSize = true, ForeColor = Color.DimGray });
+            top.Controls.Add(new Label { Text = what, Location = new Point(446, 10), AutoSize = true, ForeColor = Color.DimGray });
             return top;
         }
 
@@ -178,7 +278,19 @@ namespace ABBridgesRevit
                 .Cast<FamilySymbol>().Select(s => s.FamilyName + " : " + s.Name).Distinct().OrderBy(n => n).ToList();
             var g = new GaSettings();
 
-            flow.Controls.Add(ViewRow("GA|PLAN", "1  Plan", map, g.Plan, plans));
+            // the plan: turned by an angle (also the Foundation Layout plans); Align: first axis to last axis level
+            var plan = ViewRow("GA|PLAN", "1  Plan", map, g.Plan, plans, 34);
+            plan.Controls.Add(new Label { Text = "Rotation", Location = new Point(30, 76), AutoSize = true, ForeColor = Color.DimGray });
+            _gaRot = new NumericUpDown { Location = new Point(100, 72), Size = new Size(90, 26), DecimalPlaces = 2, Increment = 1m, Minimum = -360, Maximum = 360, Font = LinkTheme.Body,
+                                         Value = decimal.TryParse(Get(map, "GA|ROT", "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal rv) ? Math.Max(-360, Math.Min(360, rv)) : 0 };
+            plan.Controls.Add(_gaRot);
+            plan.Controls.Add(new Label { Text = "°", Location = new Point(194, 76), AutoSize = true, ForeColor = Color.DimGray });
+            var align = new LinkButton("Align to bridge", 214, 70, 130);
+            align.Click += (s, e) => AlignPlan();
+            plan.Controls.Add(align);
+            plan.Controls.Add(new Label { Text = "first axis → last axis level on the sheet  ·  also the Foundation Layout plans", Location = new Point(354, 76), AutoSize = true, ForeColor = Color.DimGray });
+            _gaRot.ValueChanged += (s, e) => { if (_flRot != null) _flRot.Text = $"Rotation: {_gaRot.Value:0.00}°  (the General Arrangement plan)"; };
+            flow.Controls.Add(plan);
 
             // the profile and its substructure
             var prof = ViewRow("GA|PROF", "2  Profile", map, g.Profile, drafts, 176);
@@ -188,6 +300,22 @@ namespace ABBridgesRevit
             var per = new LinkButton("Per axis…", 330, y - 4, 100);
             per.Click += (s, e) => EditPerAxis();
             prof.Controls.AddRange(new Control[] { _gaFam, _gaDraw, per });
+            // where the profile starts: the first axis on the left or on the right (the plan turns 180° with it)
+            var startBox = new Panel { Location = new Point(450, y - 4), Size = new Size(300, 28), BackColor = Color.Transparent };
+            startBox.Controls.Add(new Label { Text = "Start", Location = new Point(0, 4), AutoSize = true, ForeColor = Color.DimGray });
+            bool right0 = Get(map, "GA|RIGHT", "0") == "1";
+            _gaLeft = new RadioButton { Text = "Left", Location = new Point(44, 2), AutoSize = true, Checked = !right0 };
+            _gaRight = new RadioButton { Text = "Right", Location = new Point(110, 2), AutoSize = true, Checked = right0 };
+            _gaRight.CheckedChanged += (s, e) =>
+            {
+                if (_loadingGa) return;
+                decimal v = _gaRot.Value + 180;
+                while (v > 180) v -= 360;
+                while (v <= -180) v += 360;
+                _gaRot.Value = v;
+            };
+            startBox.Controls.AddRange(new Control[] { _gaLeft, _gaRight });
+            prof.Controls.Add(startBox);
             y += 30;
             string[] none = { "<None>" };
             prof.Controls.Add(new Label { Text = "Bearing", Location = new Point(30, y + 4), AutoSize = true, ForeColor = Color.DimGray });
@@ -231,7 +359,7 @@ namespace ABBridgesRevit
             flow.Controls.Add(tb);
 
             page.Controls.Add(flow);
-            page.Controls.Add(SheetBar(out _gaOn, out _gaSheet, "GA", g.SheetName, map, "plan, profile, two sections and the chainage table"));
+            page.Controls.Add(SheetBar(out _gaSheet, "GA", g.SheetName, map, "plan, profile, two sections and the chainage table"));
             _perAxis = AxisFamsFrom(Get(map, "GA|PERAXIS", ""));
             return page;
         }
@@ -248,6 +376,7 @@ namespace ABBridgesRevit
                 string want = Get(map, key, def ?? "");
                 if (cb.Items.Contains(want)) cb.SelectedItem = want; else if (cb.Items.Count > 0) cb.SelectedIndex = 0;
             }
+            if (!map.ContainsKey("GA|ROT")) AlignPlan();          // the first time: the bridge level on the sheet
         }
 
         private static List<AxisFam> AxisFamsFrom(string s)
@@ -306,7 +435,7 @@ namespace ABBridgesRevit
         private GaSettings CollectGa()
         {
             var g = new GaSettings();
-            g.On = _gaOn.Checked;
+            g.FromRight = _gaRight.Checked; g.Rotation = (double)_gaRot.Value;
             g.SheetName = _gaSheet.Text.Trim() == "" ? g.SheetName : _gaSheet.Text.Trim();
             g.Plan = Pick("GA|PLAN", g.Plan); g.Profile = Pick("GA|PROF", g.Profile);
             g.SecBearing = Pick("GA|SECB", g.SecBearing); g.SecMono = Pick("GA|SECM", g.SecMono); g.Table = Pick("GA|TABLE", g.Table);
@@ -343,6 +472,8 @@ namespace ABBridgesRevit
             opt.Controls.Add(new Label { Text = "Pile family", Location = new Point(390, 44), AutoSize = true, ForeColor = Color.DimGray });
             _flPileFam = Combo(470, 40, 250, fams, Get(map, "FL|PILEFAM", fams.FirstOrDefault(n => n.IndexOf("pile", StringComparison.OrdinalIgnoreCase) >= 0 && n.IndexOf("cap", StringComparison.OrdinalIgnoreCase) < 0) ?? ""));
             opt.Controls.Add(_flPileFam);
+            _flRot = new Label { Text = $"Rotation: {_gaRot.Value:0.00}°  (the General Arrangement plan)", Location = new Point(390, 12), AutoSize = true, ForeColor = Color.DimGray };
+            opt.Controls.Add(_flRot);
             flow.Controls.Add(opt);
 
             var f1 = ViewRow("FL|FOUND", "1  Foundation Layout", map, fl.Found, plans, 30);
@@ -357,14 +488,14 @@ namespace ABBridgesRevit
             flow.Controls.Add(new Label { Text = "The grids, piles and pile caps show from the model: the view templates decide what shows.", AutoSize = true, ForeColor = Color.DimGray, Margin = new Padding(4, 4, 0, 0) });
 
             page.Controls.Add(flow);
-            page.Controls.Add(SheetBar(out _flOn, out _flSheet, "FL", fl.SheetName, map, "foundation layout and piles layout"));
+            page.Controls.Add(SheetBar(out _flSheet, "FL", fl.SheetName, map, "foundation layout and piles layout"));
             return page;
         }
 
         private FlSettings CollectFl()
         {
             var f = new FlSettings();
-            f.On = _flOn.Checked;
+            f.Rotation = (double)_gaRot.Value;
             f.SheetName = _flSheet.Text.Trim() == "" ? f.SheetName : _flSheet.Text.Trim();
             f.Found = Pick("FL|FOUND", f.Found); f.Piles = Pick("FL|PILES", f.Piles);
             f.SpotType = _flSpot.SelectedItem as string ?? ""; f.CapFamily = _flCapFam.SelectedItem as string ?? ""; f.PileFamily = _flPileFam.SelectedItem as string ?? "";
@@ -379,7 +510,7 @@ namespace ABBridgesRevit
             void V(string k, ViewPick p) { map[k + "|ON"] = p.On ? "1" : "0"; map[k + "|NAME"] = p.Name; map[k + "|VT"] = p.Template; map[k + "|SCALE"] = p.Scale.ToString(CI); }
             if (g != null)
             {
-                map["GA|SHEET"] = g.On ? "1" : "0"; map["GA|NAME"] = g.SheetName;
+                map["GA|NAME"] = g.SheetName; map["GA|ROT"] = g.Rotation.ToString(CI); map["GA|RIGHT"] = g.FromRight ? "1" : "0";
                 V("GA|PLAN", g.Plan); V("GA|PROF", g.Profile); V("GA|SECB", g.SecBearing); V("GA|SECM", g.SecMono); V("GA|TABLE", g.Table);
                 map["GA|AXB"] = g.AxisBearing; map["GA|AXM"] = g.AxisMono; map["GA|FAM"] = g.UseFamilies ? "1" : "0";
                 map["GA|BEAR"] = g.BearingSym; map["GA|PIER"] = g.PierSym; map["GA|CAP"] = g.CapSym; map["GA|FILL"] = g.Fill;
@@ -388,7 +519,7 @@ namespace ABBridgesRevit
             }
             if (f != null)
             {
-                map["FL|SHEET"] = f.On ? "1" : "0"; map["FL|NAME"] = f.SheetName;
+                map["FL|NAME"] = f.SheetName;
                 V("FL|FOUND", f.Found); V("FL|PILES", f.Piles);
                 map["FL|SPOT"] = f.SpotType; map["FL|CAPFAM"] = f.CapFamily; map["FL|PILEFAM"] = f.PileFamily;
                 map["FL|CORNERS"] = f.CapCorners ? "1" : "0"; map["FL|DIMS"] = f.CapDims ? "1" : "0"; map["FL|CENTRES"] = f.PileCentres ? "1" : "0";
@@ -403,42 +534,65 @@ namespace ABBridgesRevit
         private static double M(double ft) => UnitUtils.ConvertFromInternalUnits(ft, UnitTypeId.Meters);
         private static readonly CultureInfo CI = CultureInfo.InvariantCulture;
 
+        // ---------------------------------------------------------------- Create / Update of a page
+        internal static string Specs(Document doc, string page, string title, string prefix, string bridge, FamilySymbol tb, string sheetName,
+                                     List<ViewSpec> specs, bool update, Dictionary<string, string> map, StringBuilder log)
+        {
+            int kept = 0, remade = 0, added = 0, dropped;
+            using (var t = new Transaction(doc, "AB Bridges - " + title))
+            {
+                t.Start();
+                var k = new SheetKeep(doc, map, page, bridge, update);
+                var fresh = new List<(ViewSpec sp, View v)>();
+                foreach (ViewSpec sp in specs)
+                {
+                    if (k.Keep(sp)) { kept++; continue; }
+                    var at = k.Update ? k.Take(sp.Key) : null;
+                    View v = null;
+                    try { v = sp.Make(); } catch (Exception ex) { log.AppendLine(sp.Key + ": " + ex.Message); }
+                    if (v == null) continue;
+                    k.Now[sp.Key] = (v.Id, sp.Sig);
+                    doc.Regenerate();
+                    if (at.HasValue && doc.GetElement(at.Value.sheet) is ViewSheet sh0 && Viewport.CanAddViewToSheet(doc, sh0.Id, v.Id))
+                    { Viewport.Create(doc, sh0.Id, v.Id, at.Value.centre); remade++; }
+                    else fresh.Add((sp, v));
+                }
+                dropped = k.DropRest();
+                doc.Regenerate();
+                var rows = fresh.GroupBy(x => x.sp.Row).OrderBy(gr => gr.Key).Select(gr => gr.Select(x => x.v).ToList()).ToList();
+                added = fresh.Count;
+                if (rows.Count > 0 || k.Sheets.Count == 0) k.Sheets = PlaceRows(doc, tb, sheetName, prefix, bridge, rows, log, k.Sheets);
+                k.Save(map, sheetName);
+                AbStore.Save(doc, map);
+                t.Commit();
+                string what = k.Update
+                    ? $"{title} updated: {kept} view(s) kept, {remade} made again, {added} added, {dropped} taken away; {k.Sheets.Count} sheet(s)."
+                    : $"{title} created: {added} view(s) on {k.Sheets.Count} sheet(s).";
+                log.Insert(0, what + "\n");
+            }
+            return log.ToString();
+        }
+
+        private static string Sig(params object[] parts) => string.Join("|", parts.Select(x => Convert.ToString(x, CultureInfo.InvariantCulture)));
+        private static string Sig(ViewPick v) => Sig(v.Name, v.Template, v.Scale);
+
         // ---------------------------------------------------------------- General Arrangement
-        public static string RunGa(Document doc, BridgeExcel bx, string bridge, FamilySymbol tb, GaSettings g, Dictionary<string, string> map)
+        public static string RunGa(Document doc, BridgeExcel bx, string bridge, FamilySymbol tb, GaSettings g, Dictionary<string, string> map, bool update)
         {
             var log = new StringBuilder();
             Func<double, double, double, XYZ> P = SheetsRun.Mapper(doc, bx, log, out ElementId deckId);
             List<StationRow> rows = bx.Stations.Values.Where(r => r.HasPoints).OrderBy(r => r.No).ToList();
-            List<StationRow> axes = rows.Where(r => r.Type.Equals("Axis", StringComparison.OrdinalIgnoreCase)).ToList();
             if (rows.Count < 2) return "General Arrangement: the Excel has no stations.";
-            var views = new List<View>();
-            View plan = null, prof = null, secB = null, secM = null, table = null;
-
-            using (var t = new Transaction(doc, "AB Bridges - General Arrangement"))
-            {
-                t.Start();
-                string sk = "SHEETS|GA|" + bridge;
-                if (map.TryGetValue(sk, out string old)) foreach (ElementId id in AbStore.Ids(old)) { try { doc.Delete(id); } catch { } }
-
-                if (g.Plan.On) try { plan = MakePlan(doc, rows, P, g.Plan, log); } catch (Exception ex) { log.AppendLine(g.Plan.Name + ": " + ex.Message); }
-                if (g.Profile.On) try { prof = MakeProfile(doc, bx, g, log); } catch (Exception ex) { log.AppendLine(g.Profile.Name + ": " + ex.Message); }
-                if (g.SecBearing.On) try { secB = MakeAxisSection(doc, bx, rows, P, g.AxisBearing, g.SecBearing, log); } catch (Exception ex) { log.AppendLine(g.SecBearing.Name + ": " + ex.Message); }
-                if (g.SecMono.On) try { secM = MakeAxisSection(doc, bx, rows, P, g.AxisMono, g.SecMono, log); } catch (Exception ex) { log.AppendLine(g.SecMono.Name + ": " + ex.Message); }
-                if (g.Table.On) try { table = MakeTable(doc, bx, g.Table, log); } catch (Exception ex) { log.AppendLine(g.Table.Name + ": " + ex.Message); }
-
-                var rowsOnSheet = new List<List<View>>();
-                if (plan != null) rowsOnSheet.Add(new List<View> { plan });
-                if (prof != null) rowsOnSheet.Add(new List<View> { prof });
-                var last = new[] { secB, secM, table }.Where(v => v != null).ToList();
-                if (last.Count > 0) rowsOnSheet.Add(last);
-                doc.Regenerate();
-                List<ViewSheet> sheets = PlaceRows(doc, tb, g.SheetName, "AB-GA", bridge, rowsOnSheet, log);
-                map[sk] = AbStore.Ids(sheets.Select(s => s.Id));
-                AbStore.Save(doc, map);
-                t.Commit();
-                log.Insert(0, $"General Arrangement: {rowsOnSheet.Sum(r => r.Count)} view(s) on {sheets.Count} sheet(s).\n");
-            }
-            return log.ToString();
+            var specs = new List<ViewSpec>();
+            if (g.Plan.On) specs.Add(new ViewSpec { Key = "PLAN", Row = 0, Sig = Sig(Sig(g.Plan), g.Rotation, g.Stamp), Make = () => MakePlan(doc, rows, P, g.Plan, g.Rotation, log) });
+            if (g.Profile.On) specs.Add(new ViewSpec { Key = "PROFILE", Row = 1,
+                Sig = Sig(Sig(g.Profile), g.FromRight, g.UseFamilies, g.BearingSym, g.PierSym, g.CapSym, g.Fill, g.CapBelow, g.Ngl, g.Roads, g.Bubbles, g.Spans, g.Clearance,
+                          string.Join(";", g.PerAxis.Select(x => x.Axis + x.Bearing + x.BearingSym + x.PierSym + x.CapSym)), g.Stamp),
+                Make = () => MakeProfile(doc, bx, g, log) });
+            if (g.SecBearing.On) specs.Add(new ViewSpec { Key = "SECB", Row = 2, Sig = Sig(Sig(g.SecBearing), g.AxisBearing, g.Stamp), Make = () => MakeAxisSection(doc, bx, rows, P, g.AxisBearing, g.SecBearing, log) });
+            if (g.SecMono.On) specs.Add(new ViewSpec { Key = "SECM", Row = 2, Sig = Sig(Sig(g.SecMono), g.AxisMono, g.Stamp), Make = () => MakeAxisSection(doc, bx, rows, P, g.AxisMono, g.SecMono, log) });
+            if (g.Table.On) specs.Add(new ViewSpec { Key = "TABLE", Row = 2, Sig = Sig(g.Table.Name, g.FromRight, g.Stamp), Make = () => MakeTable(doc, bx, g.Table, g.FromRight, log) });
+            return Specs(doc, "GA", "General Arrangement", "AB-GA", bridge, tb, g.SheetName, specs, update, map, log);
         }
 
         // a view of the same name and kind is made again
@@ -487,7 +641,39 @@ namespace ABBridgesRevit
             return null;
         }
 
-        private static ViewPlan NewPlan(Document doc, string name, int scale, string template, XYZ min, XYZ max, double zLow, double zHigh, StringBuilder log)
+        // the plan: the crop around the points (+ margin) in the frame turned by the rotation, then the crop region is
+        // turned by it (the view shows turned on the sheet; coordinates and north do not change)
+        private static ViewPlan NewPlan(Document doc, string name, int scale, string template, List<XYZ> pts, double margin, double rotDeg, double zLow, double zHigh, StringBuilder log)
+        {
+            double a = rotDeg * Math.PI / 180;
+            XYZ c = new XYZ((pts.Min(p => p.X) + pts.Max(p => p.X)) / 2, (pts.Min(p => p.Y) + pts.Max(p => p.Y)) / 2, 0);
+            double ca = Math.Cos(-a), sa = Math.Sin(-a);
+            var loc = pts.Select(p => new XYZ((p.X - c.X) * ca - (p.Y - c.Y) * sa, (p.X - c.X) * sa + (p.Y - c.Y) * ca, 0)).ToList();
+            XYZ min = c + new XYZ(loc.Min(p => p.X) - margin, loc.Min(p => p.Y) - margin, 0);
+            XYZ max = c + new XYZ(loc.Max(p => p.X) + margin, loc.Max(p => p.Y) + margin, 0);
+            ViewPlan v = NewPlanBox(doc, name, scale, template, min, max, zLow, zHigh, log);
+            if (Math.Abs(a) > 1e-6) RotateCrop(doc, v, c, a, log);
+            return v;
+        }
+
+        private static void RotateCrop(Document doc, View v, XYZ c, double a, StringBuilder log)
+        {
+            try
+            {
+                // the crop region element: the one that shows in the view only while the crop is visible
+                v.CropBoxVisible = true; doc.Regenerate();
+                var on = new FilteredElementCollector(doc, v.Id).OfCategory(BuiltInCategory.OST_CropBoundaries).ToElementIds().ToList();
+                v.CropBoxVisible = false; doc.Regenerate();
+                var off = new HashSet<ElementId>(new FilteredElementCollector(doc, v.Id).OfCategory(BuiltInCategory.OST_CropBoundaries).ToElementIds());
+                ElementId crop = on.FirstOrDefault(i => !off.Contains(i)) ?? on.FirstOrDefault();
+                if (crop == null) { log.AppendLine(v.Name + ": the crop region was not found - the view is not turned."); return; }
+                ElementTransformUtils.RotateElement(doc, crop, Line.CreateBound(c, c + XYZ.BasisZ), a);
+                v.CropBoxVisible = false;
+            }
+            catch (Exception ex) { log.AppendLine(v.Name + ": the view was not turned (" + ex.Message + ")"); }
+        }
+
+        private static ViewPlan NewPlanBox(Document doc, string name, int scale, string template, XYZ min, XYZ max, double zLow, double zHigh, StringBuilder log)
         {
             ViewFamilyType vt = Vft(doc, ViewFamily.FloorPlan, ViewFamily.StructuralPlan) ?? throw new InvalidOperationException("there is no plan view type in the project");
             Level lev = LevelFor(doc, zLow) ?? throw new InvalidOperationException("there is no level in the project");
@@ -520,13 +706,10 @@ namespace ABBridgesRevit
             return v;
         }
 
-        private static View MakePlan(Document doc, List<StationRow> rows, Func<double, double, double, XYZ> P, ViewPick vp, StringBuilder log)
+        private static View MakePlan(Document doc, List<StationRow> rows, Func<double, double, double, XYZ> P, ViewPick vp, double rot, StringBuilder log)
         {
             var pts = rows.SelectMany(r => new[] { P(r.LX, r.LY, r.LZ), P(r.RX, r.RY, r.RZ) }).ToList();
-            double m = Ft(10);
-            var min = new XYZ(pts.Min(p => p.X) - m, pts.Min(p => p.Y) - m, 0);
-            var max = new XYZ(pts.Max(p => p.X) + m, pts.Max(p => p.Y) + m, 0);
-            return NewPlan(doc, vp.Name, vp.Scale, vp.Template, min, max, pts.Min(p => p.Z) - Ft(15), pts.Max(p => p.Z), log);
+            return NewPlan(doc, vp.Name, vp.Scale, vp.Template, pts, Ft(10), rot, pts.Min(p => p.Z) - Ft(15), pts.Max(p => p.Z), log);
         }
 
         // ---- a real section of the model on the line of an axis (deck, bearing, pier, pile cap)
@@ -578,8 +761,9 @@ namespace ABBridgesRevit
             double paper(double mm) => Ft(mm / 1000.0 * sc);           // a size on the paper (mm) in the view
 
             double sta0 = pr[0].Sta;
+            double sgn = g.FromRight ? -1 : 1;                                 // from the right: the chainage grows to the left
             double zRef = Math.Floor(pr.Where(p => !double.IsNaN(p.Fgl)).Select(p => p.Fgl).DefaultIfEmpty(pr.Min(p => p.Pgl)).Min()) - 10;
-            XYZ Q(double sta, double z) => new XYZ(Ft(sta - sta0), Ft(z - zRef), 0);
+            XYZ Q(double sta, double z) => new XYZ(sgn * Ft(sta - sta0), Ft(z - zRef), 0);
 
             // the deck depth at every station: the "Depth" of the deck family; missing -> the nearest known, else 2.0 m
             var depth = new Dictionary<int, double>();
@@ -701,10 +885,10 @@ namespace ABBridgesRevit
                 {
                     double len = i < bx.SpanLengths.Count ? bx.SpanLengths[i].length : axes[i + 1].Sta - axes[i].Sta;
                     total += len;
-                    XYZ a = new XYZ(Ft(axes[i].Sta - sta0), yS, 0), b = new XYZ(Ft(axes[i + 1].Sta - sta0), yS, 0);
+                    XYZ a = new XYZ(Q(axes[i].Sta, 0).X, yS, 0), b = new XYZ(Q(axes[i + 1].Sta, 0).X, yS, 0);
                     Dim(a, b, len.ToString("0.000", CI), "SPAN " + (i + 1));
                 }
-                Dim(new XYZ(Ft(axes[0].Sta - sta0), yT, 0), new XYZ(Ft(axes[axes.Count - 1].Sta - sta0), yT, 0), total.ToString("0.000", CI), "MEASURED ALONG C/L OF BRIDGE");
+                Dim(new XYZ(Q(axes[0].Sta, 0).X, yT, 0), new XYZ(Q(axes[axes.Count - 1].Sta, 0).X, yT, 0), total.ToString("0.000", CI), "MEASURED ALONG C/L OF BRIDGE");
             }
             void Dim(XYZ a, XYZ b, string val, string under)
             {
@@ -758,9 +942,11 @@ namespace ABBridgesRevit
         }
 
         // ---- the chainage table: a drafting view at 1:1 (sizes on the paper)
-        private static View MakeTable(Document doc, BridgeExcel bx, ViewPick vp, StringBuilder log)
+        private static View MakeTable(Document doc, BridgeExcel bx, ViewPick vp, bool fromRight, StringBuilder log)
         {
+            // the rows in the order of the profile, from its left
             List<ProfileRow> ax = bx.Profile.Where(p => p.Type.Equals("Axis", StringComparison.OrdinalIgnoreCase)).OrderBy(p => p.Sta).ToList();
+            if (fromRight) ax.Reverse();
             if (ax.Count == 0) { log.AppendLine(vp.Name + ": the Excel has no Profile sheet with axes."); return null; }
             ViewFamilyType vt = Vft(doc, ViewFamily.Drafting) ?? throw new InvalidOperationException("there is no drafting view type");
             DropOld<ViewDrafting>(doc, vp.Name);
@@ -792,25 +978,38 @@ namespace ABBridgesRevit
         // ---------------------------------------------------------------- the views on the sheets
         // rows of views, top to bottom, each row spread across the sheet; a row that does not fit goes on a new sheet
         // "<name> (2)" ... The scales are never changed.
-        internal static List<ViewSheet> PlaceRows(Document doc, FamilySymbol tb, string sheetName, string prefix, string bridge, List<List<View>> rows, StringBuilder log)
+        internal static List<ViewSheet> PlaceRows(Document doc, FamilySymbol tb, string sheetName, string prefix, string bridge, List<List<View>> rows, StringBuilder log, List<ViewSheet> start = null)
         {
-            var sheets = new List<ViewSheet>();
+            var sheets = new List<ViewSheet>(start ?? new List<ViewSheet>());
             ViewSheet sheet = null;
             double x0 = 0, x1 = 0, yTop = 0, yBot = 0, y = 0;
-            void NewSheet()
+            void Frame()
             {
-                sheet = ViewSheet.Create(doc, tb?.Id ?? ElementId.InvalidElementId);
-                int n = sheets.Count + 1;
-                try { sheet.Name = sheetName + (n > 1 ? $" ({n})" : ""); } catch { }
-                try { sheet.SheetNumber = prefix + "-" + n.ToString("00", CI) + (string.IsNullOrEmpty(bridge) ? "" : "-" + bridge); } catch { }
-                sheets.Add(sheet);
-                doc.Regenerate();
                 BoundingBoxUV o = sheet.Outline;
                 double W = o.Max.U - o.Min.U, Hh = o.Max.V - o.Min.V;
                 if (W < Ft(0.2)) { o = new BoundingBoxUV(0, 0, Ft(0.841), Ft(0.594)); W = Ft(0.841); Hh = Ft(0.594); }
                 x0 = o.Min.U + W * 0.03; x1 = o.Min.U + W * 0.80;
                 yTop = o.Max.V - Hh * 0.04; yBot = o.Min.V + Hh * 0.05;
                 y = yTop;
+            }
+            void NewSheet()
+            {
+                sheet = ViewSheet.Create(doc, tb?.Id ?? ElementId.InvalidElementId);
+                int n = sheets.Count + 1;
+                try { sheet.Name = sheetName + (n > 1 ? $" ({n})" : ""); } catch { }
+                string num = prefix + "-" + n.ToString("00", CI) + (string.IsNullOrEmpty(bridge) ? "" : "-" + bridge);
+                try { sheet.SheetNumber = num; } catch { try { sheet.SheetNumber = num + "-" + DateTime.Now.ToString("HHmmss", CI); } catch { } }
+                sheets.Add(sheet);
+                doc.Regenerate();
+                Frame();
+            }
+            // Update: the new views go on the last sheet, below what is there
+            if (sheets.Count > 0)
+            {
+                sheet = sheets[sheets.Count - 1];
+                Frame();
+                var vb = sheet.GetAllViewports().Select(id => doc.GetElement(id) as Viewport).Where(x => x != null).Select(x => x.GetBoxOutline().MinimumPoint.Y).ToList();
+                if (vb.Count > 0) y = Math.Min(y, vb.Min() - Ft(0.012));
             }
             foreach (List<View> row in rows)
             {
@@ -848,7 +1047,7 @@ namespace ABBridgesRevit
         }
 
         // ---------------------------------------------------------------- Foundation Layout
-        public static string RunFl(Document doc, BridgeExcel bx, string bridge, FamilySymbol tb, FlSettings f, Dictionary<string, string> map)
+        public static string RunFl(Document doc, BridgeExcel bx, string bridge, FamilySymbol tb, FlSettings f, Dictionary<string, string> map, bool update)
         {
             var log = new StringBuilder();
             Func<double, double, double, XYZ> P = SheetsRun.Mapper(doc, bx, log, out ElementId deckId);
@@ -861,72 +1060,63 @@ namespace ABBridgesRevit
             bool In(XYZ p) => p.X >= bmin.X && p.X <= bmax.X && p.Y >= bmin.Y && p.Y <= bmax.Y;
             List<FamilyInstance> Of(string fam) => string.IsNullOrEmpty(fam) ? new List<FamilyInstance>()
                 : new FilteredElementCollector(doc).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>()
-                    .Where(x => x.Symbol?.FamilyName == fam).Where(x => { BoundingBoxXYZ b = x.get_BoundingBox(null); return b != null && In((b.Min + b.Max) / 2); }).ToList();
+                    .Where(x => x.Symbol?.FamilyName == fam).Where(x => { BoundingBoxXYZ bb = x.get_BoundingBox(null); return bb != null && In((bb.Min + bb.Max) / 2); }).ToList();
             List<FamilyInstance> caps = Of(f.CapFamily), piles = Of(f.PileFamily);
             if (caps.Count == 0) log.AppendLine("No pile cap of the family \"" + f.CapFamily + "\" near the bridge.");
             if (piles.Count == 0) log.AppendLine("No pile of the family \"" + f.PileFamily + "\" near the bridge.");
-            // the crop: the pile caps and piles (else the bridge) + 8 m
-            var bbs = caps.Concat(piles).Select(x => x.get_BoundingBox(null)).Where(b => b != null).ToList();
-            double e = Ft(8);
-            XYZ min = bbs.Count > 0 ? new XYZ(bbs.Min(b => b.Min.X) - e, bbs.Min(b => b.Min.Y) - e, 0) : bmin;
-            XYZ max = bbs.Count > 0 ? new XYZ(bbs.Max(b => b.Max.X) + e, bbs.Max(b => b.Max.Y) + e, 0) : bmax;
-            double zLow = bbs.Count > 0 ? bbs.Min(b => b.Min.Z) : pts.Min(p => p.Z) - Ft(20);
+            // the crop: the corners of the pile caps and piles (else the bridge) + 8 m, in the turned frame
+            var bbs = caps.Concat(piles).Select(x => x.get_BoundingBox(null)).Where(x => x != null).ToList();
+            List<XYZ> around = bbs.Count > 0
+                ? bbs.SelectMany(x => new[] { x.Min, x.Max, new XYZ(x.Min.X, x.Max.Y, 0), new XYZ(x.Max.X, x.Min.Y, 0) }).ToList()
+                : pts;
+            double zLow = bbs.Count > 0 ? bbs.Min(x => x.Min.Z) : pts.Min(p => p.Z) - Ft(20);
             double zHigh = pts.Max(p => p.Z);
             SpotDimensionType spot = new FilteredElementCollector(doc).OfClass(typeof(SpotDimensionType)).Cast<SpotDimensionType>().FirstOrDefault(x => x.Name == f.SpotType);
             var geo = new Geo(doc);
-            var rowsOnSheet = new List<List<View>>();
-
-            using (var t = new Transaction(doc, "AB Bridges - Foundation Layout"))
+            // the model (pile caps / piles) is in the Sig too: moved caps or piles make the view again on Update
+            string model = string.Join(",", caps.Concat(piles).Select(x => { var bb = x.get_BoundingBox(null); return bb == null ? "" : ((int)(bb.Min.X * 100) + (int)(bb.Min.Y * 100) + (int)(bb.Max.X * 100)).ToString(CI); }));
+            var specs = new List<ViewSpec>();
+            if (f.Found.On) specs.Add(new ViewSpec
             {
-                t.Start();
-                string sk = "SHEETS|FL|" + bridge;
-                if (map.TryGetValue(sk, out string old)) foreach (ElementId id in AbStore.Ids(old)) { try { doc.Delete(id); } catch { } }
-
-                if (f.Found.On)
-                    try
+                Key = "FOUND", Row = 0, Sig = Sig(Sig(f.Found), f.Rotation, f.SpotType, f.CapFamily, f.CapCorners, f.CapDims, f.Stamp, model),
+                Make = () =>
+                {
+                    ViewPlan v = NewPlan(doc, f.Found.Name, f.Found.Scale, f.Found.Template, around, Ft(8), f.Rotation, zLow, zHigh, log);
+                    doc.Regenerate();
+                    foreach (FamilyInstance c in caps)
                     {
-                        ViewPlan v = NewPlan(doc, f.Found.Name, f.Found.Scale, f.Found.Template, min, max, zLow, zHigh, log);
-                        doc.Regenerate();
-                        foreach (FamilyInstance c in caps)
+                        Face top = TopFace(c, out Transform ct);
+                        if (top == null) { log.AppendLine($"Pile cap {c.Id}: no top face found."); continue; }
+                        List<XYZ> corners = Corners(top, ct);
+                        XYZ ctr = corners.Aggregate(XYZ.Zero, (acc, q) => acc + q) / Math.Max(1, corners.Count);
+                        if (f.CapCorners) foreach (XYZ q in corners) Spot(doc, v, c, top, q, ctr, spot, geo, log);
+                        if (f.CapDims) Dims(doc, v, c, log);
+                    }
+                    return v;
+                }
+            });
+            if (f.Piles.On) specs.Add(new ViewSpec
+            {
+                Key = "PILES", Row = 1, Sig = Sig(Sig(f.Piles), f.Rotation, f.SpotType, f.PileFamily, f.PileCentres, f.Stamp, model),
+                Make = () =>
+                {
+                    ViewPlan v = NewPlan(doc, f.Piles.Name, f.Piles.Scale, f.Piles.Template, around, Ft(8), f.Rotation, zLow, zHigh, log);
+                    doc.Regenerate();
+                    if (f.PileCentres)
+                        foreach (FamilyInstance pl in piles)
                         {
-                            Face top = TopFace(c, out Transform ct);
-                            if (top == null) { log.AppendLine($"Pile cap {c.Id}: no top face found."); continue; }
-                            List<XYZ> corners = Corners(top, ct);
-                            XYZ ctr = corners.Aggregate(XYZ.Zero, (s, p) => s + p) / Math.Max(1, corners.Count);
-                            if (f.CapCorners) foreach (XYZ q in corners) Spot(doc, v, c, top, q, ctr, spot, geo, log);
-                            if (f.CapDims) Dims(doc, v, c, log);
+                            Face top = TopFace(pl, out Transform pt);
+                            XYZ c = (pl.Location as LocationPoint)?.Point;
+                            if (c == null) { BoundingBoxXYZ bb = pl.get_BoundingBox(null); if (bb != null) c = (bb.Min + bb.Max) / 2; }
+                            if (c == null) continue;
+                            double zt = top != null ? Corners(top, pt).Select(q => q.Z).DefaultIfEmpty(c.Z).Max() : c.Z;
+                            Spot(doc, v, pl, top, new XYZ(c.X, c.Y, zt), null, spot, geo, log);
                         }
-                        rowsOnSheet.Add(new List<View> { v });
-                    }
-                    catch (Exception ex) { log.AppendLine(f.Found.Name + ": " + ex.Message); }
-
-                if (f.Piles.On)
-                    try
-                    {
-                        ViewPlan v = NewPlan(doc, f.Piles.Name, f.Piles.Scale, f.Piles.Template, min, max, zLow, zHigh, log);
-                        doc.Regenerate();
-                        if (f.PileCentres)
-                            foreach (FamilyInstance p in piles)
-                            {
-                                Face top = TopFace(p, out Transform pt);
-                                XYZ c = (p.Location as LocationPoint)?.Point;
-                                if (c == null) { BoundingBoxXYZ b = p.get_BoundingBox(null); if (b != null) c = (b.Min + b.Max) / 2; }
-                                if (c == null) continue;
-                                // the centre: the top of the pile (its face) or its insertion point
-                                Spot(doc, v, p, top, new XYZ(c.X, c.Y, top != null ? Corners(top, pt).Select(q => q.Z).DefaultIfEmpty(c.Z).Max() : c.Z), null, spot, geo, log);
-                            }
-                        rowsOnSheet.Add(new List<View> { v });
-                    }
-                    catch (Exception ex) { log.AppendLine(f.Piles.Name + ": " + ex.Message); }
-
-                doc.Regenerate();
-                List<ViewSheet> sheets = PlaceRows(doc, tb, f.SheetName, "AB-FL", bridge, rowsOnSheet, log);
-                map[sk] = AbStore.Ids(sheets.Select(s => s.Id));
-                AbStore.Save(doc, map);
-                t.Commit();
-                log.Insert(0, $"Foundation Layout: {rowsOnSheet.Count} view(s) on {sheets.Count} sheet(s); {caps.Count} pile cap(s), {piles.Count} pile(s).\n");
-            }
-            return log.ToString();
+                    return v;
+                }
+            });
+            string res = Specs(doc, "FL", "Foundation Layout", "AB-FL", bridge, tb, f.SheetName, specs, update, map, log);
+            return res.Replace("Foundation Layout created:", $"Foundation Layout created ({caps.Count} pile caps, {piles.Count} piles):");
         }
 
         // the highest face looking up (the top of a pile cap / pile), from the family geometry with references

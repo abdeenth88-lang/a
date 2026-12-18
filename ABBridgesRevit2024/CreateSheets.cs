@@ -57,6 +57,7 @@ namespace ABBridgesRevit
         public List<AxisItem> Axes = new List<AxisItem>();
         public SecItem Typical;
         public bool DsOn = true;              // the Deck Sections sheet
+        public string Stamp = "";             // the Excel (its time): a new Excel makes every view again on Update
         public GaSettings Ga; public FlSettings Fl;
     }
 
@@ -138,7 +139,10 @@ namespace ABBridgesRevit
         private const string OtherExcel = "Other Excel file…";
         public const string VtDefault = "AB - default per kind", VtNone = "<None>";
         private readonly ComboBox _cbVt;
-        private readonly CheckBox _dsOn;
+        // Create / Update of the page shown: (settings, page, update) -> report; the window stays open
+        public Func<SheetsSettings, int, bool, string> Runner;
+        private string _excelPath, _lastLog;
+        private readonly LinkButton _bNext, _bUpd;
         private string _otherPath;
         private readonly Panel _prevPanel;
         private readonly SheetsPreviewBox _prev;
@@ -185,8 +189,6 @@ namespace ABBridgesRevit
             _cbScale.SelectedItem = "1 : " + Get(map, "SHEETS|SCALE", "50");
             if (_cbScale.SelectedIndex < 0) _cbScale.SelectedItem = "1 : 50";
             top.Controls.Add(_cbScale);
-            _dsOn = new CheckBox { Text = "Make this sheet", Checked = Get(map, "SHEETS|DSON", "1") == "1", Location = new Point(680, 8), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy };
-            top.Controls.Add(_dsOn);
 
             top.Controls.Add(LinkTheme.Lbl("Above", 0, 40, 90));
             _nAbove = Num(96, 40, Get(map, "SHEETS|ABOVE", "1.5"));
@@ -227,13 +229,23 @@ namespace ABBridgesRevit
             _msg = new Label { Location = new Point(14, 15), AutoSize = true, ForeColor = Color.DimGray };
             var close = new LinkButton("Close", 0, 9, 90) { Anchor = AnchorStyles.Top | AnchorStyles.Right, DialogResult = DialogResult.Cancel };
             _bBack = new LinkButton("‹  Back", 0, 9, 90) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
-            _bGo = new LinkButton("Create sheet", 0, 9, 130, LinkLook.Primary) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            _bGo = new LinkButton("Create", 0, 9, 100, LinkLook.Primary) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            _bUpd = new LinkButton("Update", 0, 9, 100) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            _bNext = new LinkButton("Next  ›", 0, 9, 90) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
             _bBack.Click += (s, e) => ShowPage(_page - 1);
-            _bGo.Click += (s, e) => Go();
+            _bNext.Click += (s, e) => ShowPage(_page + 1);
+            _bGo.Click += (s, e) => Go(false);
+            _bUpd.Click += (s, e) => Go(true);
+            _msg.Cursor = Cursors.Hand;
+            _msg.Click += (s, e) => { if (!string.IsNullOrEmpty(_lastLog)) MessageBox.Show(this, _lastLog, "AB Bridges - Create Sheets"); };
             _bPrev = new LinkButton("Preview", 0, 9, 100) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
             _bPrev.Click += (s, e) => TogglePreview();
-            foot.Controls.AddRange(new Control[] { _msg, close, _bBack, _bGo, _bPrev });
-            foot.Layout += (s, e) => { close.Left = foot.Width - 102; _bGo.Left = close.Left - 138; _bBack.Left = _bGo.Left - 98; _bPrev.Left = _bBack.Left - 108; };
+            foot.Controls.AddRange(new Control[] { _msg, close, _bBack, _bNext, _bGo, _bUpd, _bPrev });
+            foot.Layout += (s, e) =>
+            {
+                close.Left = foot.Width - 102; _bGo.Left = close.Left - 108; _bUpd.Left = _bGo.Left - 108;
+                _bNext.Left = _bUpd.Left - 104; _bBack.Left = _bNext.Left - 98; _bPrev.Left = _bBack.Left - 108;
+            };
 
             // ---- the plan (Preview): the deck family, the axes and the checked sections
             _prevPanel = new Panel { Dock = DockStyle.Right, Width = PrevW, Visible = false, Padding = new Padding(1, 0, 0, 0), BackColor = Color.FromArgb(220, 224, 230) };
@@ -270,7 +282,7 @@ namespace ABBridgesRevit
             for (int k = 0; k < _pages.Length; k++) _pages[k].Visible = k == i;
             _head.Active = i; _head.Invalidate();
             _bBack.Enabled = i > 0;
-            _bGo.Text = i == _pages.Length - 1 ? "Create sheets" : "Next  ›";
+            _bNext.Enabled = i < _pages.Length - 1;
             _bPrev.Visible = i == _pages.Length - 1;
             if (i != _pages.Length - 1 && _prevPanel.Visible) TogglePreview();
         }
@@ -305,6 +317,7 @@ namespace ABBridgesRevit
                 x = _otherPath;
             }
             else x = BridgeStore.ExcelOf(BridgeStore.Get(_doc, _cbBridge.SelectedItem as string));
+            _excelPath = x;
             if (x == null) { _msg.Text = "This bridge has no Excel yet (Civil 3D Setup > Next > Generate Excel)."; return; }
             try { _bx = BridgeExcel.Load(x, false); }
             catch (Exception ex) { _msg.Text = "Could not read the Excel: " + ex.Message; return; }
@@ -360,15 +373,17 @@ namespace ABBridgesRevit
             return box;
         }
 
-        private void Go()
+        // Create / Update: only the page shown; the window stays open
+        private void Go(bool update)
         {
-            if (_page < _pages.Length - 1) { ShowPage(_page + 1); return; }
             if (_bx == null) { MessageBox.Show(this, "Choose a bridge that has an Excel.", "AB Bridges"); return; }
             if (_cbTb.SelectedItem == null) { MessageBox.Show(this, "There is no title block in the project: load one first.", "AB Bridges"); return; }
-            if (!_gaOn.Checked && !_flOn.Checked && !_dsOn.Checked) { MessageBox.Show(this, "No sheet is checked (Make this sheet).", "AB Bridges"); return; }
-            if (_dsOn.Checked && !_axes.Any(a => a.On && a.Secs.Any(s => s.On)) && !_chkTyp.Checked) { MessageBox.Show(this, "Deck Sections: nothing is checked.", "AB Bridges"); return; }
+            int pg = _page;
+            if (pg == 2 && !_axes.Any(a => a.On && a.Secs.Any(s => s.On)) && !_chkTyp.Checked) { MessageBox.Show(this, "Deck Sections: nothing is checked.", "AB Bridges"); return; }
             string sc = (_cbScale.SelectedItem as string ?? "1 : 50").Replace("1 : ", "");
-            Result = new SheetsSettings
+            string stamp = "";
+            try { if (_excelPath != null && File.Exists(_excelPath)) stamp = File.GetLastWriteTimeUtc(_excelPath).Ticks.ToString(CultureInfo.InvariantCulture); } catch { }
+            var st = new SheetsSettings
             {
                 Excel = _bx, Bridge = _cbBridge.SelectedItem as string == OtherExcel ? Path.GetFileNameWithoutExtension(_otherPath ?? "") : _cbBridge.SelectedItem as string ?? "",
                 TitleBlock = _cbTb.SelectedItem as string, Scale = int.TryParse(sc, out int s0) ? s0 : 50,
@@ -377,9 +392,22 @@ namespace ABBridgesRevit
                 Above = (double)_nAbove.Value, Below = (double)_nBelow.Value, Extra = (double)_nExtra.Value,
                 Axes = _axes,
                 Typical = _chkTyp.Checked ? new SecItem { Axis = "", Kind = SecKind.Typical, Name = _tbTyp.Text.Trim() == "" ? "Typical Section" : _tbTyp.Text.Trim() } : null,
-                DsOn = _dsOn.Checked, Ga = CollectGa(), Fl = CollectFl()
+                Ga = CollectGa(), Fl = CollectFl(), Stamp = stamp
             };
-            DialogResult = DialogResult.OK; Close();
+            st.Ga.Stamp = st.Fl.Stamp = stamp;
+            Result = st;
+            if (Runner == null) { DialogResult = DialogResult.OK; Close(); return; }
+            Cursor = Cursors.WaitCursor;
+            _bGo.Enabled = _bUpd.Enabled = false;
+            string log;
+            try { log = Runner(st, pg, update) ?? ""; }
+            catch (Exception ex) { log = "Error: " + ex.Message; }
+            finally { Cursor = Cursors.Default; _bGo.Enabled = _bUpd.Enabled = true; }
+            _lastLog = log.Trim();
+            string first = _lastLog.Split('\n')[0].Trim();
+            bool more = _lastLog.Contains("\n");
+            _msg.ForeColor = first.StartsWith("Error", StringComparison.Ordinal) ? Color.Firebrick : Color.FromArgb(22, 128, 61);
+            _msg.Text = (first.StartsWith("Error", StringComparison.Ordinal) ? "✗ " : "✓ ") + first + (more ? "   (click for the details)" : "");
         }
     }
 
@@ -392,7 +420,7 @@ namespace ABBridgesRevit
         // the far clip offset of every view made (m): the views show what the cut plane cuts, nothing behind
         private const double FarClip = 0.01;
 
-        public static string Run(Document doc, SheetsSettings st, Dictionary<string, string> map)
+        public static string Run(Document doc, SheetsSettings st, Dictionary<string, string> map, bool update = false)
         {
             var log = new StringBuilder();
             BridgeExcel bx = st.Excel;
@@ -422,9 +450,10 @@ namespace ABBridgesRevit
             using (var t = new Transaction(doc, "AB Bridges - Create Sheets"))
             {
                 t.Start();
-                // the sheets made the last time for this bridge go (their views are made again)
-                string sk = "SHEETS|DS|" + st.Bridge;
-                if (map.TryGetValue(sk, out string old)) foreach (ElementId id in AbStore.Ids(old)) { try { doc.Delete(id); } catch { } }
+                // Create: the sheets and views made the last time for this bridge go; Update: the views not changed stay
+                var keep = new SheetKeep(doc, map, "DS", st.Bridge, update);
+                var again = new List<(ViewSection v, ElementId sheet, XYZ centre)>();
+                int kept = 0;
 
                 var items = new List<SecItem>();
                 foreach (AxisItem a in st.Axes.Where(a => a.On)) items.AddRange(a.Secs.Where(s => s.On));
@@ -434,8 +463,17 @@ namespace ABBridgesRevit
                 {
                     try
                     {
+                        var spec = new ViewSpec
+                        {
+                            Key = it.Kind + "|" + it.Axis,
+                            Sig = string.Join("|", it.Name, st.Scale.ToString(CI), st.ViewTemplate, st.Above.ToString(CI), st.Below.ToString(CI), st.Extra.ToString(CI), st.Stamp)
+                        };
+                        if (keep.Keep(spec)) { kept++; continue; }
+                        var at = keep.Update ? keep.Take(spec.Key) : null;
                         ViewSection v = Make(doc, secT, it);
                         if (v == null) { log.AppendLine("Skipped (no data in the Excel): " + it.Name); continue; }
+                        keep.Now[spec.Key] = (v.Id, spec.Sig);
+                        if (at.HasValue) again.Add((v, at.Value.sheet, at.Value.centre));
                         made.Add((it, v));
                     }
                     catch (Exception ex) { log.AppendLine(it.Name + ": " + ex.Message); }
@@ -465,15 +503,32 @@ namespace ABBridgesRevit
                 doc.Regenerate();
 
                 // sheets: cross sections three per row, side views two per row
-                var sheets = Place(doc, tb, st, made.Where(m => m.it.Kind != SecKind.Side).Select(m => m.v).ToList(), made.Where(m => m.it.Kind == SecKind.Side).Select(m => m.v).ToList(), log);
-                map[sk] = AbStore.Ids(sheets.Select(s => s.Id));
+                int dropped = keep.DropRest();
+                List<ViewSheet> sheets;
+                if (!keep.Update)
+                    sheets = Place(doc, tb, st, made.Where(m => m.it.Kind != SecKind.Side).Select(m => m.v).ToList(), made.Where(m => m.it.Kind == SecKind.Side).Select(m => m.v).ToList(), log);
+                else
+                {
+                    // the views made again go where they were; the new ones under the last row (three / two in a row)
+                    foreach (var a in again)
+                        if (doc.GetElement(a.sheet) is ViewSheet sh0 && Viewport.CanAddViewToSheet(doc, sh0.Id, a.v.Id)) Viewport.Create(doc, sh0.Id, a.v.Id, a.centre);
+                    var placed = new HashSet<ElementId>(again.Where(a => doc.GetElement(a.sheet) is ViewSheet).Select(a => a.v.Id));
+                    var rest = made.Where(m => !placed.Contains(m.v.Id)).ToList();
+                    var rowsNew = new List<List<View>>();
+                    foreach (var grp in new[] { (rest.Where(m => m.it.Kind != SecKind.Side).ToList(), 3), (rest.Where(m => m.it.Kind == SecKind.Side).ToList(), 2) })
+                        for (int i = 0; i < grp.Item1.Count; i += grp.Item2) rowsNew.Add(grp.Item1.Skip(i).Take(grp.Item2).Select(m => (View)m.v).ToList());
+                    sheets = rowsNew.Count > 0 ? GaRun.PlaceRows(doc, tb, st.SheetName, "AB-DSD", st.Bridge, rowsNew, log, keep.Sheets) : keep.Sheets;
+                    log.Insert(0, $"Deck Sections updated: {kept} view(s) kept, {again.Count} made again, {rest.Count} added, {dropped} taken away.\n");
+                }
+                keep.Sheets = sheets;
+                keep.Save(map, st.SheetName);
                 map["SHEETS|TB"] = st.TitleBlock; map["SHEETS|SCALE"] = st.Scale.ToString(CI); map["SHEETS|NAME"] = st.SheetName;
                 map["SHEETS|ABOVE"] = st.Above.ToString(CI); map["SHEETS|BELOW"] = st.Below.ToString(CI); map["SHEETS|EXTRA"] = st.Extra.ToString(CI);
                 map["SHEETS|VT"] = st.ViewTemplate;
                 map["SHEETS|TYP"] = st.Typical != null ? "1" : "0";
                 AbStore.Save(doc, map);
                 t.Commit();
-                log.Insert(0, $"{made.Count} view(s) on {sheets.Count} sheet(s): {st.SheetName}.\n");
+                if (!keep.Update) log.Insert(0, $"Deck Sections created: {made.Count} view(s) on {sheets.Count} sheet(s).\n");
             }
             return log.ToString();
 
@@ -816,6 +871,21 @@ namespace ABBridgesRevit
     [Transaction(TransactionMode.Manual)]
     public class CreateSheetsCommand : IExternalCommand
     {
+        // one page: 0 General Arrangement, 1 Foundation Layout, 2 Deck Sections
+        private static string Run(Document doc, SheetsSettings st, int page, bool update)
+        {
+            FamilySymbol tb = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_TitleBlocks).OfClass(typeof(FamilySymbol))
+                .Cast<FamilySymbol>().FirstOrDefault(x => x.FamilyName + " : " + x.Name == st.TitleBlock);
+            // the choices of the pages are kept for the next time
+            Dictionary<string, string> m0 = AbStore.Load(doc);
+            SheetsForm.SaveGaFl(m0, st.Ga, st.Fl);
+            m0["SHEETS|TB"] = st.TitleBlock;
+            using (var t = new Transaction(doc, "AB Bridges - sheet settings")) { t.Start(); AbStore.Save(doc, m0); t.Commit(); }
+            if (page == 0) return GaRun.RunGa(doc, st.Excel, st.Bridge, tb, st.Ga, AbStore.Load(doc), update);
+            if (page == 1) return GaRun.RunFl(doc, st.Excel, st.Bridge, tb, st.Fl, AbStore.Load(doc), update);
+            return SheetsRun.Run(doc, st, AbStore.Load(doc), update);
+        }
+
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
             Document doc = data.Application.ActiveUIDocument?.Document;
@@ -833,28 +903,11 @@ namespace ABBridgesRevit
                         .Cast<FamilyInstance>().OrderByDescending(f => f.Id.Value).FirstOrDefault();
                     if (lastTb != null) tbDef = lastTb.Symbol.FamilyName + " : " + lastTb.Symbol.Name;
                 }
-                SheetsSettings st;
                 using (var f = new SheetsForm(doc, tbs, tbDef, map))
                 {
-                    if (f.ShowDialog() != DialogResult.OK) return Result.Cancelled;
-                    st = f.Result;
+                    f.Runner = (st, page, update) => Run(doc, st, page, update);
+                    f.ShowDialog();
                 }
-                FamilySymbol tb = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_TitleBlocks).OfClass(typeof(FamilySymbol))
-                    .Cast<FamilySymbol>().FirstOrDefault(x => x.FamilyName + " : " + x.Name == st.TitleBlock);
-                var log = new System.Text.StringBuilder();
-                // the choices of the two new pages are kept (with the sheets of the first run)
-                Dictionary<string, string> m0 = AbStore.Load(doc);
-                SheetsForm.SaveGaFl(m0, st.Ga, st.Fl);
-                m0["SHEETS|DSON"] = st.DsOn ? "1" : "0"; m0["SHEETS|TB"] = st.TitleBlock;
-                using (var t = new Transaction(doc, "AB Bridges - sheet settings")) { t.Start(); AbStore.Save(doc, m0); t.Commit(); }
-                if (st.Ga != null && st.Ga.On)
-                    try { log.AppendLine(GaRun.RunGa(doc, st.Excel, st.Bridge, tb, st.Ga, AbStore.Load(doc))); }
-                    catch (Exception ex) { log.AppendLine("General Arrangement: " + ex.Message); }
-                if (st.Fl != null && st.Fl.On)
-                    try { log.AppendLine(GaRun.RunFl(doc, st.Excel, st.Bridge, tb, st.Fl, AbStore.Load(doc))); }
-                    catch (Exception ex) { log.AppendLine("Foundation Layout: " + ex.Message); }
-                if (st.DsOn) log.AppendLine(SheetsRun.Run(doc, st, AbStore.Load(doc)));
-                TaskDialog.Show("AB Bridges - Create Sheets", log.ToString().Trim());
                 return Result.Succeeded;
             }
             catch (Exception ex)
