@@ -878,13 +878,16 @@ namespace ABBridgesRevit
             SheetsForm.SaveGaFl(m0, st.Ga, st.Fl);
             m0["SHEETS|TB"] = st.TitleBlock;
             using (var t = new Transaction(doc, "AB Bridges - sheet settings")) { t.Start(); AbStore.Save(doc, m0); t.Commit(); }
-            if (page == 0) return GaRun.RunGa(doc, st.Excel, st.Bridge, tb, st.Ga, AbStore.Load(doc), update);
-            if (page == 1) return GaRun.RunFl(doc, st.Excel, st.Bridge, tb, st.Fl, AbStore.Load(doc), update);
-            return SheetsRun.Run(doc, st, AbStore.Load(doc), update);
+            string res = page == 0 ? GaRun.RunGa(doc, st.Excel, st.Bridge, tb, st.Ga, AbStore.Load(doc), update)
+                       : page == 1 ? GaRun.RunFl(doc, st.Excel, st.Bridge, tb, st.Fl, AbStore.Load(doc), update)
+                       : SheetsRun.Run(doc, st, AbStore.Load(doc), update);
+            RevitInsight.Result(doc, "Create Sheets › " + (page == 0 ? "General Arrangement" : page == 1 ? "Foundation Layout" : "Deck Sections") + (update ? " (update)" : ""), res);
+            return res;
         }
 
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
+            try { RevitInsight.Tool(data?.Application?.ActiveUIDocument?.Document, "Create Sheets"); } catch { }
             Document doc = data.Application.ActiveUIDocument?.Document;
             if (doc == null || doc.IsFamilyDocument) { message = "Open the bridge project first."; return Result.Failed; }
             try

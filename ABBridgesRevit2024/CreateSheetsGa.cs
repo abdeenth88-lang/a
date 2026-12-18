@@ -503,6 +503,54 @@ namespace ABBridgesRevit
             return f;
         }
 
+        // the settings of the three pages read back from the project (Assign from Project: no window)
+        internal static SheetsSettings FromMap(Document doc, Dictionary<string, string> map, BridgeExcel bx, string excelPath)
+        {
+            var CI = CultureInfo.InvariantCulture;
+            string G(string k, string d) => map.TryGetValue(k, out string v) && v != "" ? v : d;
+            bool B(string k, bool d) => map.TryGetValue(k, out string v) && v != "" ? v == "1" : d;
+            double D(string k, double d) => double.TryParse(G(k, ""), NumberStyles.Float, CI, out double v) ? v : d;
+            ViewPick V(string k, ViewPick d) => new ViewPick { On = B(k + "|ON", d.On), Name = G(k + "|NAME", d.Name), Template = G(k + "|VT", d.Template), Scale = (int)D(k + "|SCALE", d.Scale) };
+            var g = new GaSettings();
+            g.SheetName = G("GA|NAME", g.SheetName);
+            g.Plan = V("GA|PLAN", g.Plan); g.Profile = V("GA|PROF", g.Profile); g.SecBearing = V("GA|SECB", g.SecBearing); g.SecMono = V("GA|SECM", g.SecMono); g.Table = V("GA|TABLE", g.Table);
+            List<string> ax = bx.Stations.Values.Where(r => r.Type.Equals("Axis", StringComparison.OrdinalIgnoreCase) && r.HasPoints).OrderBy(r => r.Sta).Select(r => r.Remark.Trim()).ToList();
+            g.AxisBearing = G("GA|AXB", ax.Count > 1 ? ax[1] : ax.FirstOrDefault() ?? ""); g.AxisMono = G("GA|AXM", ax.Count > 2 ? ax[2] : ax.LastOrDefault() ?? "");
+            g.UseFamilies = B("GA|FAM", true);
+            g.BearingSym = G("GA|BEAR", ""); g.PierSym = G("GA|PIER", ""); g.CapSym = G("GA|CAP", ""); g.Fill = G("GA|FILL", "");
+            g.PerAxis = AxisFamsFrom(G("GA|PERAXIS", "")); g.CapBelow = D("GA|CAPBELOW", 0.5);
+            g.Ngl = B("GA|NGL", true); g.Roads = B("GA|ROADS", true); g.Bubbles = B("GA|BUB", true); g.Spans = B("GA|SPANS", true); g.Clearance = B("GA|CLR", true);
+            g.FromRight = B("GA|RIGHT", false); g.Rotation = D("GA|ROT", 0);
+            var f = new FlSettings();
+            f.SheetName = G("FL|NAME", f.SheetName);
+            f.Found = V("FL|FOUND", f.Found); f.Piles = V("FL|PILES", f.Piles);
+            f.SpotType = G("FL|SPOT", ""); f.CapFamily = G("FL|CAPFAM", ""); f.PileFamily = G("FL|PILEFAM", "");
+            f.CapCorners = B("FL|CORNERS", true); f.CapDims = B("FL|DIMS", true); f.PileCentres = B("FL|CENTRES", true); f.Rotation = g.Rotation;
+            string stamp = "";
+            try { stamp = System.IO.File.GetLastWriteTimeUtc(excelPath).Ticks.ToString(CI); } catch { }
+            g.Stamp = f.Stamp = stamp;
+            string cur = BridgeStore.Current(doc);
+            var st = new SheetsSettings
+            {
+                Excel = bx, Bridge = !string.IsNullOrEmpty(cur) ? cur : bx.BridgeName, TitleBlock = G("SHEETS|TB", ""),
+                Scale = (int)D("SHEETS|SCALE", 50), SheetName = G("SHEETS|NAME", "Deck Sections Dimensional Details"), ViewTemplate = G("SHEETS|VT", VtDefault),
+                Above = D("SHEETS|ABOVE", 1.5), Below = D("SHEETS|BELOW", 4.0), Extra = D("SHEETS|EXTRA", 1.0),
+                Typical = B("SHEETS|TYP", true) ? new SecItem { Axis = "", Kind = SecKind.Typical, Name = "Typical Section" } : null,
+                Ga = g, Fl = f, Stamp = stamp
+            };
+            for (int i = 0; i < ax.Count; i++)
+            {
+                string n = ax[i];
+                bool abut = i == 0 || i == ax.Count - 1;
+                var a = new AxisItem { Name = n, Abutment = abut };
+                a.Secs.Add(new SecItem { Axis = n, Kind = SecKind.Diaphragm, Name = "Section at Diaphragm " + n });
+                a.Secs.Add(new SecItem { Axis = n, Kind = SecKind.Support, Name = "Section at Support at " + (abut ? "Abutment " : "Pier ") + n });
+                a.Secs.Add(new SecItem { Axis = n, Kind = SecKind.Side, Name = "Side View at " + n });
+                st.Axes.Add(a);
+            }
+            return st;
+        }
+
         // everything of the two pages is kept for the next time
         internal static void SaveGaFl(Dictionary<string, string> map, GaSettings g, FlSettings f)
         {

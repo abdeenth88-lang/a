@@ -22,7 +22,7 @@ namespace ABBridgesRevit
         public const string Email = "Abdeenth88@gmail.com";
         public const string Version = "2025.11";
         public static readonly Color Navy = Color.FromArgb(31, 58, 95);
-        public static readonly Color Accent = Color.FromArgb(232, 121, 43);
+        public static Color Accent => DarkMode.Accent;          // orange in Classic / Midnight, the theme's accent otherwise
 
         private static Stream Res(string file)
         {
@@ -114,13 +114,14 @@ namespace ABBridgesRevit
 
     internal sealed class AboutForm : Form
     {
+        public ExternalCommandData Data;
         public AboutForm()
         {
             Text = "About AB Bridges";
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(380, 268);
+            ClientSize = new Size(380, 340);
             BackColor = Color.White;
             Font = new Font("Segoe UI", 9f);
             Brand.SetIcon(this);
@@ -135,19 +136,34 @@ namespace ABBridgesRevit
             Controls.Add(new Label { BackColor = Color.FromArgb(220, 224, 230), Location = new Point(20, 166), Size = new Size(340, 1) });
             Controls.Add(new Label { Text = "Settings", ForeColor = Brand.Navy, Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 174) });
             Controls.Add(DarkMode.ThemeRow(20, 198));
-            var ok = new Button { Text = "OK", Size = new Size(80, 28), Location = new Point(280, 228), DialogResult = DialogResult.OK, BackColor = Brand.Accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+            // AB Insight: what is done on each project -> suggestions (On / Off); Assign from Project
+            var ins = new System.Windows.Forms.CheckBox { Text = "AB Insight", Checked = Insight.On, Location = new Point(20, 236), AutoSize = true };
+            ins.CheckedChanged += (s, e) => Insight.On = ins.Checked;
+            var open = new System.Windows.Forms.Button { Text = "Open…", Location = new Point(110, 231), Size = new Size(80, 27) };
+            open.Click += (s, e) => Insight.Show(this);
+            var assign = new System.Windows.Forms.Button { Text = "Assign from Project…", Location = new Point(200, 231), Size = new Size(160, 27) };
+            assign.Click += (s, e) =>
+            {
+                if (Data?.Application?.ActiveUIDocument?.Document == null || Data.Application.ActiveUIDocument.Document.IsFamilyDocument)
+                { MessageBox.Show(this, "Open the project to assign to first.", "AB Bridges"); return; }
+                Hide();
+                using (var f = new AssignForm(Data)) f.ShowDialog();
+                Close();
+            };
+            Controls.Add(ins); Controls.Add(open); Controls.Add(assign);
+            var ok = new Button { Text = "OK", Size = new Size(80, 28), Location = new Point(280, 296), DialogResult = DialogResult.OK, BackColor = Brand.Accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
             Controls.Add(ok);
             AcceptButton = CancelButton = ok;
             DarkMode.Apply(this);
         }
     }
 
-    [Transaction(TransactionMode.ReadOnly)]
+    [Transaction(TransactionMode.Manual)]
     public class AboutCommand : IExternalCommand
     {
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
-            using (var f = new AboutForm()) f.ShowDialog();
+            using (var f = new AboutForm { Data = data }) f.ShowDialog();
             return Result.Succeeded;
         }
     }

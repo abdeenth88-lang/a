@@ -16,7 +16,7 @@ namespace ABExportRevit
         public const string Author = "Abdein Badawi";
         public const string Email = "Abdeenth88@gmail.com";
         public static readonly Color Navy = Color.FromArgb(31, 58, 95);
-        public static readonly Color Accent = Color.FromArgb(232, 121, 43);
+        public static Color Accent => DarkMode.Accent;          // orange in Classic / Midnight, the theme's accent otherwise
 
         private static Stream Res(string file)
         {
@@ -62,7 +62,8 @@ namespace ABExportRevit
 
     internal static class LinkTheme
     {
-        public static readonly Color Navy = Brand.Navy, Accent = Brand.Accent;
+        public static readonly Color Navy = Brand.Navy;
+        public static Color Accent => Brand.Accent;
         public static readonly Color Page = Color.FromArgb(247, 248, 250);
         public static readonly Font Body = new Font("Segoe UI", 9f);
         public static readonly Font Bold = new Font("Segoe UI Semibold", 9.5f);

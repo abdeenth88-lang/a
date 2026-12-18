@@ -76,6 +76,7 @@ namespace ABBridges
         {
             try
             {
+                CivilInsight.Hook();             // AB Insight (About > Settings)
                 if (ComponentManager.Ribbon == null)
                     ComponentManager.ItemInitialized += OnItemInitialized;
                 else
@@ -90,7 +91,7 @@ namespace ABBridges
             catch { /* the commands still work without the ribbon */ }
         }
 
-        public void Terminate() { }
+        public void Terminate() { Insight.Flush(); }
 
         private void OnItemInitialized(object sender, RibbonItemEventArgs e)
         {

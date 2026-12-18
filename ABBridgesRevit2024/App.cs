@@ -25,6 +25,7 @@ namespace ABBridgesRevit
         {
             try
             {
+                RevitInsight.Hook(app);          // AB Insight + the project Library (Assign from Project)
                 try { app.CreateRibbonTab(Tab); } catch { /* already there */ }
                 string asm = Assembly.GetExecutingAssembly().Location;
                 RibbonPanel about = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "AB Bridges") ?? app.CreateRibbonPanel(Tab, "AB Bridges");
@@ -105,7 +106,7 @@ namespace ABBridgesRevit
             return Result.Succeeded;
         }
 
-        public Result OnShutdown(UIControlledApplication app) => Result.Succeeded;
+        public Result OnShutdown(UIControlledApplication app) { Insight.Flush(); return Result.Succeeded; }
 
         private static ImageSource Icon(string file, int size)
         {
@@ -149,6 +150,7 @@ namespace ABBridgesRevit
     {
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
+            try { RevitInsight.Tool(data?.Application?.ActiveUIDocument?.Document, "Read Family Params"); } catch { }
             try { return Run(data, ref message); }
             catch (Exception ex)
             {

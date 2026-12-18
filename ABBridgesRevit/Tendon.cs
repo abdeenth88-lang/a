@@ -975,6 +975,7 @@ namespace ABBridgesRevit
     {
         public UI.Result Execute(UI.ExternalCommandData data, ref string message, ElementSet elements)
         {
+            try { RevitInsight.Tool(data?.Application?.ActiveUIDocument?.Document, "Tendon Excel"); } catch { }
             Document doc = data.Application.ActiveUIDocument.Document;
             if (!BridgeChooser.Ask(doc)) return UI.Result.Cancelled;
             try
@@ -1013,6 +1014,7 @@ namespace ABBridgesRevit
     {
         public UI.Result Execute(UI.ExternalCommandData data, ref string message, ElementSet elements)
         {
+            try { RevitInsight.Tool(data?.Application?.ActiveUIDocument?.Document, "Create Tendon"); } catch { }
             Document doc = data.Application.ActiveUIDocument?.Document;
             if (doc != null && !BridgeChooser.Ask(doc)) return UI.Result.Cancelled;
             return TendonRun.Run(data, false);
@@ -1022,7 +1024,7 @@ namespace ABBridgesRevit
     [Transaction(TransactionMode.Manual)]
     public class UpdateTendonCommand : UI.IExternalCommand
     {
-        public UI.Result Execute(UI.ExternalCommandData data, ref string message, ElementSet elements) => TendonRun.Run(data, true);
+        public UI.Result Execute(UI.ExternalCommandData data, ref string message, ElementSet elements) { try { RevitInsight.Tool(data?.Application?.ActiveUIDocument?.Document, "Update Tendon"); } catch { } return TendonRun.Run(data, true); }
     }
 
     internal static class TendonRun

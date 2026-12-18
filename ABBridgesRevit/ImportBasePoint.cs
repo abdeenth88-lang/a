@@ -22,6 +22,7 @@ namespace ABBridgesRevit
     {
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
+            try { RevitInsight.Tool(data?.Application?.ActiveUIDocument?.Document, "Import Base Point"); } catch { }
             try { return Run(data); }
             catch (Exception ex)
             {

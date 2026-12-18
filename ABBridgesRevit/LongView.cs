@@ -104,7 +104,7 @@ namespace ABBridgesRevit
 
         // drawing look (like the drawings): concrete hatch, black lines, desert-yellow ground
         private static readonly Color Sand = Color.FromArgb(90, 239, 159, 39);
-        private static readonly Color Ink = Color.Black;
+        private static Color Ink => DarkMode.Fg(Color.Black);      // the theme's text colour (black in the light themes)
         private const float PadT = 64, PadB = 30, PadL = 14, PadR = 14;
 
         // barrier of the road below (m): 0.40 wide at the bottom, 0.20 at the top, 1.20 high, New Jersey traffic face
@@ -177,8 +177,8 @@ namespace ABBridgesRevit
                     using (var b = new SolidBrush(Sand)) g.FillPolygon(b, poly.ToArray());
                     using (var pen = new Pen(Color.FromArgb(133, 79, 11), 1.1f)) g.DrawLines(pen, gp.ToArray());
                     PointF fg = gp[gp.Count / 3];
-                    g.DrawString("FGL", f, Brushes.Black, fg.X - 8, fg.Y - 22);
-                    g.FillPolygon(Brushes.Black, new[] { new PointF(fg.X - 4, fg.Y - 8), new PointF(fg.X + 4, fg.Y - 8), new PointF(fg.X, fg.Y - 1) });
+                    g.DrawString("FGL", f, DarkMode.InkBrush, fg.X - 8, fg.Y - 22);
+                    g.FillPolygon(DarkMode.InkBrush, new[] { new PointF(fg.X - 4, fg.Y - 8), new PointF(fg.X + 4, fg.Y - 8), new PointF(fg.X, fg.Y - 1) });
                 }
                 // the cut elements: concrete hatch, black outline (deck lighter)
                 foreach (var l in d.Loops.Where(x => x.loop.Count > 2))
@@ -214,14 +214,14 @@ namespace ABBridgesRevit
                         if (soffit - p.z < best) { best = soffit - p.z; bx = p.x; bz = p.z; bs = soffit; }
                     }
                     PointF s0 = P(rp[rp.Count / 2].x, rp[rp.Count / 2].z);
-                    g.FillPolygon(Brushes.Black, new[] { new PointF(s0.X - 6, s0.Y - 9), new PointF(s0.X + 6, s0.Y - 9), new PointF(s0.X, s0.Y - 1) });
-                    g.DrawString("FRL", fb, Brushes.Black, s0.X - 10, s0.Y - 22);
+                    g.FillPolygon(DarkMode.InkBrush, new[] { new PointF(s0.X - 6, s0.Y - 9), new PointF(s0.X + 6, s0.Y - 9), new PointF(s0.X, s0.Y - 1) });
+                    g.DrawString("FRL", fb, DarkMode.InkBrush, s0.X - 10, s0.Y - 22);
                     if (!double.IsNaN(bx))
                     {
                         PointF a = P(bx, bz), b = P(bx, bs);
                         using (var pen = new Pen(Color.Black, 0.8f) { CustomStartCap = new AdjustableArrowCap(3, 4), CustomEndCap = new AdjustableArrowCap(3, 4) })
                             g.DrawLine(pen, a, b);
-                        g.DrawString(best.ToString("0.000") + "  MIN VERTICAL CLEARANCE", f, Brushes.Black, a.X + 4, (a.Y + b.Y) / 2 - 6);
+                        g.DrawString(best.ToString("0.000") + "  MIN VERTICAL CLEARANCE", f, DarkMode.InkBrush, a.X + 4, (a.Y + b.Y) / 2 - 6);
                     }
                 }
                 // axes: bubble + dashed line, span dims on top with "Span n" under, type under the bridge; the open axis in orange
@@ -241,7 +241,7 @@ namespace ABBridgesRevit
                         if (!string.IsNullOrEmpty(ax[i].type))
                         {
                             SizeF ts = g.MeasureString(ax[i].type, f);
-                            g.DrawString(ax[i].type, f, Brushes.DimGray, x - ts.Width / 2, Height - 16);
+                            g.DrawString(ax[i].type, f, DarkMode.FgBrush(Color.DimGray), x - ts.Width / 2, Height - 16);
                         }
                         if (i + 1 < ax.Count)
                         {
@@ -249,10 +249,10 @@ namespace ABBridgesRevit
                             g.DrawLine(dim, x, 36, xn, 36);
                             string t = (ax[i + 1].x - ax[i].x).ToString("0.000");
                             SizeF ts = g.MeasureString(t, fb);
-                            if (ts.Width < xn - x) g.DrawString(t, fb, Brushes.Black, (x + xn - ts.Width) / 2, 22);
+                            if (ts.Width < xn - x) g.DrawString(t, fb, DarkMode.InkBrush, (x + xn - ts.Width) / 2, 22);
                             string sp = "SPAN " + (i + 1);
                             SizeF s2 = g.MeasureString(sp, f);
-                            if (s2.Width < xn - x) g.DrawString(sp, f, Brushes.Black, (x + xn - s2.Width) / 2, 38);
+                            if (s2.Width < xn - x) g.DrawString(sp, f, DarkMode.InkBrush, (x + xn - s2.Width) / 2, 38);
                         }
                     }
                 }

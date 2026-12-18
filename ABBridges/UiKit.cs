@@ -12,7 +12,7 @@ namespace ABBridges
     internal static class Theme
     {
         public static readonly Color Navy = Color.FromArgb(31, 58, 95);
-        public static readonly Color Accent = Color.FromArgb(232, 121, 43);
+        public static Color Accent => DarkMode.Accent;
         public static Color Idle => DarkMode.Dark ? DarkMode.DIdle : Color.FromArgb(232, 234, 238);
         public static Color IdleText => DarkMode.Dark ? DarkMode.DMuted : Color.FromArgb(120, 126, 136);
         public static Color Page => DarkMode.Dark ? DarkMode.DPage : Color.FromArgb(247, 248, 250);
@@ -66,7 +66,7 @@ namespace ABBridges
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(380, 268);
+            ClientSize = new Size(380, 310);
             BackColor = Color.White;
             Font = new Font("Segoe UI", 9f);
             Controls.Add(new PictureBox { Image = Brand.Logo(72), Size = new Size(72, 72), Location = new Point(20, 20), SizeMode = PictureBoxSizeMode.Zoom });
@@ -79,7 +79,13 @@ namespace ABBridges
             Controls.Add(new Label { BackColor = Color.FromArgb(220, 224, 230), Location = new Point(20, 166), Size = new Size(340, 1) });
             Controls.Add(new Label { Text = "Settings", ForeColor = Color.FromArgb(31, 58, 95), Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 174) });
             Controls.Add(DarkMode.ThemeRow(20, 198));
-            var ok = new Button { Text = "OK", Size = new Size(80, 28), Location = new Point(280, 228), DialogResult = DialogResult.OK };
+            // AB Insight: the commands used on each drawing -> suggestions (On / Off)
+            var ins = new CheckBox { Text = "AB Insight", Checked = Insight.On, Location = new Point(20, 236), AutoSize = true };
+            ins.CheckedChanged += (s, e) => Insight.On = ins.Checked;
+            var open = new Button { Text = "Open…", Location = new Point(110, 231), Size = new Size(80, 27) };
+            open.Click += (s, e) => Insight.Show(this);
+            Controls.Add(ins); Controls.Add(open);
+            var ok = new Button { Text = "OK", Size = new Size(80, 28), Location = new Point(280, 268), DialogResult = DialogResult.OK };
             Controls.Add(ok);
             AcceptButton = CancelButton = ok;
             try { Brand.SetIcon(this); } catch { }

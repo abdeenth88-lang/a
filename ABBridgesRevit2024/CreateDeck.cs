@@ -28,6 +28,7 @@ namespace ABBridgesRevit
     {
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
+            try { RevitInsight.Tool(data?.Application?.ActiveUIDocument?.Document, "Create Deck"); } catch { }
             try { return Run(data, ref message); }
             catch (Exception ex)
             {
@@ -225,6 +226,17 @@ namespace ABBridgesRevit
 
                 if (!DeckProgress.Finish(log.ToString()))
                     new TaskDialog("AB Bridges") { MainInstruction = "Create Deck", MainContent = log.ToString() }.Show();
+                RevitInsight.Result(doc, "Create Deck", log.ToString());
+                // what was chosen is kept in the project (Assign from Project)
+                try
+                {
+                    var m = AbStore.Load(doc);
+                    m["DECK|FAMS"] = string.Join("|", form.Chosen.Select(g => g.FamilyName).Distinct());
+                    m["DECK|SWAP"] = form.Swap ? "1" : "0";
+                    m["DECK|EXCEL"] = form.Excel?.FilePath ?? "";
+                    using (var t = new Transaction(doc, "AB Bridges - deck settings")) { t.Start(); AbStore.Save(doc, m); t.Commit(); }
+                }
+                catch { }
             }
             return Result.Succeeded;
         }

@@ -39,7 +39,8 @@ namespace ABBridgesRevit
     // ================================================================ look of the Civil 3D dialog
     internal static class LinkTheme
     {
-        public static readonly Color Navy = Brand.Navy, Accent = Brand.Accent;
+        public static readonly Color Navy = Brand.Navy;
+        public static Color Accent => Brand.Accent;
         public static readonly Color Page = Color.FromArgb(247, 248, 250);
         public static readonly Font Body = new Font("Segoe UI", 9f);
         public static readonly Font Bold = new Font("Segoe UI Semibold", 9.5f);
@@ -785,6 +786,7 @@ namespace ABBridgesRevit
     {
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
+            try { RevitInsight.Tool(data?.Application?.ActiveUIDocument?.Document, "Civil Setup"); } catch { }
             Document doc = data.Application.ActiveUIDocument?.Document;
             if (doc == null) { message = "Open a project first."; return Result.Failed; }
             try { using (var f = new BridgePageForm(doc)) f.ShowDialog(); }
@@ -805,6 +807,7 @@ namespace ABBridgesRevit
     {
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
+            try { RevitInsight.Tool(data?.Application?.ActiveUIDocument?.Document, "Open Excel"); } catch { }
             Document doc = data.Application.ActiveUIDocument?.Document;
             if (doc == null) { message = "Open a project first."; return Result.Failed; }
             try

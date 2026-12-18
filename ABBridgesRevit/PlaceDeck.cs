@@ -21,6 +21,7 @@ namespace ABBridgesRevit
     {
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
+            try { RevitInsight.Tool(data?.Application?.ActiveUIDocument?.Document, "Place Deck"); } catch { }
             try { return Run(data); }
             catch (Exception ex)
             {

@@ -26,6 +26,7 @@ namespace ABBridgesRevit
     {
         public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
+            try { RevitInsight.Tool(data?.Application?.ActiveUIDocument?.Document, "Substructure"); } catch { }
             // back from "Show in Revit": return to the view the user was in, then the dialog opens again
             bool fromShow = s_prevView != null;
             try
@@ -49,6 +50,51 @@ namespace ABBridgesRevit
         }
 
         private static ElementId s_prevView;     // the view before "Show in Revit"
+
+        // Assign from Project: every axis placed from the settings kept in the project (no window)
+        internal static string RunHeadless(Document doc, string excelPath)
+        {
+            var log = new StringBuilder();
+            Dictionary<string, string> map = AbStore.Load(doc);
+            var axes = new Dictionary<string, SubAxis>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in map.Where(k => k.Key.StartsWith(AxKey, StringComparison.Ordinal)))
+            {
+                string name = kv.Key.Substring(AxKey.Length);
+                axes[name] = SubAxis.Decode(name, kv.Value);
+            }
+            if (axes.Count == 0) return "Substructure: no settings to place.";
+            BridgeExcel bx = BridgeExcel.Load(excelPath, false);
+            Dictionary<string, FamilySymbol> syms = Families(doc);
+            var geo = new Geo(doc);
+            List<FamilyInstance> decks = Decks(doc);
+            if (decks.Count == 0) log.AppendLine("No deck in this project - the families on the soffit have no level (Create Deck first).");
+            var cache = new Dictionary<string, List<SubParam>>(StringComparer.Ordinal);
+            Func<string, List<SubParam>> paramsOf = key =>
+            {
+                if (string.IsNullOrEmpty(key) || !syms.TryGetValue(key, out FamilySymbol sym)) return new List<SubParam>();
+                if (!cache.TryGetValue(key, out List<SubParam> list)) { list = ReadParams(doc, sym); cache[key] = list; }
+                return list;
+            };
+            var missing = new HashSet<string>();
+            foreach (SubAxis sa in axes.Values.Where(x => x.Create))
+                foreach (SubRow r in sa.Rows.Where(r => !string.IsNullOrEmpty(r.Family)))
+                {
+                    if (!syms.ContainsKey(r.Family)) missing.Add(r.Family);
+                    paramsOf(r.Family);
+                }
+            foreach (string m in missing) log.AppendLine("Family not in this project: " + m);
+            Func<AxisData, SubSection> sectionOf = a => DeckSection(doc, geo, decks, a, Mine(map));
+            using (var t = new Transaction(doc, "AB Bridges - Substructure"))
+            {
+                t.Start();
+                WarningSwallower w = Quiet(t);
+                Create(doc, geo, syms, sectionOf, paramsOf, bx, axes, map, log, true);
+                map[ExcelKey] = excelPath;
+                AbStore.Save(doc, map);
+                CommitReport(t, w, log);
+            }
+            return $"Substructure placed at {axes.Values.Count(x => x.Create && x.HasWork)} axis(es).\n" + log;
+        }
 
         private static readonly CultureInfo CI = CultureInfo.InvariantCulture;
         private static double Ft(double m) => UnitUtils.ConvertToInternalUnits(m, UnitTypeId.Meters);

@@ -1789,12 +1789,12 @@ namespace ABBridgesRevit
             var fSmall = new System.Drawing.Font("Segoe UI", 8.25f);
             if (a == null || s == null)
             {
-                g.DrawString("Choose the bridge Excel to see the section at each axis.", Font, new SolidBrush(Grey), 16, 16);
+                g.DrawString("Choose the bridge Excel to see the section at each axis.", Font, DarkMode.FgBrush(Grey), 16, 16);
                 return;
             }
             SubSection sec = Section(a);
-            g.DrawString($"Section at {a.Name}  ·  St {SubGeo.StationText(a.Station)}  ·  skew {a.SkewDeg.ToString("0.000", CI)}°", fTitle, new SolidBrush(Navy), 12, 10);
-            g.DrawString("drag a family to move it (5 cm steps)", fSmall, new SolidBrush(Grey), rc.Width - 210, 13);
+            g.DrawString($"Section at {a.Name}  ·  St {SubGeo.StationText(a.Station)}  ·  skew {a.SkewDeg.ToString("0.000", CI)}°", fTitle, DarkMode.FgBrush(Navy), 12, 10);
+            g.DrawString("drag a family to move it (5 cm steps)", fSmall, DarkMode.FgBrush(Grey), rc.Width - 210, 13);
 
             // what is drawn: (row, offset, level of its insertion point, box)
             var items = new List<(int row, int bi, double off, double z, (double x0, double x1, double z0, double z1) box)>();
@@ -1832,9 +1832,9 @@ namespace ABBridgesRevit
             _cy = area.Y + area.Height / 2;
 
             // alignment
-            using (var pen = new Pen(Grey, 1f) { DashStyle = DashStyle.Dash })
+            using (var pen = new Pen(DarkMode.Fg(Grey), 1f) { DashStyle = DashStyle.Dash })
                 g.DrawLine(pen, PX(0), area.Top - 10, PX(0), area.Bottom + 10);
-            g.DrawString("Alignment", fSmall, new SolidBrush(Grey), PX(0) + 4, area.Bottom - 6);
+            g.DrawString("Alignment", fSmall, DarkMode.FgBrush(Grey), PX(0) + 4, area.Bottom - 6);
             double cOff = SubGeo.Center(a);
             if (Math.Abs(cOff) > 1e-3)
             {
@@ -1855,10 +1855,10 @@ namespace ABBridgesRevit
                     using (var pen = new Pen(Color.FromArgb(156, 163, 175), 1f)) g.DrawPath(pen, path);
                 }
                 double top = sec.TopAt(R);
-                if (!double.IsNaN(top)) g.DrawString($"Deck at {a.Name}", fSmall, new SolidBrush(Grey), PX(R) + 6, PY(top) + 14);
+                if (!double.IsNaN(top)) g.DrawString($"Deck at {a.Name}", fSmall, DarkMode.FgBrush(Grey), PX(R) + 6, PY(top) + 14);
             }
             else
-                g.DrawString("No deck in this project yet (Create Deck) - the deck soffit is not known.", fSmall, new SolidBrush(Red), 12, 34);
+                g.DrawString("No deck in this project yet (Create Deck) - the deck soffit is not known.", fSmall, DarkMode.FgBrush(Red), 12, 34);
 
             // design surface and NGL
             DrawSurface(g, a.Design, Blue, "Design surface", fSmall, true);
@@ -1870,7 +1870,7 @@ namespace ABBridgesRevit
                 double zd = AxisData.ZAt(a.Design, off), zn = AxisData.ZAt(a.Ngl, off);
                 if (double.IsNaN(zd) || double.IsNaN(zn)) continue;
                 float x = PX(off) + (off == 0.0 ? 10 : off < 0 ? -18 : 18);
-                using (var pen = new Pen(Color.FromArgb(75, 85, 99), 1f))
+                using (var pen = new Pen(DarkMode.Fg(Color.FromArgb(75, 85, 99)), 1f))
                 {
                     g.DrawLine(pen, x, PY(zd), x, PY(zn));
                     g.DrawLine(pen, x - 4, PY(zd), x + 4, PY(zd));
@@ -1878,7 +1878,7 @@ namespace ABBridgesRevit
                 }
                 string t = (zd - zn).ToString("0.000", CI);
                 SizeF sz = g.MeasureString(t, fSmall);
-                g.DrawString(t, fSmall, Brushes.Black, off < 0 ? x - sz.Width - 3 : x + 3, (PY(zd) + PY(zn)) / 2 - sz.Height / 2);
+                g.DrawString(t, fSmall, DarkMode.InkBrush, off < 0 ? x - sz.Width - 3 : x + 3, (PY(zd) + PY(zn)) / 2 - sz.Height / 2);
             }
 
             // families and bearings
@@ -1907,14 +1907,14 @@ namespace ABBridgesRevit
                         if (sz.Width < box.Width - 4 && sz.Height < box.Height)
                             g.DrawString(label, fSmall, new SolidBrush(Red), box.X + (box.Width - sz.Width) / 2, box.Y + (box.Height - sz.Height) / 2);
                         else
-                            g.DrawString(label, fSmall, new SolidBrush(Red), box.Right + 4, box.Y + 2);
+                            g.DrawString(label, fSmall, DarkMode.FgBrush(Red), box.Right + 4, box.Y + 2);
                         // distance to its surface
                         double zs0 = SubGeo.SurfaceZ(a, sec, r.Surface, it.off);
                         if (!double.IsNaN(zs0) && Math.Abs(r.VOff) > 1e-6)
                         {
                             float xd = box.Right + 10;
                             g.DrawLine(pen, xd, PY(zs0), xd, PY(it.z));
-                            g.DrawString($"{r.VOff.ToString("+0.000;-0.000", CI)} from {(r.Surface == "Soffit" ? "soffit" : r.Surface)}", fSmall, new SolidBrush(Red), xd + 4, (PY(zs0) + PY(it.z)) / 2 - 6);
+                            g.DrawString($"{r.VOff.ToString("+0.000;-0.000", CI)} from {(r.Surface == "Soffit" ? "soffit" : r.Surface)}", fSmall, DarkMode.FgBrush(Red), xd + 4, (PY(zs0) + PY(it.z)) / 2 - 6);
                         }
                     }
                     _hits.Add(new Hit { Box = RectangleF.Inflate(box, 3, 3), Row = it.row, Bearing = it.bi });
@@ -1930,7 +1930,7 @@ namespace ABBridgesRevit
                 chain.AddRange(offs);
                 chain.Add(R);
                 float y = 66;
-                using (var pen = new Pen(Blue, 1f))
+                using (var pen = new Pen(DarkMode.Fg(Blue), 1f))
                 {
                     g.DrawLine(pen, PX(chain[0]), y, PX(chain[chain.Count - 1]), y);
                     foreach (double c in chain)
@@ -1943,13 +1943,13 @@ namespace ABBridgesRevit
                     {
                         string t = (chain[i + 1] - chain[i]).ToString("0.000", CI);
                         SizeF sz = g.MeasureString(t, fSmall);
-                        g.DrawString(t, fSmall, new SolidBrush(Blue), (PX(chain[i]) + PX(chain[i + 1])) / 2 - sz.Width / 2, y - sz.Height - 2);
+                        g.DrawString(t, fSmall, DarkMode.FgBrush(Blue), (PX(chain[i]) + PX(chain[i + 1])) / 2 - sz.Width / 2, y - sz.Height - 2);
                     }
                 }
-                g.DrawString("L edge", fSmall, new SolidBrush(Grey), PX(L) - 42, y - 7);
-                g.DrawString("R edge", fSmall, new SolidBrush(Grey), PX(R) + 4, y - 7);
+                g.DrawString("L edge", fSmall, DarkMode.FgBrush(Grey), PX(L) - 42, y - 7);
+                g.DrawString("R edge", fSmall, DarkMode.FgBrush(Grey), PX(R) + 4, y - 7);
                 if (b.Surface == "Soffit" && sec == null)
-                    g.DrawString("Bearings: no deck soffit here - choose Design / NGL for them, or Create Deck first.", fSmall, new SolidBrush(Red), 12, 50);
+                    g.DrawString("Bearings: no deck soffit here - choose Design / NGL for them, or Create Deck first.", fSmall, DarkMode.FgBrush(Red), 12, 50);
             }
 
             // legend
@@ -1957,7 +1957,7 @@ namespace ABBridgesRevit
             foreach (var (c, t) in new[] { (Blue, "Design surface"), (Green, "NGL"), (Color.FromArgb(156, 163, 175), "Deck"), (Red, "Substructure"), (Color.FromArgb(29, 78, 216), "Bearings") })
             {
                 using (var pen = new Pen(c, 3f)) g.DrawLine(pen, lx, ly + 8, lx + 22, ly + 8);
-                g.DrawString(t, fSmall, Brushes.Black, lx + 28, ly);
+                g.DrawString(t, fSmall, DarkMode.InkBrush, lx + 28, ly);
                 lx += 130;
             }
         }
@@ -1973,7 +1973,7 @@ namespace ABBridgesRevit
             using (var br = new SolidBrush(c))
             {
                 foreach (var x in p) g.FillEllipse(br, PX(x.off) - 3.5f, PY(x.z) - 3.5f, 7, 7);
-                g.DrawString(label, f, br, PX(p[0].off) - 10, PY(p[0].z) - (named ? 20 : -6));
+                using (var lb = DarkMode.FgBrush(c)) g.DrawString(label, f, lb, PX(p[0].off) - 10, PY(p[0].z) - (named ? 20 : -6));
             }
         }
 

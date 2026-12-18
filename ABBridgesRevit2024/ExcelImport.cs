@@ -25,13 +25,13 @@ namespace ABBridgesRevit
     [Transaction(TransactionMode.Manual)]
     public class ImportExcelCommand : UI.IExternalCommand
     {
-        public UI.Result Execute(UI.ExternalCommandData data, ref string message, ElementSet elements) => XlTables.Import(data);
+        public UI.Result Execute(UI.ExternalCommandData data, ref string message, ElementSet elements) { try { RevitInsight.Tool(data?.Application?.ActiveUIDocument?.Document, "Import Excel"); } catch { } return XlTables.Import(data); }
     }
 
     [Transaction(TransactionMode.Manual)]
     public class UpdateExcelCommand : UI.IExternalCommand
     {
-        public UI.Result Execute(UI.ExternalCommandData data, ref string message, ElementSet elements) => XlTables.Update(data);
+        public UI.Result Execute(UI.ExternalCommandData data, ref string message, ElementSet elements) { try { RevitInsight.Tool(data?.Application?.ActiveUIDocument?.Document, "Update Excel"); } catch { } return XlTables.Update(data); }
     }
 
     // one table read from Excel: text, bold, merges, column widths (mm) and row heights (mm)
