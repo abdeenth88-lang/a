@@ -4,12 +4,15 @@
 // families (.rfa) and its view templates / types (standards.rvt) - the earlier project is not opened.
 // Axes are matched in order (the first axis of the earlier bridge = the first axis of this one ...).
 // Edit next to an item: its settings are put in this project and its own window opens to change them.
+// Export / Import: kept projects (one or more, the checked ones) in one .abproject file, to take them to another computer;
+// Delete: a kept project out of the list (the project file itself is not touched).
 
 using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Windows.Forms;
@@ -60,7 +63,7 @@ namespace ABBridgesRevit
             Brand.SetIcon(this);
             Controls.Add(new BrandHeader("Assign from Project"));
 
-            _list = new ListView { Dock = DockStyle.Left, Width = 380, View = System.Windows.Forms.View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false, BorderStyle = BorderStyle.None, BackColor = Color.White };
+            _list = new ListView { Dock = DockStyle.Fill, View = System.Windows.Forms.View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false, CheckBoxes = true, BorderStyle = BorderStyle.None, BackColor = Color.White };
             _list.Columns.Add("Earlier project", 220); _list.Columns.Add("Items", 50, System.Windows.Forms.HorizontalAlignment.Right); _list.Columns.Add("Kept", 100);
             _list.SelectedIndexChanged += (s, e) => ShowSel();
 
@@ -84,7 +87,18 @@ namespace ABBridgesRevit
             right.Controls.Add(_items); right.Controls.Add(top);
 
             var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 10, 12, 6), BackColor = Color.FromArgb(247, 248, 250) };
-            body.Controls.Add(right); body.Controls.Add(_list);
+            // the kept projects: check one or more for Export / Delete
+            var left = new Panel { Dock = DockStyle.Left, Width = 380, BackColor = Color.FromArgb(247, 248, 250) };
+            var lbar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(0, 6, 0, 0), BackColor = Color.FromArgb(247, 248, 250), WrapContents = false };
+            var bExp = new Button { Text = "Export…", Size = new Size(90, 28) };
+            var bImp = new Button { Text = "Import…", Size = new Size(90, 28) };
+            var bDel = new Button { Text = "Delete", Size = new Size(80, 28) };
+            bExp.Click += (s, e) => ExportKept();
+            bImp.Click += (s, e) => ImportKept();
+            bDel.Click += (s, e) => DeleteKept();
+            lbar.Controls.AddRange(new Control[] { bExp, bImp, bDel });
+            left.Controls.Add(_list); left.Controls.Add(lbar);
+            body.Controls.Add(right); body.Controls.Add(left);
 
             var foot = new Panel { Dock = DockStyle.Bottom, Height = 74, BackColor = Color.White };
             _bar = new ProgressBar { Location = new Point(14, 10), Height = 16, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
@@ -109,12 +123,104 @@ namespace ABBridgesRevit
             }
             catch { }
 
+            Fill();
+            Shown += (s, e) => DarkMode.Apply(this);
+        }
+
+        private void Fill(string select = null)
+        {
+            _list.Items.Clear();
             _all = ProjectLibrary.All().Where(r => !string.Equals(r.Path, _doc?.PathName, StringComparison.OrdinalIgnoreCase)).ToList();
             foreach (var r in _all)
                 _list.Items.Add(new ListViewItem(new[] { r.Name, r.Items.Count.ToString(), r.Date ?? "" }) { Tag = r });
-            if (_list.Items.Count > 0) _list.Items[0].Selected = true;
-            else _msg.Text = "No earlier project kept yet - a project is kept after you Save it (with AB Bridges work in it).";
-            Shown += (s, e) => DarkMode.Apply(this);
+            ListViewItem pick = _list.Items.Cast<ListViewItem>().FirstOrDefault(i => ((ProjectLibrary.Recipe)i.Tag).Dir == select) ?? (_list.Items.Count > 0 ? _list.Items[0] : null);
+            if (pick != null) pick.Selected = true;
+            else { ShowSel(); _msg.Text = "No earlier project kept yet - a project is kept after you Save it (with AB Bridges work in it), or Import one."; }
+        }
+
+        // the checked projects, else the selected one
+        private List<ProjectLibrary.Recipe> Picked()
+        {
+            var l = _list.CheckedItems.Cast<ListViewItem>().Select(i => (ProjectLibrary.Recipe)i.Tag).ToList();
+            if (l.Count == 0 && _cur != null) l.Add(_cur);
+            return l;
+        }
+
+        // ---------------------------------------------------------------- Export / Import / Delete of kept projects
+        private void ExportKept()
+        {
+            var l = Picked();
+            if (l.Count == 0) { _msg.Text = "Check the project(s) to export."; return; }
+            string file;
+            using (var d = new SaveFileDialog { Filter = "AB Bridges projects (*.abproject)|*.abproject", FileName = (l.Count == 1 ? l[0].Name : "AB projects " + DateTime.Now.ToString("yyyy-MM-dd")) + ".abproject" })
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                file = d.FileName;
+            }
+            string tmp = Path.Combine(Path.GetTempPath(), "ABExport_" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                foreach (var r in l) Copy(r.Dir, Path.Combine(tmp, Path.GetFileName(r.Dir)));
+                if (File.Exists(file)) File.Delete(file);
+                ZipFile.CreateFromDirectory(tmp, file);
+                _msg.Text = $"✓ {l.Count} project(s) exported: {Path.GetFileName(file)}";
+            }
+            catch (Exception ex) { _msg.Text = "✗ Export: " + ex.Message; }
+            finally { try { Directory.Delete(tmp, true); } catch { } }
+        }
+
+        private void ImportKept()
+        {
+            string file;
+            using (var d = new OpenFileDialog { Filter = "AB Bridges projects (*.abproject)|*.abproject" })
+            {
+                if (d.ShowDialog(this) != DialogResult.OK) return;
+                file = d.FileName;
+            }
+            string tmp = Path.Combine(Path.GetTempPath(), "ABImport_" + Guid.NewGuid().ToString("N"));
+            int n = 0, skipped = 0;
+            string last = null;
+            try
+            {
+                ZipFile.ExtractToDirectory(file, tmp);
+                foreach (string dir in Directory.GetDirectories(tmp).Where(x => File.Exists(Path.Combine(x, "recipe.txt"))))
+                {
+                    string target = Path.Combine(ProjectLibrary.Root, Path.GetFileName(dir));
+                    string name = File.ReadLines(Path.Combine(dir, "recipe.txt")).FirstOrDefault(x => x.StartsWith("#NAME\t", StringComparison.Ordinal))?.Substring(6) ?? Path.GetFileName(dir);
+                    if (Directory.Exists(target))
+                    {
+                        var ans = MessageBox.Show(this, $"\"{name}\" is already in the list.\n\nReplace it with the imported one?", "Import", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+                        if (ans == DialogResult.Cancel) break;
+                        if (ans == DialogResult.No) { skipped++; continue; }
+                        Directory.Delete(target, true);
+                    }
+                    Copy(dir, target);
+                    n++; last = target;
+                }
+                Fill(last);
+                _msg.Text = $"✓ {n} project(s) imported" + (skipped > 0 ? $", {skipped} kept as they were" : "") + ".";
+            }
+            catch (Exception ex) { _msg.Text = "✗ Import: " + ex.Message; }
+            finally { try { Directory.Delete(tmp, true); } catch { } }
+        }
+
+        private void DeleteKept()
+        {
+            var l = Picked();
+            if (l.Count == 0) { _msg.Text = "Check the project(s) to delete."; return; }
+            if (MessageBox.Show(this, $"Delete from the list:\n\n{string.Join("\n", l.Select(r => r.Name))}\n\nOnly what AB Bridges kept on this computer goes - the project files are not touched.",
+                                "Delete", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            int n = 0;
+            foreach (var r in l) { try { Directory.Delete(r.Dir, true); n++; } catch { } }
+            Fill();
+            _msg.Text = $"✓ {n} project(s) deleted from the list.";
+        }
+
+        private static void Copy(string from, string to)
+        {
+            Directory.CreateDirectory(to);
+            foreach (string f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)), true);
+            foreach (string d in Directory.GetDirectories(from)) Copy(d, Path.Combine(to, Path.GetFileName(d)));
         }
 
         private void ShowSel()
