@@ -1,4 +1,5 @@
 // AB Bridges - commands, start-up and the "AB Bridges" ribbon tab
+//   panel "AB Bridges"     : About + Settings (ABABOUT)
 //   panel "Bridge Data"    : Extract Data  (ABBRIDGES), Export Base Point (ABBASEPOINT)
 //   panel "Drafting Tools" : PL. Start     (PLSTART)
 
@@ -34,6 +35,14 @@ namespace ABBridges
             {
                 doc.Editor.WriteMessage("\nAB Bridges failed: " + ex.Message);
             }
+        }
+
+        // the logo button: About + Settings
+        [CommandMethod("ABABOUT", CommandFlags.Modal)]
+        public void About()
+        {
+            try { using (var f = new AboutForm()) AcApp.ShowModalDialog(f); }
+            catch (System.Exception ex) { AcCoreApp.DocumentManager.MdiActiveDocument?.Editor.WriteMessage("\nAB Bridges: " + ex.Message); }
         }
 
         // old names still work
@@ -97,6 +106,12 @@ namespace ABBridges
 
             var tab = new RibbonTab { Title = "AB Bridges", Id = TabId };
             ribbon.Tabs.Add(tab);
+
+            var about = new RibbonPanelSource { Title = "AB Bridges" };
+            tab.Panels.Add(new RibbonPanel { Source = about });
+            about.Items.Add(Button("About", "_ABABOUT ", "AB_logo_256.png",
+                "AB Bridges",
+                "Created by " + Brand.Author + " (" + Brand.Email + "). Settings: Dark / Light for every AB Bridges window in Civil 3D."));
 
             var data = new RibbonPanelSource { Title = "Bridge Data" };
             tab.Panels.Add(new RibbonPanel { Source = data });

@@ -103,13 +103,11 @@ namespace ABBridgesRevit
             var sub = new Label { Text = page, ForeColor = Brand.Navy, BackColor = Color.White, Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true,
                                   Padding = new Padding(9, 5, 9, 5), Location = new Point(150, 9) };
             var by = new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(143, 163, 189), Font = new Font("Segoe UI", 8.5f), AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right };
-            var dark = new DarkSwitch { Anchor = AnchorStyles.Top | AnchorStyles.Right };
-            Controls.AddRange(new Control[] { pic, title, sub, by, dark });
+            Controls.AddRange(new Control[] { pic, title, sub, by });
             Layout += (s, e) =>
             {
                 sub.Left = title.Right + 18;
-                dark.Location = new Point(Width - dark.Width - 10, (Height - dark.Height) / 2);
-                by.Location = new Point(dark.Left - by.PreferredWidth - 10, (Height - by.PreferredHeight) / 2);
+                by.Location = new Point(Width - by.PreferredWidth - 14, (Height - by.PreferredHeight) / 2);
             };
         }
     }
@@ -122,7 +120,7 @@ namespace ABBridgesRevit
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(380, 210);
+            ClientSize = new Size(380, 268);
             BackColor = Color.White;
             Font = new Font("Segoe UI", 9f);
             Brand.SetIcon(this);
@@ -133,9 +131,14 @@ namespace ABBridgesRevit
             var mail = new LinkLabel { Text = Brand.Email, AutoSize = true, Location = new Point(20, 134), LinkColor = Brand.Accent };
             mail.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mailto:" + Brand.Email) { UseShellExecute = true }); } catch { } };
             Controls.Add(mail);
-            var ok = new Button { Text = "OK", Size = new Size(80, 28), Location = new Point(280, 168), DialogResult = DialogResult.OK, BackColor = Brand.Accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+            // Settings: the look of every AB Bridges window in Revit (kept)
+            Controls.Add(new Label { BackColor = Color.FromArgb(220, 224, 230), Location = new Point(20, 166), Size = new Size(340, 1) });
+            Controls.Add(new Label { Text = "Settings", ForeColor = Brand.Navy, Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 174) });
+            Controls.Add(DarkMode.ThemeRow(20, 198));
+            var ok = new Button { Text = "OK", Size = new Size(80, 28), Location = new Point(280, 228), DialogResult = DialogResult.OK, BackColor = Brand.Accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
             Controls.Add(ok);
             AcceptButton = CancelButton = ok;
+            DarkMode.Apply(this);
         }
     }
 

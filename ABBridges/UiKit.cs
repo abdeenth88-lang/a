@@ -57,6 +57,36 @@ namespace ABBridges
         }
     }
 
+    // the logo button of the ribbon: who made it, and Settings (Dark / Light for every AB Bridges window in Civil 3D, kept)
+    internal sealed class AboutForm : Form
+    {
+        public AboutForm()
+        {
+            Text = "About AB Bridges";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            ClientSize = new Size(380, 268);
+            BackColor = Color.White;
+            Font = new Font("Segoe UI", 9f);
+            Controls.Add(new PictureBox { Image = Brand.Logo(72), Size = new Size(72, 72), Location = new Point(20, 20), SizeMode = PictureBoxSizeMode.Zoom });
+            Controls.Add(new Label { Text = "AB Bridges", Font = new Font("Segoe UI Semibold", 16f), ForeColor = Color.FromArgb(31, 58, 95), AutoSize = true, Location = new Point(106, 22) });
+            Controls.Add(new Label { Text = "for Civil 3D   ·   version " + Brand.Version, ForeColor = Color.DimGray, AutoSize = true, Location = new Point(108, 56) });
+            Controls.Add(new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(31, 58, 95), Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 112) });
+            var mail = new LinkLabel { Text = Brand.Email, AutoSize = true, Location = new Point(20, 134) };
+            mail.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mailto:" + Brand.Email) { UseShellExecute = true }); } catch { } };
+            Controls.Add(mail);
+            Controls.Add(new Label { BackColor = Color.FromArgb(220, 224, 230), Location = new Point(20, 166), Size = new Size(340, 1) });
+            Controls.Add(new Label { Text = "Settings", ForeColor = Color.FromArgb(31, 58, 95), Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 174) });
+            Controls.Add(DarkMode.ThemeRow(20, 198));
+            var ok = new Button { Text = "OK", Size = new Size(80, 28), Location = new Point(280, 228), DialogResult = DialogResult.OK };
+            Controls.Add(ok);
+            AcceptButton = CancelButton = ok;
+            try { Brand.SetIcon(this); } catch { }
+            DarkMode.Apply(this);
+        }
+    }
+
     // logo, window icon and the header bar (logo + "AB Bridges" + page, "Created by ..." on the right)
     internal static class Brand
     {
@@ -117,13 +147,11 @@ namespace ABBridges
             var title = new Label { Text = "AB Bridges", ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(48, 11) };
             var sub = new Label { Text = page, ForeColor = Color.FromArgb(175, 192, 214), Font = new Font("Segoe UI", 9f), AutoSize = true, Location = new Point(150, 16) };
             var by = new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(143, 163, 189), Font = new Font("Segoe UI", 8.5f), AutoSize = true };
-            var dark = new DarkSwitch();
-            Controls.AddRange(new Control[] { pic, title, sub, by, dark });
+            Controls.AddRange(new Control[] { pic, title, sub, by });
             Layout += (s, e) =>
             {
                 sub.Left = title.Right + 6;
-                dark.Location = new Point(Width - dark.Width - 10, (Height - dark.Height) / 2);
-                by.Location = new Point(dark.Left - by.PreferredWidth - 10, (Height - by.PreferredHeight) / 2);
+                by.Location = new Point(Width - by.PreferredWidth - 14, (Height - by.PreferredHeight) / 2);
             };
         }
     }
@@ -246,7 +274,6 @@ namespace ABBridges
         private readonly List<Chip> _b = new List<Chip>();
         private readonly Label _by;
         private readonly Label _title;
-        private readonly DarkSwitch _dark;
         public event Action<int> PageClicked;
 
         public NavBar(params string[] pages)
@@ -267,8 +294,6 @@ namespace ABBridges
             }
             _by = new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(143, 163, 189), Font = new Font("Segoe UI", 8.5f), AutoSize = true };
             Controls.Add(_by);
-            _dark = new DarkSwitch();
-            Controls.Add(_dark);
             Resize += (s, e) => Lay();
             Lay();
         }
@@ -277,8 +302,7 @@ namespace ABBridges
         {
             int x = _title.Right + 18;
             foreach (Chip c in _b) { c.SetBounds(x, 9, c.Preferred(), 30); x += c.Width + 6; }
-            _dark.Location = new Point(Width - _dark.Width - 10, (Height - _dark.Height) / 2);
-            _by.Location = new Point(_dark.Left - _by.PreferredWidth - 10, (Height - _by.PreferredHeight) / 2);
+            _by.Location = new Point(Width - _by.PreferredWidth - 14, (Height - _by.PreferredHeight) / 2);
             _by.Visible = _by.Left > x + 10;            // hidden when the window is too narrow
         }
 

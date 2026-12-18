@@ -14,6 +14,7 @@ namespace ABExportRevit
     internal static class Brand
     {
         public const string Author = "Abdein Badawi";
+        public const string Email = "Abdeenth88@gmail.com";
         public static readonly Color Navy = Color.FromArgb(31, 58, 95);
         public static readonly Color Accent = Color.FromArgb(232, 121, 43);
 
@@ -147,9 +148,6 @@ namespace ABExportRevit
             var tl = new Label { Text = title, ForeColor = Color.FromArgb(175, 192, 214), Font = new Font("Segoe UI", 9f), AutoSize = true, Location = new Point(tx, 17), BackColor = Color.Transparent };
             Controls.Add(tl);
             _chipX = tx + TextRenderer.MeasureText(title ?? "", tl.Font).Width + 24;
-            var dark = new DarkSwitch();
-            Controls.Add(dark);
-            Layout += (s, e) => dark.Location = new Point(Width - dark.Width - 10, (Height - dark.Height) / 2);
             MouseClick += (s, e) => { for (int i = 0; i < _chips.Count; i++) if (_chips[i].r.Contains(e.Location)) PageClicked?.Invoke(i); };
         }
 
@@ -181,4 +179,34 @@ namespace ABExportRevit
         }
     }
 
+
+    // the logo button of the AB EXPORT tab: who made it, and Settings (Dark / Light, the same as AB Bridges in Revit)
+    internal sealed class AboutForm : Form
+    {
+        public AboutForm()
+        {
+            Text = "About AB EXPORT";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            ClientSize = new Size(380, 268);
+            BackColor = Color.White;
+            Font = new Font("Segoe UI", 9f);
+            Brand.SetIcon(this);
+            Controls.Add(new PictureBox { Image = Brand.Logo(72), Size = new Size(72, 72), Location = new Point(20, 20), SizeMode = PictureBoxSizeMode.Zoom });
+            Controls.Add(new Label { Text = "AB EXPORT", Font = new Font("Segoe UI Semibold", 16f), ForeColor = Brand.Navy, AutoSize = true, Location = new Point(106, 22) });
+            Controls.Add(new Label { Text = "for Revit   ·   PDF · DWG · DGN · IFC", ForeColor = Color.DimGray, AutoSize = true, Location = new Point(108, 56) });
+            Controls.Add(new Label { Text = "Created by " + Brand.Author, ForeColor = Brand.Navy, Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 112) });
+            var mail = new LinkLabel { Text = Brand.Email, AutoSize = true, Location = new Point(20, 134), LinkColor = Brand.Accent };
+            mail.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mailto:" + Brand.Email) { UseShellExecute = true }); } catch { } };
+            Controls.Add(mail);
+            Controls.Add(new Label { BackColor = Color.FromArgb(220, 224, 230), Location = new Point(20, 166), Size = new Size(340, 1) });
+            Controls.Add(new Label { Text = "Settings", ForeColor = Brand.Navy, Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 174) });
+            Controls.Add(DarkMode.ThemeRow(20, 198));
+            var ok = new Button { Text = "OK", Size = new Size(80, 28), Location = new Point(280, 228), DialogResult = DialogResult.OK, BackColor = Brand.Accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+            Controls.Add(ok);
+            AcceptButton = CancelButton = ok;
+            DarkMode.Apply(this);
+        }
+    }
 }

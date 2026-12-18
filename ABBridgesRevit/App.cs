@@ -31,7 +31,7 @@ namespace ABBridgesRevit
                 if (about.GetItems().Count == 0)
                     about.AddItem(new PushButtonData("AB_About", "About", asm, typeof(AboutCommand).FullName)
                     {
-                        ToolTip = "AB Bridges for Revit 2025 - created by " + Brand.Author + " (" + Brand.Email + ").",
+                        ToolTip = "AB Bridges for Revit 2025 - created by " + Brand.Author + " (" + Brand.Email + "). Settings: Dark / Light for every AB Bridges window.",
                         LargeImage = Icon("AB_logo_256.png", 32), Image = Icon("AB_logo_256.png", 16)
                     });
                 RibbonPanel civil = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Civil Link") ?? app.CreateRibbonPanel(Tab, "Civil Link");

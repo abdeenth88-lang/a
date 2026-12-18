@@ -23,6 +23,14 @@ namespace ABExportRevit
             try
             {
                 try { app.CreateRibbonTab(Tab); } catch { }
+                // the logo: About + Settings (only the AB EXPORT tab; inside AB Bridges its own logo does it)
+                RibbonPanel about = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "AB EXPORT") ?? app.CreateRibbonPanel(Tab, "AB EXPORT");
+                if (about.GetItems().Count == 0)
+                    about.AddItem(new PushButtonData("ABE_About", "About", Assembly.GetExecutingAssembly().Location, typeof(AboutExportCommand).FullName)
+                    {
+                        ToolTip = "AB EXPORT - created by " + Brand.Author + " (" + Brand.Email + "). Settings: Dark / Light for every AB EXPORT window.",
+                        LargeImage = ExportRibbon.Picture(Brand.Logo(32)), Image = ExportRibbon.Picture(Brand.Logo(16))
+                    });
                 RibbonPanel panel = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Export") ?? app.CreateRibbonPanel(Tab, "Export");
                 ExportRibbon.Add(panel);
             }
@@ -61,6 +69,22 @@ namespace ABExportRevit
             });
         }
 
+        // a picture (the logo) for the ribbon
+        internal static BitmapSource Picture(Bitmap bmp)
+        {
+            if (bmp == null) return null;
+            using (bmp)
+            using (var ms = new MemoryStream())
+            {
+                bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+                ms.Position = 0;
+                var bi = new BitmapImage();
+                bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.StreamSource = ms; bi.EndInit();
+                bi.Freeze();
+                return bi;
+            }
+        }
+
         // a small drawn icon: a page with "PDF" / "DWG"
         private static BitmapSource Icon(int size, string label, Color band)
         {
@@ -90,6 +114,16 @@ namespace ABExportRevit
                     return bi;
                 }
             }
+        }
+    }
+
+    [Transaction(TransactionMode.ReadOnly)]
+    public class AboutExportCommand : IExternalCommand
+    {
+        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
+        {
+            using (var f = new AboutForm()) f.ShowDialog();
+            return Result.Succeeded;
         }
     }
 

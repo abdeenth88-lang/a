@@ -263,7 +263,6 @@ namespace ABBridges
                 BridgeForm.LinkBp = Get(req, "bp");
                 BridgeForm.LinkBack = false;
                 BridgeForm.LinkBounds = ParseBounds(Get(req, "bounds"), out bool max); BridgeForm.LinkMax = max;
-                if (req.ContainsKey("dark")) DarkMode.Set(Get(req, "dark") == "1");   // the dialog over Revit as dark / light as Revit
                 try
                 {
                     using (var form = new BridgeForm(doc))

@@ -677,7 +677,6 @@ namespace ABBridgesRevit
             string report = "";
             if (excel != "") rec.OpenExcel = Civil.Get(res, "open") == "1";
             if (res.ContainsKey("bp")) rec.BasePoint = Civil.Get(res, "bp");
-            if (res.ContainsKey("dark")) DarkMode.Set(Civil.Get(res, "dark") == "1");   // light / dark changed over Revit stays
             {
                 string[] bf = Civil.Get(res, "bounds").Split('|');
                 if (bf.Length >= 4 && int.TryParse(bf[0], out int bx) && int.TryParse(bf[1], out int by) && int.TryParse(bf[2], out int bw) && int.TryParse(bf[3], out int bh) && bw > 200)

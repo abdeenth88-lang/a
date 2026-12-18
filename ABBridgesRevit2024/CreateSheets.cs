@@ -82,9 +82,6 @@ namespace ABBridgesRevit
             var tl = new Label { Text = title, ForeColor = Color.FromArgb(175, 192, 214), Font = new Font("Segoe UI", 9f), AutoSize = true, Location = new Point(tx, 17), BackColor = Color.Transparent };
             Controls.Add(tl);
             _chipX = tx + TextRenderer.MeasureText(title ?? "", tl.Font).Width + 24;
-            var dark = new DarkSwitch();
-            Controls.Add(dark);
-            Layout += (s, e) => dark.Location = new Point(Width - dark.Width - 10, (Height - dark.Height) / 2);
             MouseClick += (s, e) => { for (int i = 0; i < _chips.Count; i++) if (_chips[i].r.Contains(e.Location)) PageClicked?.Invoke(i); };
         }
 

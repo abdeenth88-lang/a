@@ -1,5 +1,5 @@
-// AB Bridges - dark mode for every AB Bridges window (Civil 3D and Revit share the choice).
-// The choice is kept in %LOCALAPPDATA%\ABBridges\theme.txt until it is changed again (toggle at the top right).
+// AB Bridges - dark mode for every AB Bridges window (Revit and Civil 3D each keep their own choice).
+// The choice is made in About > Settings and kept in %LOCALAPPDATA%\ABBridges\theme_<Revit|Civil>.txt (each program its own).
 // Apply(form) swaps the colours of the standard controls (light <-> dark pairs); the custom drawn controls read Dark.
 
 using System;
@@ -14,13 +14,64 @@ namespace ABBridgesRevit
     internal static class DarkMode
     {
         private static bool? _dark;
+        private static bool _temp;
         private static DateTime _stamp = DateTime.MinValue;
-        private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ABBridges", "theme.txt");
+        private static int _checked;
 
-        // dark when the program starts; a change (light / dark) holds for every window until the program is closed
-        public static bool Dark => _dark ?? true;
+        // each program keeps its own choice (About > Settings): Revit (AB Bridges and AB EXPORT) / Civil 3D
+        public static string Scope = "Revit";
+        private static string FilePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ABBridges", "theme_" + Scope + ".txt");
 
-        public static void Set(bool dark) { _dark = dark; }
+        // dark unless Light is chosen in Settings; read again when the file changes (another add-in of the same program)
+        public static bool Dark { get { Refresh(); return _dark ?? true; } }
+
+        private static void Refresh()
+        {
+            if (_temp) return;
+            int now = Environment.TickCount;
+            if (_dark.HasValue && unchecked(now - _checked) < 1000) return;
+            _checked = now;
+            try
+            {
+                if (File.Exists(FilePath))
+                {
+                    DateTime t = File.GetLastWriteTimeUtc(FilePath);
+                    if (t != _stamp || !_dark.HasValue) { _stamp = t; _dark = File.ReadAllText(FilePath).Trim() != "light"; }
+                }
+                else if (!_dark.HasValue) _dark = true;
+            }
+            catch { if (!_dark.HasValue) _dark = true; }
+        }
+
+        // for this session only (a dialog shown over the other program takes its look)
+        public static void Set(bool dark) { _dark = dark; _temp = true; }
+
+        // the setting: kept for this program, and every open window changes now
+        public static void Save(bool dark)
+        {
+            _dark = dark; _temp = false;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
+                File.WriteAllText(FilePath, dark ? "dark" : "light");
+                _stamp = File.GetLastWriteTimeUtc(FilePath);
+            }
+            catch { }
+            foreach (Form f in Application.OpenForms) Apply(f);
+        }
+
+        // Settings > Theme: Dark / Light (for the About window)
+        public static Control ThemeRow(int x, int y)
+        {
+            var p = new Panel { Location = new Point(x, y), Size = new Size(300, 28), BackColor = Color.Transparent };
+            p.Controls.Add(new Label { Text = "Theme", Location = new Point(0, 5), AutoSize = true });
+            var d = new RadioButton { Text = "Dark", Location = new Point(70, 3), AutoSize = true, Checked = Dark };
+            var l = new RadioButton { Text = "Light", Location = new Point(140, 3), AutoSize = true, Checked = !Dark };
+            d.CheckedChanged += (s, e) => { if (d.Checked && !Dark) Save(true); };
+            l.CheckedChanged += (s, e) => { if (l.Checked && Dark) Save(false); };
+            p.Controls.Add(d); p.Controls.Add(l);
+            return p;
+        }
 
         // the dark palette
         public static readonly Color DPage = Color.FromArgb(21, 28, 38), DCard = Color.FromArgb(28, 37, 49), DInput = Color.FromArgb(34, 45, 58),
