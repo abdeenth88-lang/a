@@ -47,7 +47,7 @@ namespace ABBridgesRevit
                 RibbonPanel sheets = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Sheets") ?? app.CreateRibbonPanel(Tab, "Sheets");
                 sheets.AddItem(new PushButtonData("AB_CreateSheets", "Create\nSheets", asm, typeof(CreateSheetsCommand).FullName)
                 {
-                    ToolTip = "Sections of the deck at every axis (diaphragm, support, side view, typical) with their view templates, placed on the sheet \"Deck Sections Dimensional Details\".",
+                    ToolTip = "General Arrangement (plan, profile, sections, chainage table), Foundation Layout (foundation and piles plans with N / E) and the Deck Sections (diaphragm, support, side view, typical), each on its sheet.",
                     LargeImage = Icon("icon_SH.png", 32), Image = Icon("icon_SH.png", 16)
                 });
                 excel.AddItem(new PushButtonData("AB_ImportExcel", "Import\nExcel", asm, typeof(ImportExcelCommand).FullName)
@@ -96,6 +96,10 @@ namespace ABBridgesRevit
                     LargeImage = Icon("icon_PD.png", 32),
                     Image = Icon("icon_PD.png", 16)
                 });
+
+                // Export: the AB EXPORT tools (PDF Print, Export CAD / DGN / IFC), the same as the standalone AB EXPORT
+                RibbonPanel export = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Export") ?? app.CreateRibbonPanel(Tab, "Export");
+                try { ABExportRevit.ExportRibbon.Add(export); } catch { }
             }
             catch { }
             return Result.Succeeded;

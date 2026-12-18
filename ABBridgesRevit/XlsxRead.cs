@@ -21,6 +21,12 @@ namespace ABBridgesRevit
         public double Sta = double.NaN;            // station (m), column 5
     }
 
+    internal sealed class ProfileRow
+    {
+        public int No; public string Remark, Type, Chainage;
+        public double Sta, X, Y, Pgl = double.NaN, Fgl = double.NaN;     // m; PGL = design surface on the alignment, FGL = NGL
+    }
+
     internal sealed class ParamColumn
     {
         public string Header;   // e.g. "Th_w (m)"
@@ -80,6 +86,25 @@ namespace ABBridgesRevit
         public Dictionary<int, StationRow> Stations = new Dictionary<int, StationRow>();
         public List<FamilyGroup> Groups = new List<FamilyGroup>();
         public List<(string road, double sta, double z)> Roads = new List<(string, double, double)>();   // roads under the bridge (FRL)
+        // the Profile sheet: every station on the alignment (PGL = design surface, FGL = NGL); for General Arrangement
+        public List<ProfileRow> Profile = new List<ProfileRow>();
+        // the Info sheet: the span lengths (centerline, axis to axis), in order
+        public List<(string name, double length)> SpanLengths = new List<(string, double)>();
+
+        // the deck depth at a station: the "Depth" parameter of the deck family (Parameters sheet); NaN when there is none
+        public double DepthAt(int no)
+        {
+            foreach (FamilyGroup fg in Groups.Where(x => x.IsDeckKind).Concat(Groups))
+            {
+                ParamColumn pc = fg.Params.FirstOrDefault(c => c.Name.Trim().Equals("Depth", StringComparison.OrdinalIgnoreCase))
+                              ?? fg.Params.FirstOrDefault(c => c.Name.IndexOf("Depth", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (pc == null) continue;
+                if (fg.Values.TryGetValue(no, out var vals) && vals.TryGetValue(pc.Name, out string t)
+                    && double.TryParse(t, NumberStyles.Float, CI, out double d)) return d;
+                return double.NaN;
+            }
+            return double.NaN;
+        }
 
         private static readonly XNamespace M = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -112,6 +137,10 @@ namespace ABBridgesRevit
                 if (ps != null) bx.ReadGroups(ps);
                 Grid sub = ReadSheet(zip, "Substructure", shared);
                 if (sub != null) bx.ReadAxes(sub);
+                Grid pro = ReadSheet(zip, "Profile", shared);
+                if (pro != null) bx.ReadProfile(pro);
+                Grid info = ReadSheet(zip, "Info", shared);
+                if (info != null) bx.ReadSpans(info);
             }
             return bx;
         }
@@ -225,6 +254,41 @@ namespace ABBridgesRevit
                 if (!double.IsNaN(off)) into.Add((k, off, z));
             }
             Axes.RemoveAll(x => string.IsNullOrEmpty(x.Name) || double.IsNaN(x.X) || double.IsNaN(x.Y));
+        }
+
+        // ---------------------------------------------------------------- Profile / Info (General Arrangement)
+
+        private void ReadProfile(Grid g)
+        {
+            int h = -1;
+            for (int r = 1; r <= g.MaxRow; r++)
+                if (g.T(r, 1).Trim() == "No" && g.T(r, 2).Trim() == "Remark") { h = r; break; }
+            if (h < 0) return;
+            for (int r = h + 1; r <= g.MaxRow; r++)
+            {
+                double sta = g.N(r, 5);
+                if (double.IsNaN(sta)) { if (g.T(r, 1).Trim() == "") break; continue; }
+                Profile.Add(new ProfileRow
+                {
+                    No = (int)Math.Round(g.N(r, 1)), Remark = g.T(r, 2).Trim(), Type = g.T(r, 3).Trim(), Chainage = g.T(r, 4).Trim(),
+                    Sta = sta, X = g.N(r, 6), Y = g.N(r, 7), Pgl = g.N(r, 8), Fgl = g.N(r, 10)
+                });
+            }
+        }
+
+        private void ReadSpans(Grid g)
+        {
+            int h = -1;
+            for (int r = 1; r <= g.MaxRow; r++)
+                if (g.T(r, 1).Trim().Equals("SPAN LENGTHS", StringComparison.OrdinalIgnoreCase)) { h = r; break; }
+            if (h < 0) return;
+            for (int r = h + 2; r <= g.MaxRow; r++)
+            {
+                string n = g.T(r, 1).Trim();
+                double len = g.N(r, 2);
+                if (n == "" || double.IsNaN(len)) break;
+                SpanLengths.Add((n, len));
+            }
         }
 
         // ---------------------------------------------------------------- Parameters

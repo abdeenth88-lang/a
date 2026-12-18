@@ -15,19 +15,23 @@
     <UseWindowsForms>true</UseWindowsForms>
     <UseWPF>true</UseWPF>
     <EnableDynamicLoading>true</EnableDynamicLoading>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
     <AssemblyName>ABBridgesRevit</AssemblyName>
     <RootNamespace>ABBridgesRevit</RootNamespace>
     <Version>1.0.0</Version>
     <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
     <RevitVersion>2025</RevitVersion>
     <RevitPath>C:\Program Files\Autodesk\Revit $(RevitVersion)</RevitPath>
-    <NoWarn>$(NoWarn);MSB3277;CA1416</NoWarn>
+    <NoWarn>$(NoWarn);MSB3277;CA1416;CS0618</NoWarn>
     <AddinDir>$(APPDATA)\Autodesk\Revit\Addins\$(RevitVersion)</AddinDir>
   </PropertyGroup>
 
   <ItemGroup>
     <Reference Include="RevitAPI"><HintPath>$(RevitPath)\RevitAPI.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="RevitAPIUI"><HintPath>$(RevitPath)\RevitAPIUI.dll</HintPath><Private>false</Private></Reference>
+    <!-- the Export panel (AB EXPORT): PDF join and the page preview -->
+    <PackageReference Include="PDFsharp" Version="6.1.1" />
+    <PackageReference Include="Docnet.Core" Version="2.6.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -42,8 +46,14 @@
 
   <!-- install for Revit (close Revit before building) -->
   <Target Name="DeployAddin" AfterTargets="Build">
+    <!-- the AB EXPORT tools are in AB Bridges (panel "Export"): a standalone AB EXPORT is taken away, so they do not show twice -->
+    <Delete Files="$(AddinDir)\ABExport.addin;$(AddinDir)\ABPrint.addin" ContinueOnError="true" />
+    <RemoveDir Directories="$(AddinDir)\ABExport;$(AddinDir)\ABPrint" ContinueOnError="true" />
+    <ItemGroup><OutDlls Include="$(TargetDir)*.dll;$(TargetDir)$(TargetName).deps.json" /></ItemGroup>
     <Copy SourceFiles="ABBridges.addin" DestinationFolder="$(AddinDir)" ContinueOnError="true" />
-    <Copy SourceFiles="$(TargetPath);$(TargetDir)$(TargetName).deps.json" DestinationFolder="$(AddinDir)\ABBridges" ContinueOnError="true" />
+    <Copy SourceFiles="@(OutDlls)" DestinationFolder="$(AddinDir)\ABBridges" ContinueOnError="true" />
+    <ItemGroup><Pdfium Include="$(NuGetPackageRoot)docnet.core\2.6.0\runtimes\win-x64\native\pdfium.dll" /></ItemGroup>
+    <Copy SourceFiles="@(Pdfium)" DestinationFolder="$(AddinDir)\ABBridges" ContinueOnError="true" />
     <Copy SourceFiles="@(FamilyFiles)" DestinationFolder="$(AddinDir)\ABBridges\Families" ContinueOnError="true" />
     <Message Importance="high" Text="AB Bridges for Revit installed to $(AddinDir)" />
   </Target>

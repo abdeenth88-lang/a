@@ -23,34 +23,43 @@ namespace ABExportRevit
             try
             {
                 try { app.CreateRibbonTab(Tab); } catch { }
-                string asm = Assembly.GetExecutingAssembly().Location;
                 RibbonPanel panel = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Export") ?? app.CreateRibbonPanel(Tab, "Export");
-                panel.AddItem(new PushButtonData("ABE_PdfPrint", "PDF\nPrint", asm, typeof(PdfPrintCommand).FullName)
-                {
-                    ToolTip = "Sheets of every open project and PDF files from this computer, in the order you set, printed to one PDF (and/or one PDF per sheet).",
-                    LargeImage = Icon(32, "PDF", Color.FromArgb(232, 119, 34)), Image = Icon(16, "PDF", Color.FromArgb(232, 119, 34))
-                });
-                panel.AddItem(new PushButtonData("ABE_ExportCad", "Export\nCAD", asm, typeof(ExportCadCommand).FullName)
-                {
-                    ToolTip = "Sheets of every open project to DWG files (one file for each sheet, named by its bookmark), with the DWG export setups saved in Revit; DWG files from this computer are copied with them.",
-                    LargeImage = Icon(32, "DWG", Color.FromArgb(46, 125, 190)), Image = Icon(16, "DWG", Color.FromArgb(46, 125, 190))
-                });
-                panel.AddItem(new PushButtonData("ABE_ExportDgn", "Export\nDGN", asm, typeof(ExportDgnCommand).FullName)
-                {
-                    ToolTip = "Sheets of every open project to DGN files (one file for each sheet, named by its bookmark), with the DGN export setups saved in Revit; DGN files from this computer are copied with them.",
-                    LargeImage = Icon(32, "DGN", Color.FromArgb(46, 150, 90)), Image = Icon(16, "DGN", Color.FromArgb(46, 150, 90))
-                });
-                panel.AddItem(new PushButtonData("ABE_ExportIfc", "Export\nIFC", asm, typeof(ExportIfcCommand).FullName)
-                {
-                    ToolTip = "3D views of every open project to IFC files (one file for each view, named by the project or by what you type), in the IFC version you choose; IFC files from this computer are copied with them.",
-                    LargeImage = Icon(32, "IFC", Color.FromArgb(124, 82, 180)), Image = Icon(16, "IFC", Color.FromArgb(124, 82, 180))
-                });
+                ExportRibbon.Add(panel);
             }
             catch { }
             return Result.Succeeded;
         }
 
         public Result OnShutdown(UIControlledApplication app) => Result.Succeeded;
+    }
+
+    // the four buttons: the AB EXPORT tab, and the Export panel of AB Bridges
+    public static class ExportRibbon
+    {
+        public static void Add(RibbonPanel panel)
+        {
+            string asm = Assembly.GetExecutingAssembly().Location;
+            panel.AddItem(new PushButtonData("ABE_PdfPrint", "PDF\nPrint", asm, typeof(PdfPrintCommand).FullName)
+            {
+                ToolTip = "Sheets of every open project and PDF files from this computer, in the order you set, printed to one PDF (and/or one PDF per sheet).",
+                LargeImage = Icon(32, "PDF", Color.FromArgb(232, 119, 34)), Image = Icon(16, "PDF", Color.FromArgb(232, 119, 34))
+            });
+            panel.AddItem(new PushButtonData("ABE_ExportCad", "Export\nCAD", asm, typeof(ExportCadCommand).FullName)
+            {
+                ToolTip = "Sheets of every open project to DWG files (one file for each sheet, named by its bookmark), with the DWG export setups saved in Revit; DWG files from this computer are copied with them.",
+                LargeImage = Icon(32, "DWG", Color.FromArgb(46, 125, 190)), Image = Icon(16, "DWG", Color.FromArgb(46, 125, 190))
+            });
+            panel.AddItem(new PushButtonData("ABE_ExportDgn", "Export\nDGN", asm, typeof(ExportDgnCommand).FullName)
+            {
+                ToolTip = "Sheets of every open project to DGN files (one file for each sheet, named by its bookmark), with the DGN export setups saved in Revit; DGN files from this computer are copied with them.",
+                LargeImage = Icon(32, "DGN", Color.FromArgb(46, 150, 90)), Image = Icon(16, "DGN", Color.FromArgb(46, 150, 90))
+            });
+            panel.AddItem(new PushButtonData("ABE_ExportIfc", "Export\nIFC", asm, typeof(ExportIfcCommand).FullName)
+            {
+                ToolTip = "3D views of every open project to IFC files (one file for each view, named by the project or by what you type), in the IFC version you choose; IFC files from this computer are copied with them.",
+                LargeImage = Icon(32, "IFC", Color.FromArgb(124, 82, 180)), Image = Icon(16, "IFC", Color.FromArgb(124, 82, 180))
+            });
+        }
 
         // a small drawn icon: a page with "PDF" / "DWG"
         private static BitmapSource Icon(int size, string label, Color band)

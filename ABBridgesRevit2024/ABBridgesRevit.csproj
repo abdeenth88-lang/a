@@ -20,15 +20,19 @@
     <Version>1.0.0</Version>
     <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
     <RevitVersion>2024</RevitVersion>
-    <NoWarn>$(NoWarn);MSB3277;CA1416;NU1701</NoWarn>
+    <NoWarn>$(NoWarn);MSB3277;CA1416;NU1701;CS0618</NoWarn>
     <AddinDir>$(APPDATA)\Autodesk\Revit\Addins\$(RevitVersion)</AddinDir>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Nice3point.Revit.Api.RevitAPI" Version="2024.*" ExcludeAssets="runtime" />
     <PackageReference Include="Nice3point.Revit.Api.RevitAPIUI" Version="2024.*" ExcludeAssets="runtime" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <!-- the Export panel (AB EXPORT): PDF join and the page preview -->
+    <PackageReference Include="PDFsharp" Version="6.1.1" />
+    <PackageReference Include="Docnet.Core" Version="2.6.0" />
   </ItemGroup>
 
   <ItemGroup>
@@ -37,6 +41,9 @@
     <Reference Include="System.IO.Compression.FileSystem" />
     <Reference Include="System.Net.Http" />
     <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="PresentationCore" />
   </ItemGroup>
 
   <ItemGroup>
@@ -51,8 +58,14 @@
 
   <!-- install for Revit 2024 (close Revit before building) -->
   <Target Name="DeployAddin" AfterTargets="Build">
+    <!-- the AB EXPORT tools are in AB Bridges (panel "Export"): a standalone AB EXPORT is taken away, so they do not show twice -->
+    <Delete Files="$(AddinDir)\ABExport.addin;$(AddinDir)\ABPrint.addin" ContinueOnError="true" />
+    <RemoveDir Directories="$(AddinDir)\ABExport;$(AddinDir)\ABPrint" ContinueOnError="true" />
+    <ItemGroup><OutDlls Include="$(TargetDir)*.dll" /></ItemGroup>
     <Copy SourceFiles="ABBridges.addin" DestinationFolder="$(AddinDir)" ContinueOnError="true" />
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(AddinDir)\ABBridges" ContinueOnError="true" />
+    <Copy SourceFiles="@(OutDlls)" DestinationFolder="$(AddinDir)\ABBridges" ContinueOnError="true" />
+    <ItemGroup><Pdfium Include="$(NuGetPackageRoot)docnet.core\2.6.0\runtimes\win-x64\native\pdfium.dll" /></ItemGroup>
+    <Copy SourceFiles="@(Pdfium)" DestinationFolder="$(AddinDir)\ABBridges" ContinueOnError="true" />
     <Copy SourceFiles="@(FamilyFiles)" DestinationFolder="$(AddinDir)\ABBridges\Families" ContinueOnError="true" />
     <Message Importance="high" Text="AB Bridges for Revit 2024 installed to $(AddinDir)" />
   </Target>

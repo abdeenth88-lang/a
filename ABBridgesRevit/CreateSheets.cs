@@ -56,6 +56,8 @@ namespace ABBridgesRevit
         public string ViewTemplate = SheetsForm.VtDefault;
         public List<AxisItem> Axes = new List<AxisItem>();
         public SecItem Typical;
+        public bool DsOn = true;              // the Deck Sections sheet
+        public GaSettings Ga; public FlSettings Fl;
     }
 
     // ================================================================ header with the pages (same look as the Civil dialog)
@@ -114,7 +116,7 @@ namespace ABBridgesRevit
     }
 
     // ================================================================ the dialog
-    internal sealed class SheetsForm : Form
+    internal sealed partial class SheetsForm : Form
     {
         private readonly Document _doc;
         private readonly PagesHeader _head;
@@ -131,10 +133,12 @@ namespace ABBridgesRevit
         public SheetsSettings Result;
         private BridgeExcel _bx;
         private readonly List<AxisItem> _axes = new List<AxisItem>();
-        private static readonly string[] PageNames = { "Deck Sections Dimensions" };
+        private static readonly string[] PageNames = { "General Arrangement", "Foundation Layout", "Deck Sections Dimensions" };
+        private readonly Dictionary<string, string> _map;
         private const string OtherExcel = "Other Excel file…";
         public const string VtDefault = "AB - default per kind", VtNone = "<None>";
         private readonly ComboBox _cbVt;
+        private readonly CheckBox _dsOn;
         private string _otherPath;
         private readonly Panel _prevPanel;
         private readonly SheetsPreviewBox _prev;
@@ -143,7 +147,7 @@ namespace ABBridgesRevit
 
         public SheetsForm(Document doc, List<string> titleBlocks, string tbDefault, Dictionary<string, string> map)
         {
-            _doc = doc;
+            _doc = doc; _map = map;
             Text = "AB Bridges - Create Sheets";
             StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(900, 680); MinimumSize = new Size(760, 560);
             Font = LinkTheme.Body; BackColor = LinkTheme.Page;
@@ -152,43 +156,49 @@ namespace ABBridgesRevit
             _head = new PagesHeader("Create Sheets", PageNames);
             _head.PageClicked += i => ShowPage(i);
 
-            // ---- page 1: Deck Sections Dimensions
-            var p1 = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 10, 12, 6), BackColor = LinkTheme.Page };
-            var top = new Panel { Dock = DockStyle.Top, Height = 150, BackColor = LinkTheme.Page };
-            top.Controls.Add(LinkTheme.Lbl("Bridge", 0, 4, 90));
-            _cbBridge = new ComboBox { Location = new Point(96, 4), Size = new Size(250, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
+            // ---- the bridge and the title block: for all the sheets
+            var shared = new Panel { Dock = DockStyle.Top, Height = 44, BackColor = LinkTheme.Page, Padding = new Padding(12, 0, 12, 0) };
+            var top0 = new Panel { Dock = DockStyle.Fill, BackColor = LinkTheme.Page };
+            shared.Controls.Add(top0);
+            top0.Controls.Add(LinkTheme.Lbl("Bridge", 0, 8, 90));
+            _cbBridge = new ComboBox { Location = new Point(96, 8), Size = new Size(250, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
             foreach (BridgeRec r in BridgeStore.All(doc)) _cbBridge.Items.Add(r.Name);
             _cbBridge.Items.Add(OtherExcel);
             _cbBridge.SelectedIndexChanged += (s, e) => LoadBridge();
-            top.Controls.Add(_cbBridge);
-            top.Controls.Add(LinkTheme.Lbl("Title block", 366, 4, 90));
-            _cbTb = new ComboBox { Location = new Point(460, 4), Size = new Size(400, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
+            top0.Controls.Add(_cbBridge);
+            top0.Controls.Add(LinkTheme.Lbl("Title block", 366, 8, 90));
+            _cbTb = new ComboBox { Location = new Point(460, 8), Size = new Size(400, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
             foreach (string t in titleBlocks) _cbTb.Items.Add(t);
             int ti = titleBlocks.IndexOf(tbDefault);
             if (_cbTb.Items.Count > 0) _cbTb.SelectedIndex = ti >= 0 ? ti : 0;
-            top.Controls.Add(_cbTb);
+            top0.Controls.Add(_cbTb);
 
-            top.Controls.Add(LinkTheme.Lbl("Sheet", 0, 40, 90));
-            _tbSheet = new TextBox { Location = new Point(96, 40), Size = new Size(400, 26), Font = LinkTheme.Body, Text = Get(map, "SHEETS|NAME", "Deck Sections Dimensional Details") };
+            // ---- page 3: Deck Sections Dimensions
+            var p1 = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 10, 12, 6), BackColor = LinkTheme.Page };
+            var top = new Panel { Dock = DockStyle.Top, Height = 114, BackColor = LinkTheme.Page };
+            top.Controls.Add(LinkTheme.Lbl("Sheet", 0, 4, 90));
+            _tbSheet = new TextBox { Location = new Point(96, 4), Size = new Size(400, 26), Font = LinkTheme.Body, Text = Get(map, "SHEETS|NAME", "Deck Sections Dimensional Details") };
             top.Controls.Add(_tbSheet);
-            top.Controls.Add(LinkTheme.Lbl("Scale", 516, 40, 50));
-            _cbScale = new ComboBox { Location = new Point(570, 40), Size = new Size(90, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
+            top.Controls.Add(LinkTheme.Lbl("Scale", 516, 4, 50));
+            _cbScale = new ComboBox { Location = new Point(570, 4), Size = new Size(90, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
             foreach (int sc in new[] { 20, 25, 50, 75, 100, 150, 200 }) _cbScale.Items.Add("1 : " + sc);
             _cbScale.SelectedItem = "1 : " + Get(map, "SHEETS|SCALE", "50");
             if (_cbScale.SelectedIndex < 0) _cbScale.SelectedItem = "1 : 50";
             top.Controls.Add(_cbScale);
+            _dsOn = new CheckBox { Text = "Make this sheet", Checked = Get(map, "SHEETS|DSON", "1") == "1", Location = new Point(680, 8), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy };
+            top.Controls.Add(_dsOn);
 
-            top.Controls.Add(LinkTheme.Lbl("Above", 0, 76, 90));
-            _nAbove = Num(96, 76, Get(map, "SHEETS|ABOVE", "1.5"));
+            top.Controls.Add(LinkTheme.Lbl("Above", 0, 40, 90));
+            _nAbove = Num(96, 40, Get(map, "SHEETS|ABOVE", "1.5"));
             top.Controls.Add(_nAbove);
-            top.Controls.Add(LinkTheme.Lbl("Below", 186, 76, 90));
-            _nBelow = Num(280, 76, Get(map, "SHEETS|BELOW", "4.0"));
+            top.Controls.Add(LinkTheme.Lbl("Below", 186, 40, 90));
+            _nBelow = Num(280, 40, Get(map, "SHEETS|BELOW", "4.0"));
             top.Controls.Add(_nBelow);
-            top.Controls.Add(LinkTheme.Lbl("Side view: after D2 +", 372, 76, 170));
-            _nExtra = Num(546, 76, Get(map, "SHEETS|EXTRA", "1.0"));
+            top.Controls.Add(LinkTheme.Lbl("Side view: after D2 +", 372, 40, 170));
+            _nExtra = Num(546, 40, Get(map, "SHEETS|EXTRA", "1.0"));
             top.Controls.Add(_nExtra);
-            top.Controls.Add(LinkTheme.Lbl("Template", 0, 112, 95));
-            _cbVt = new ComboBox { Location = new Point(96, 112), Size = new Size(400, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
+            top.Controls.Add(LinkTheme.Lbl("Template", 0, 76, 95));
+            _cbVt = new ComboBox { Location = new Point(96, 76), Size = new Size(400, 26), DropDownStyle = ComboBoxStyle.DropDownList, Font = LinkTheme.Body };
             _cbVt.Items.Add(VtDefault); _cbVt.Items.Add(VtNone);
             foreach (string n in new FilteredElementCollector(doc).OfClass(typeof(View)).Cast<View>()
                          .Where(v => v.IsTemplate && v.ViewType == ViewType.Section).Select(v => v.Name).Distinct().OrderBy(n => n))
@@ -196,8 +206,8 @@ namespace ABBridgesRevit
             _cbVt.SelectedItem = Get(map, "SHEETS|VT", VtDefault);
             if (_cbVt.SelectedIndex < 0) _cbVt.SelectedIndex = 0;
             top.Controls.Add(_cbVt);
-            top.Controls.Add(new Label { Text = "applied to all the views", Location = new Point(504, 116), AutoSize = true, ForeColor = Color.DimGray });
-            top.Controls.Add(new Label { Text = "m  (heights of the cross sections; side views run D1 + D2 + this beyond the diaphragm)", Location = new Point(632, 80), AutoSize = true, ForeColor = Color.DimGray });
+            top.Controls.Add(new Label { Text = "applied to all the views", Location = new Point(504, 80), AutoSize = true, ForeColor = Color.DimGray });
+            top.Controls.Add(new Label { Text = "m  (heights of the cross sections; side views run D1 + D2 + this beyond the diaphragm)", Location = new Point(632, 44), AutoSize = true, ForeColor = Color.DimGray });
 
             var typ = new Panel { Dock = DockStyle.Bottom, Height = 34, BackColor = LinkTheme.Page };
             _chkTyp = new CheckBox { Text = "", Checked = Get(map, "SHEETS|TYP", "1") == "1", Location = new Point(4, 8), AutoSize = true };
@@ -209,7 +219,8 @@ namespace ABBridgesRevit
             _list = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = LinkTheme.Page, Padding = new Padding(0, 4, 0, 4) };
             _list.Resize += (s, e) => { foreach (Control c in _list.Controls) c.Width = Math.Max(300, _list.ClientSize.Width - 8); };
             p1.Controls.Add(_list); p1.Controls.Add(typ); p1.Controls.Add(top);
-            _pages = new[] { p1 };
+            Panel pGa = BuildGaPage(doc, map), pFl = BuildFlPage(doc, map);
+            _pages = new[] { pGa, pFl, p1 };
 
             // ---- footer
             var foot = new Panel { Dock = DockStyle.Bottom, Height = 46, BackColor = Color.White };
@@ -235,7 +246,7 @@ namespace ABBridgesRevit
             _chkTyp.CheckedChanged += (s, e) => _prev.Invalidate();
             CancelButton = close;
 
-            Controls.Add(p1); Controls.Add(_prevPanel); Controls.Add(foot); Controls.Add(_head);
+            Controls.Add(p1); Controls.Add(pFl); Controls.Add(pGa); Controls.Add(_prevPanel); Controls.Add(foot); Controls.Add(shared); Controls.Add(_head);
             ShowPage(0);
 
             string cur = BridgeStore.Current(doc);
@@ -259,7 +270,9 @@ namespace ABBridgesRevit
             for (int k = 0; k < _pages.Length; k++) _pages[k].Visible = k == i;
             _head.Active = i; _head.Invalidate();
             _bBack.Enabled = i > 0;
-            _bGo.Text = i == _pages.Length - 1 ? "Create sheet" : "Next  ›";
+            _bGo.Text = i == _pages.Length - 1 ? "Create sheets" : "Next  ›";
+            _bPrev.Visible = i == _pages.Length - 1;
+            if (i != _pages.Length - 1 && _prevPanel.Visible) TogglePreview();
         }
 
         private void TogglePreview()
@@ -307,7 +320,8 @@ namespace ABBridgesRevit
                 _axes.Add(a);
                 _list.Controls.Add(AxisBox(a, i == 0));
             }
-            _msg.Text = $"{ax.Count} axes  ·  {Path.GetFileName(x)}";
+            _msg.Text = $"{ax.Count} axes  ·  {Path.GetFileName(x)}" + (_bx.Profile.Count == 0 ? "  ·  no Profile sheet: make the Excel again for General Arrangement" : "");
+            FillGaAxes(_map);
             if (_prevPanel != null && _prevPanel.Visible)
             {
                 try { _prev.Geom = new SheetsGeom(_doc, _bx); } catch { }
@@ -351,7 +365,8 @@ namespace ABBridgesRevit
             if (_page < _pages.Length - 1) { ShowPage(_page + 1); return; }
             if (_bx == null) { MessageBox.Show(this, "Choose a bridge that has an Excel.", "AB Bridges"); return; }
             if (_cbTb.SelectedItem == null) { MessageBox.Show(this, "There is no title block in the project: load one first.", "AB Bridges"); return; }
-            if (!_axes.Any(a => a.On && a.Secs.Any(s => s.On)) && !_chkTyp.Checked) { MessageBox.Show(this, "Nothing is checked.", "AB Bridges"); return; }
+            if (!_gaOn.Checked && !_flOn.Checked && !_dsOn.Checked) { MessageBox.Show(this, "No sheet is checked (Make this sheet).", "AB Bridges"); return; }
+            if (_dsOn.Checked && !_axes.Any(a => a.On && a.Secs.Any(s => s.On)) && !_chkTyp.Checked) { MessageBox.Show(this, "Deck Sections: nothing is checked.", "AB Bridges"); return; }
             string sc = (_cbScale.SelectedItem as string ?? "1 : 50").Replace("1 : ", "");
             Result = new SheetsSettings
             {
@@ -361,7 +376,8 @@ namespace ABBridgesRevit
                 SheetName = _tbSheet.Text.Trim() == "" ? "Deck Sections Dimensional Details" : _tbSheet.Text.Trim(),
                 Above = (double)_nAbove.Value, Below = (double)_nBelow.Value, Extra = (double)_nExtra.Value,
                 Axes = _axes,
-                Typical = _chkTyp.Checked ? new SecItem { Axis = "", Kind = SecKind.Typical, Name = _tbTyp.Text.Trim() == "" ? "Typical Section" : _tbTyp.Text.Trim() } : null
+                Typical = _chkTyp.Checked ? new SecItem { Axis = "", Kind = SecKind.Typical, Name = _tbTyp.Text.Trim() == "" ? "Typical Section" : _tbTyp.Text.Trim() } : null,
+                DsOn = _dsOn.Checked, Ga = CollectGa(), Fl = CollectFl()
             };
             DialogResult = DialogResult.OK; Close();
         }
@@ -823,8 +839,22 @@ namespace ABBridgesRevit
                     if (f.ShowDialog() != DialogResult.OK) return Result.Cancelled;
                     st = f.Result;
                 }
-                string log = SheetsRun.Run(doc, st, AbStore.Load(doc));
-                TaskDialog.Show("AB Bridges - Create Sheets", log);
+                FamilySymbol tb = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_TitleBlocks).OfClass(typeof(FamilySymbol))
+                    .Cast<FamilySymbol>().FirstOrDefault(x => x.FamilyName + " : " + x.Name == st.TitleBlock);
+                var log = new System.Text.StringBuilder();
+                // the choices of the two new pages are kept (with the sheets of the first run)
+                Dictionary<string, string> m0 = AbStore.Load(doc);
+                SheetsForm.SaveGaFl(m0, st.Ga, st.Fl);
+                m0["SHEETS|DSON"] = st.DsOn ? "1" : "0"; m0["SHEETS|TB"] = st.TitleBlock;
+                using (var t = new Transaction(doc, "AB Bridges - sheet settings")) { t.Start(); AbStore.Save(doc, m0); t.Commit(); }
+                if (st.Ga != null && st.Ga.On)
+                    try { log.AppendLine(GaRun.RunGa(doc, st.Excel, st.Bridge, tb, st.Ga, AbStore.Load(doc))); }
+                    catch (Exception ex) { log.AppendLine("General Arrangement: " + ex.Message); }
+                if (st.Fl != null && st.Fl.On)
+                    try { log.AppendLine(GaRun.RunFl(doc, st.Excel, st.Bridge, tb, st.Fl, AbStore.Load(doc))); }
+                    catch (Exception ex) { log.AppendLine("Foundation Layout: " + ex.Message); }
+                if (st.DsOn) log.AppendLine(SheetsRun.Run(doc, st, AbStore.Load(doc)));
+                TaskDialog.Show("AB Bridges - Create Sheets", log.ToString().Trim());
                 return Result.Succeeded;
             }
             catch (Exception ex)

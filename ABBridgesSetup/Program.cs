@@ -52,6 +52,16 @@ namespace ABBridgesSetup
             return n;
         }
 
+        // the AB EXPORT tools come with AB Bridges (panel "Export"): a standalone AB EXPORT is taken away
+        internal static void RemoveAbExport()
+        {
+            foreach (string n in new[] { "ABExport", "ABPrint" })
+            {
+                try { string a = Path.Combine(RevitDir, n + ".addin"); if (File.Exists(a)) File.Delete(a); } catch { }
+                try { string d = Path.Combine(RevitDir, n); if (Directory.Exists(d)) Directory.Delete(d, true); } catch { }
+            }
+        }
+
         internal static Stream Res(string name) => Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
 
         internal static string Uninstall()
@@ -183,7 +193,7 @@ namespace ABBridgesSetup
                 case 3:   // Revit
                     Text_("Install in Revit 2025", 18, 30, h1, Navy);
                     Text_("Adds the AB Bridges tab in Revit 2025.\n" + Program.RevitDir, 54, 46);
-                    Step("Install in Revit", () => { _revitDone = $"{Program.Install("Revit", Program.RevitDir)} file(s) installed."; return _revitDone; }, _revitDone, ("Revit", "Revit"));
+                    Step("Install in Revit", () => { Program.RemoveAbExport(); _revitDone = $"{Program.Install("Revit", Program.RevitDir)} file(s) installed."; return _revitDone; }, _revitDone, ("Revit", "Revit"));
                     break;
 
                 default:  // Finish
