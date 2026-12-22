@@ -340,6 +340,9 @@ namespace ABBridgesRevit
             void Done(Panel p, int y) => p.Height = y + 6;
 
             // 1 the plan: turned by an angle (also the Foundation Layout plans); Align: first axis to last axis level
+            // the default view template of the plan: PAR_GENERAL PLAN when the project has it
+            string defPlanVt = plans.FirstOrDefault(n => n.Equals("PAR_GENERAL PLAN", StringComparison.OrdinalIgnoreCase));
+            if (defPlanVt != null) g.Plan.Template = defPlanVt;
             var dPlan = Detail("GA|PLAN", "Plan", g.Plan, plans, true, out int y1);
             Head(dPlan, "Rotation on the sheet", ref y1);
             var rotRow = new Panel { Size = new Size(400, 30), BackColor = Color.Transparent };
