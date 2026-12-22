@@ -150,7 +150,7 @@ namespace ABBridgesRevit
         {
             _doc = doc; _map = map;
             Text = "AB Bridges - Create Sheets";
-            StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(900, 680); MinimumSize = new Size(760, 560);
+            StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(900, 760); MinimumSize = new Size(760, 560);
             Font = LinkTheme.Body; BackColor = LinkTheme.Page;
             Brand.SetIcon(this);
 

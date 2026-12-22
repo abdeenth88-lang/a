@@ -267,45 +267,96 @@ namespace ABBridgesRevit
         }
 
         // ---------------------------------------------------------------- page: General Arrangement
+        // on the left the views of the sheet (on / off, pick one), under them the layout of the sheet; on the right the
+        // settings of the view picked, in groups
+        private Panel _gaDetail, _gaMap;
+        private readonly List<(string key, Panel row, Panel detail)> _gaNav = new List<(string, Panel, Panel)>();
+        private string _gaSel = "GA|PROF";
+
+        private void GaPick(string key)
+        {
+            _gaSel = key;
+            foreach (var n in _gaNav)
+            {
+                bool on = n.key == key;
+                n.detail.Visible = on;
+                n.row.BackColor = on ? DarkMode.Cur.Tint : DarkMode.Cur.Card;
+                foreach (Control c in n.row.Controls) if (c is Label l) l.ForeColor = on ? DarkMode.Cur.Title : DarkMode.Cur.Ink;
+            }
+            _gaMap?.Invalidate();
+        }
+
         private Panel BuildGaPage(Document doc, Dictionary<string, string> map)
         {
             var page = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 8, 12, 6), BackColor = LinkTheme.Page };
-            var flow = Flow();
             List<string> plans = Templates(doc, ViewType.FloorPlan, ViewType.EngineeringPlan, ViewType.CeilingPlan, ViewType.AreaPlan);
             List<string> secs = Templates(doc, ViewType.Section, ViewType.Elevation, ViewType.Detail);
             List<string> drafts = Templates(doc, ViewType.DraftingView);
             _detailSyms = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_DetailComponents).OfClass(typeof(FamilySymbol))
                 .Cast<FamilySymbol>().Select(s => s.FamilyName + " : " + s.Name).Distinct().OrderBy(n => n).ToList();
             var g = new GaSettings();
+            string[] none = { "<None>" };
 
-            // the plan: turned by an angle (also the Foundation Layout plans); Align: first axis to last axis level
-            var plan = ViewRow("GA|PLAN", "1  Plan", map, g.Plan, plans, 34);
-            plan.Controls.Add(new Label { Text = "Rotation", Location = new Point(30, 76), AutoSize = true, ForeColor = Color.DimGray });
-            _gaRot = new NumericUpDown { Location = new Point(100, 72), Size = new Size(90, 26), DecimalPlaces = 2, Increment = 1m, Minimum = -360, Maximum = 360, Font = LinkTheme.Body,
+            var body = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+            body.Paint += (s, e) => { using (var p = new Pen(DarkMode.Dark ? DarkMode.DLine : Color.FromArgb(217, 222, 229))) e.Graphics.DrawRectangle(p, 0, 0, body.Width - 1, body.Height - 1); };
+            var nav = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Color.White, Padding = new Padding(1, 6, 0, 6) };
+            var line = new Panel { Dock = DockStyle.Left, Width = 1, BackColor = Color.FromArgb(217, 222, 229) };
+            _gaDetail = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White, Padding = new Padding(18, 12, 12, 12) };
+            body.Controls.Add(_gaDetail); body.Controls.Add(line); body.Controls.Add(nav);
+
+            // a group title and a labelled field in a detail panel
+            void Head(Panel p, string t, ref int y)
+            {
+                if (y > 0) y += 8;
+                p.Controls.Add(new Label { Text = t, Location = new Point(0, y), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy });
+                y += 28;
+            }
+            void Field(Panel p, string label, Control c, ref int y, int w = 320)
+            {
+                p.Controls.Add(new Label { Text = label, Location = new Point(0, y + 4), AutoSize = true, ForeColor = Color.DimGray });
+                c.Location = new Point(140, y); if (w > 0) c.Width = w;
+                p.Controls.Add(c);
+                y += 34;
+            }
+            Panel Detail(string key, string title, ViewPick def, List<string> templates, bool scale, out int y)
+            {
+                var p = new Panel { Location = new Point(18, 12), Size = new Size(560, 10), BackColor = Color.White, Visible = false };
+                y = 0;
+                Head(p, title, ref y);
+                var name = new TextBox { Text = Get(map, key + "|NAME", def.Name), Font = LinkTheme.Body };
+                Field(p, "View name", name, ref y);
+                ComboBox vt = null, sc = null;
+                if (templates != null) { vt = Combo(0, 0, 320, templates, Get(map, key + "|VT", def.Template)); Field(p, "View template", vt, ref y); }
+                if (scale) { sc = ScaleBox(0, 0, Get(map, key + "|SCALE", def.Scale.ToString(CultureInfo.InvariantCulture))); Field(p, "Scale", sc, ref y, 110); }
+                var on = new CheckBox { Checked = Get(map, key + "|ON", def.On ? "1" : "0") == "1", AutoSize = true };
+                _vp[key] = (on, name, vt, sc);
+                _gaDetail.Controls.Add(p);
+                return p;
+            }
+            void Done(Panel p, int y) => p.Height = y + 6;
+
+            // 1 the plan: turned by an angle (also the Foundation Layout plans); Align: first axis to last axis level
+            var dPlan = Detail("GA|PLAN", "Plan", g.Plan, plans, true, out int y1);
+            Head(dPlan, "Rotation on the sheet", ref y1);
+            var rotRow = new Panel { Size = new Size(400, 30), BackColor = Color.Transparent };
+            _gaRot = new NumericUpDown { Location = new Point(0, 2), Size = new Size(90, 26), DecimalPlaces = 2, Increment = 1m, Minimum = -360, Maximum = 360, Font = LinkTheme.Body,
                                          Value = decimal.TryParse(Get(map, "GA|ROT", "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out decimal rv) ? Math.Max(-360, Math.Min(360, rv)) : 0 };
-            plan.Controls.Add(_gaRot);
-            plan.Controls.Add(new Label { Text = "°", Location = new Point(194, 76), AutoSize = true, ForeColor = Color.DimGray });
-            var align = new LinkButton("Align to bridge", 214, 70, 130);
+            var align = new LinkButton("Align to bridge", 110, 0, 140);
             align.Click += (s, e) => AlignPlan();
-            plan.Controls.Add(align);
-            plan.Controls.Add(new Label { Text = "first axis → last axis level on the sheet  ·  also the Foundation Layout plans", Location = new Point(354, 76), AutoSize = true, ForeColor = Color.DimGray });
+            rotRow.Controls.AddRange(new Control[] { _gaRot, new Label { Text = "°", Location = new Point(94, 6), AutoSize = true, ForeColor = Color.DimGray }, align });
+            Field(dPlan, "Angle", rotRow, ref y1, 0);
+            dPlan.Controls.Add(new Label { Text = "Align: first axis → last axis level on the sheet. The Foundation Layout plans turn the same.", Location = new Point(0, y1), Size = new Size(540, 34), ForeColor = Color.DimGray });
+            y1 += 34;
             _gaRot.ValueChanged += (s, e) => { if (_flRot != null) _flRot.Text = $"Rotation: {_gaRot.Value:0.00}°  (the General Arrangement plan)"; };
-            flow.Controls.Add(plan);
+            Done(dPlan, y1);
 
-            // the profile and its substructure
-            var prof = ViewRow("GA|PROF", "2  Profile", map, g.Profile, drafts, 176);
-            int y = 76;
-            _gaFam = new RadioButton { Text = "Detail families", Location = new Point(30, y), AutoSize = true, Checked = Get(map, "GA|FAM", "1") == "1" };
-            _gaDraw = new RadioButton { Text = "Draw the geometry", Location = new Point(160, y), AutoSize = true, Checked = Get(map, "GA|FAM", "1") != "1" };
-            var per = new LinkButton("Per axis…", 330, y - 4, 100);
-            per.Click += (s, e) => EditPerAxis();
-            prof.Controls.AddRange(new Control[] { _gaFam, _gaDraw, per });
-            // where the profile starts: the first axis on the left or on the right (the plan turns 180° with it)
-            var startBox = new Panel { Location = new Point(450, y - 4), Size = new Size(300, 28), BackColor = Color.Transparent };
-            startBox.Controls.Add(new Label { Text = "Start", Location = new Point(0, 4), AutoSize = true, ForeColor = Color.DimGray });
+            // 2 the profile and its substructure
+            var dProf = Detail("GA|PROF", "Profile (sectional elevation)", g.Profile, drafts, true, out int y2);
+            Head(dProf, "Direction", ref y2);
             bool right0 = Get(map, "GA|RIGHT", "0") == "1";
-            _gaLeft = new RadioButton { Text = "Left", Location = new Point(44, 2), AutoSize = true, Checked = !right0 };
-            _gaRight = new RadioButton { Text = "Right", Location = new Point(110, 2), AutoSize = true, Checked = right0 };
+            var startRow = new Panel { Size = new Size(300, 28), BackColor = Color.Transparent };
+            _gaLeft = new RadioButton { Text = "Left", Location = new Point(0, 4), AutoSize = true, Checked = !right0 };
+            _gaRight = new RadioButton { Text = "Right", Location = new Point(80, 4), AutoSize = true, Checked = right0 };
             _gaRight.CheckedChanged += (s, e) =>
             {
                 if (_loadingGa) return;
@@ -314,57 +365,105 @@ namespace ABBridgesRevit
                 while (v <= -180) v += 360;
                 _gaRot.Value = v;
             };
-            startBox.Controls.AddRange(new Control[] { _gaLeft, _gaRight });
-            prof.Controls.Add(startBox);
-            y += 30;
-            string[] none = { "<None>" };
-            prof.Controls.Add(new Label { Text = "Bearing", Location = new Point(30, y + 4), AutoSize = true, ForeColor = Color.DimGray });
-            _gaBear = Combo(100, y, 260, none.Concat(_detailSyms), Get(map, "GA|BEAR", ""));
-            prof.Controls.Add(_gaBear);
-            prof.Controls.Add(new Label { Text = "Pier", Location = new Point(380, y + 4), AutoSize = true, ForeColor = Color.DimGray });
-            _gaPier = Combo(430, y, 260, none.Concat(_detailSyms), Get(map, "GA|PIER", ""));
-            prof.Controls.Add(_gaPier);
-            y += 32;
-            prof.Controls.Add(new Label { Text = "Pile cap", Location = new Point(30, y + 4), AutoSize = true, ForeColor = Color.DimGray });
-            _gaCap = Combo(100, y, 260, none.Concat(_detailSyms), Get(map, "GA|CAP", ""));
-            prof.Controls.Add(_gaCap);
-            prof.Controls.Add(new Label { Text = "Fill", Location = new Point(380, y + 4), AutoSize = true, ForeColor = Color.DimGray });
+            startRow.Controls.AddRange(new Control[] { _gaLeft, _gaRight });
+            Field(dProf, "First axis on the", startRow, ref y2, 0);
+
+            Head(dProf, "Under each axis", ref y2);
+            var howRow = new Panel { Size = new Size(400, 28), BackColor = Color.Transparent };
+            _gaFam = new RadioButton { Text = "Detail families", Location = new Point(0, 4), AutoSize = true, Checked = Get(map, "GA|FAM", "1") == "1" };
+            _gaDraw = new RadioButton { Text = "Draw the geometry", Location = new Point(140, 4), AutoSize = true, Checked = Get(map, "GA|FAM", "1") != "1" };
+            howRow.Controls.AddRange(new Control[] { _gaFam, _gaDraw });
+            Field(dProf, "Made with", howRow, ref y2, 0);
+            _gaBear = Combo(0, 0, 320, none.Concat(_detailSyms), Get(map, "GA|BEAR", "")); Field(dProf, "Bearing", _gaBear, ref y2);
+            _gaPier = Combo(0, 0, 320, none.Concat(_detailSyms), Get(map, "GA|PIER", "")); Field(dProf, "Pier", _gaPier, ref y2);
+            _gaCap = Combo(0, 0, 320, none.Concat(_detailSyms), Get(map, "GA|CAP", "")); Field(dProf, "Pile cap", _gaCap, ref y2);
+            var per = new LinkButton("Per axis…", 0, 0, 120);
+            per.Click += (s, e) => EditPerAxis();
+            Field(dProf, "Other per axis", per, ref y2, 120);
+
+            Head(dProf, "Deck and ground", ref y2);
             List<string> fills = new FilteredElementCollector(doc).OfClass(typeof(FilledRegionType)).Cast<FilledRegionType>().Select(f => f.Name).OrderBy(n => n).ToList();
-            _gaFill = Combo(430, y, 260, fills, Get(map, "GA|FILL", fills.FirstOrDefault(n => n.IndexOf("Solid", StringComparison.OrdinalIgnoreCase) >= 0) ?? ""));
-            prof.Controls.Add(_gaFill);
-            y += 32;
-            prof.Controls.Add(new Label { Text = "Pile cap top below FGL", Location = new Point(30, y + 4), AutoSize = true, ForeColor = Color.DimGray });
-            _gaCapBelow = Num(190, y, Get(map, "GA|CAPBELOW", "0.5"));
-            prof.Controls.Add(_gaCapBelow);
-            prof.Controls.Add(new Label { Text = "m   ·   deck depth: the \"Depth\" of the deck family (Parameters sheet)", Location = new Point(276, y + 4), AutoSize = true, ForeColor = Color.DimGray });
-            y += 32;
-            _gaNgl = new CheckBox { Text = "NGL (FGL)", Location = new Point(30, y), AutoSize = true, Checked = Get(map, "GA|NGL", "1") == "1" };
-            _gaRoads = new CheckBox { Text = "Roads below (FRL)", Location = new Point(140, y), AutoSize = true, Checked = Get(map, "GA|ROADS", "1") == "1" };
-            _gaBub = new CheckBox { Text = "Bubbles", Location = new Point(310, y), AutoSize = true, Checked = Get(map, "GA|BUB", "1") == "1" };
-            _gaSpans = new CheckBox { Text = "Spans", Location = new Point(410, y), AutoSize = true, Checked = Get(map, "GA|SPANS", "1") == "1" };
-            _gaClr = new CheckBox { Text = "Min vertical clearance", Location = new Point(500, y), AutoSize = true, Checked = Get(map, "GA|CLR", "1") == "1" };
-            prof.Controls.AddRange(new Control[] { _gaNgl, _gaRoads, _gaBub, _gaSpans, _gaClr });
-            flow.Controls.Add(prof);
+            _gaFill = Combo(0, 0, 320, fills, Get(map, "GA|FILL", fills.FirstOrDefault(n => n.IndexOf("White", StringComparison.OrdinalIgnoreCase) >= 0)
+                                                                  ?? fills.FirstOrDefault(n => n.IndexOf("Solid", StringComparison.OrdinalIgnoreCase) >= 0) ?? ""));
+            Field(dProf, "Deck fill", _gaFill, ref y2);
+            var capRow = new Panel { Size = new Size(320, 28), BackColor = Color.Transparent };
+            _gaCapBelow = Num(0, 0, Get(map, "GA|CAPBELOW", "0.5"));
+            capRow.Controls.AddRange(new Control[] { _gaCapBelow, new Label { Text = "m", Location = new Point(86, 5), AutoSize = true, ForeColor = Color.DimGray } });
+            Field(dProf, "Pile cap below FGL", capRow, ref y2, 0);
+            dProf.Controls.Add(new Label { Text = "Deck: Depth, Tts and Tbs of the deck family (Parameters sheet), solid at the diaphragms.", Location = new Point(0, y2), Size = new Size(540, 34), ForeColor = Color.DimGray });
+            y2 += 34;
 
-            // the two sections: an axis each
-            var sb = ViewRow("GA|SECB", "3  Section at bearing", map, g.SecBearing, secs, 34);
-            sb.Controls.Add(new Label { Text = "Axis", Location = new Point(30, 76), AutoSize = true, ForeColor = Color.DimGray });
-            _gaAxB = Combo(100, 72, 160, new string[0], null);
-            sb.Controls.Add(_gaAxB);
-            flow.Controls.Add(sb);
-            var sm = ViewRow("GA|SECM", "4  Section monolithic", map, g.SecMono, secs, 34);
-            sm.Controls.Add(new Label { Text = "Axis", Location = new Point(30, 76), AutoSize = true, ForeColor = Color.DimGray });
-            _gaAxM = Combo(100, 72, 160, new string[0], null);
-            sm.Controls.Add(_gaAxM);
-            flow.Controls.Add(sm);
+            Head(dProf, "Show", ref y2);
+            _gaNgl = new CheckBox { Text = "FGL (ground)", Location = new Point(0, y2), AutoSize = true, Checked = Get(map, "GA|NGL", "1") == "1" };
+            _gaRoads = new CheckBox { Text = "Roads below (FRL)", Location = new Point(160, y2), AutoSize = true, Checked = Get(map, "GA|ROADS", "1") == "1" };
+            _gaBub = new CheckBox { Text = "Axis bubbles", Location = new Point(340, y2), AutoSize = true, Checked = Get(map, "GA|BUB", "1") == "1" };
+            y2 += 30;
+            _gaSpans = new CheckBox { Text = "Span lengths", Location = new Point(0, y2), AutoSize = true, Checked = Get(map, "GA|SPANS", "1") == "1" };
+            _gaClr = new CheckBox { Text = "Min vertical clearance", Location = new Point(160, y2), AutoSize = true, Checked = Get(map, "GA|CLR", "1") == "1" };
+            dProf.Controls.AddRange(new Control[] { _gaNgl, _gaRoads, _gaBub, _gaSpans, _gaClr });
+            y2 += 30;
+            Done(dProf, y2);
 
-            var tb = ViewRow("GA|TABLE", "5  Chainage table", map, g.Table, null, -30, false);
-            tb.Controls.Add(new Label { Text = "Location · Station · Easting · Northing · P.G.L · F.G.L  of every axis", Location = new Point(560, 9), AutoSize = true, ForeColor = Color.DimGray });
-            flow.Controls.Add(tb);
+            // 3, 4 the two sections: an axis each
+            var dSb = Detail("GA|SECB", "Section at bearing", g.SecBearing, secs, true, out int y3);
+            _gaAxB = Combo(0, 0, 160, new string[0], null); Field(dSb, "Axis", _gaAxB, ref y3, 160);
+            Done(dSb, y3);
+            var dSm = Detail("GA|SECM", "Section monolithic", g.SecMono, secs, true, out int y4);
+            _gaAxM = Combo(0, 0, 160, new string[0], null); Field(dSm, "Axis", _gaAxM, ref y4, 160);
+            Done(dSm, y4);
 
-            page.Controls.Add(flow);
-            page.Controls.Add(SheetBar(out _gaSheet, "GA", g.SheetName, map, "plan, profile, two sections and the chainage table"));
+            // 5 the chainage table
+            var dTb = Detail("GA|TABLE", "Setting out table", g.Table, null, false, out int y5);
+            dTb.Controls.Add(new Label { Text = "Location · Station · Easting · Northing · P.G.L · F.G.L of every axis.", Location = new Point(0, y5), Size = new Size(540, 34), ForeColor = Color.DimGray });
+            Done(dTb, y5 + 34);
+
+            // the list of views on the left
+            int ny = 6;
+            foreach (var (key, title, det) in new[] { ("GA|PLAN", "Plan", dPlan), ("GA|PROF", "Profile", dProf), ("GA|SECB", "Section at bearing", dSb),
+                                                       ("GA|SECM", "Section monolithic", dSm), ("GA|TABLE", "Setting out table", dTb) })
+            {
+                var row = new Panel { Location = new Point(1, ny), Size = new Size(198, 36), BackColor = Color.White, Cursor = Cursors.Hand };
+                CheckBox on = _vp[key].on;
+                on.Location = new Point(12, 10); on.Text = "";
+                var lb = new Label { Text = title, Location = new Point(34, 10), AutoSize = true, Font = LinkTheme.Body, ForeColor = Color.Black, Cursor = Cursors.Hand };
+                string k = key;
+                row.Click += (s, e) => GaPick(k); lb.Click += (s, e) => GaPick(k);
+                on.CheckedChanged += (s, e) => _gaMap?.Invalidate();
+                row.Controls.Add(on); row.Controls.Add(lb);
+                nav.Controls.Add(row);
+                _gaNav.Add((key, row, det));
+                ny += 38;
+            }
+            // the layout of the sheet: plan, profile, then the sections and the table in a row
+            nav.Controls.Add(new Label { Text = "On one sheet", Location = new Point(12, ny + 10), AutoSize = true, ForeColor = Color.DimGray });
+            _gaMap = new Panel { Location = new Point(12, ny + 32), Size = new Size(174, 112), BackColor = Color.White };
+            _gaMap.Paint += (s, e) =>
+            {
+                var gr = e.Graphics;
+                Color lineC = DarkMode.Dark ? DarkMode.DLine : Color.FromArgb(190, 198, 210);
+                using (var pen = new Pen(lineC) { DashStyle = System.Drawing.Drawing2D.DashStyle.Dash }) gr.DrawRectangle(pen, 0, 0, _gaMap.Width - 1, _gaMap.Height - 1);
+                int w = _gaMap.Width - 34, x = 4, hh = (_gaMap.Height - 16) / 3;
+                void Cell(string key, int cx, int cy, int cw, int ch)
+                {
+                    bool sel = key == _gaSel, on = _vp.TryGetValue(key, out var c) && c.on.Checked;
+                    Color f = sel ? DarkMode.Cur.Accent : on ? (DarkMode.Dark ? DarkMode.DIdle : Color.FromArgb(225, 230, 238)) : Color.Transparent;
+                    using (var b = new SolidBrush(f)) gr.FillRectangle(b, cx, cy, cw, ch);
+                    using (var p = new Pen(lineC)) gr.DrawRectangle(p, cx, cy, cw, ch);
+                }
+                Cell("GA|PLAN", x, 4, w, hh);
+                Cell("GA|PROF", x, 8 + hh, w, hh);
+                int tw = (w - 8) / 3;
+                Cell("GA|SECB", x, 12 + 2 * hh, tw, hh); Cell("GA|SECM", x + tw + 4, 12 + 2 * hh, tw, hh); Cell("GA|TABLE", x + 2 * tw + 8, 12 + 2 * hh, tw, hh);
+                using (var b = new SolidBrush(lineC)) gr.FillRectangle(b, _gaMap.Width - 26, 4, 22, _gaMap.Height - 8);     // the title block
+            };
+            nav.Controls.Add(_gaMap);
+
+            page.Controls.Add(body);
+            page.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 6, BackColor = LinkTheme.Page });
+            page.Controls.Add(SheetBar(out _gaSheet, "GA", g.SheetName, map, "the plan, profile, two sections and the setting out table on one sheet"));
             _perAxis = AxisFamsFrom(Get(map, "GA|PERAXIS", ""));
+            page.HandleCreated += (s, e) => GaPick(_gaSel);
+            GaPick(_gaSel);
             return page;
         }
 
