@@ -340,18 +340,18 @@ namespace ABBridges
             Text = "AB Insight - " + Insight.Program;
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(1040, 620); MinimumSize = new Size(800, 460);
-            Font = new Font("Segoe UI", 9f); BackColor = Color.FromArgb(247, 248, 250);
+            Font = Ui.F("Segoe UI", 9f); BackColor = Color.FromArgb(247, 248, 250);
             try { Brand.SetIcon(this); } catch { }
 
             var head = new Panel { Dock = DockStyle.Top, Height = 46, BackColor = Color.FromArgb(31, 58, 95) };
-            head.Controls.Add(new Label { Text = "AB Insight", ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(14, 12) });
+            head.Controls.Add(new Label { Text = "AB Insight", ForeColor = Color.White, Font = Ui.F("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(14, 12) });
             head.Controls.Add(new Label { Text = "what you did on each project, and what the add-in could do better", ForeColor = Color.FromArgb(175, 192, 214), AutoSize = true, Location = new Point(120, 16) });
 
             _list = new ListView { Dock = DockStyle.Left, Width = 430, View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false, BorderStyle = BorderStyle.None, BackColor = Color.White };
             _list.Columns.Add("Project", 200); _list.Columns.Add("Hours", 60, HorizontalAlignment.Right); _list.Columns.Add("Suggestions", 80, HorizontalAlignment.Right); _list.Columns.Add("Last", 80);
             _list.SelectedIndexChanged += (s, e) => ShowSel();
 
-            _text = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9.5f), BackColor = Color.White, BorderStyle = BorderStyle.None };
+            _text = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = Ui.F("Consolas", 9.5f), BackColor = Color.White, BorderStyle = BorderStyle.None };
             var gap = new Panel { Dock = DockStyle.Left, Width = 8, BackColor = Color.FromArgb(247, 248, 250) };
             var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 10, 12, 6), BackColor = Color.FromArgb(247, 248, 250) };
             body.Controls.Add(_text); body.Controls.Add(gap); body.Controls.Add(_list);

@@ -76,10 +76,10 @@ namespace ABBridgesRevit
             Dock = DockStyle.Top; Height = 48; BackColor = Brand.Navy; DoubleBuffered = true;
             Controls.Add(new PictureBox { Image = Brand.Logo(28), Size = new Size(28, 28), Location = new Point(10, 10), SizeMode = PictureBoxSizeMode.Zoom });
             // the title after "AB Bridges" (measured: it was placed at a fixed x and ran into the name)
-            var name = new Label { Text = "AB Bridges", ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(44, 13), BackColor = Color.Transparent };
+            var name = new Label { Text = "AB Bridges", ForeColor = Color.White, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(44, 13), BackColor = Color.Transparent };
             Controls.Add(name);
             int tx = 44 + TextRenderer.MeasureText("AB Bridges", name.Font).Width + 10;
-            var tl = new Label { Text = title, ForeColor = Color.FromArgb(175, 192, 214), Font = new Font("Segoe UI", 9f), AutoSize = true, Location = new Point(tx, 17), BackColor = Color.Transparent };
+            var tl = new Label { Text = title, ForeColor = Color.FromArgb(175, 192, 214), Font = ABBridgesRevit.Ui.F("Segoe UI", 9f), AutoSize = true, Location = new Point(tx, 17), BackColor = Color.Transparent };
             Controls.Add(tl);
             _chipX = tx + TextRenderer.MeasureText(title ?? "", tl.Font).Width + 24;
             MouseClick += (s, e) => { for (int i = 0; i < _chips.Count; i++) if (_chips[i].r.Contains(e.Location)) PageClicked?.Invoke(i); };
@@ -92,7 +92,7 @@ namespace ABBridgesRevit
             g.SmoothingMode = SmoothingMode.AntiAlias;
             _chips.Clear();
             int x = _chipX;
-            using (var fb = new Font("Segoe UI Semibold", 9f))
+            using (var fb = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9f))
                 for (int i = 0; i < _pages.Length; i++)
                 {
                     string num = (i + 1).ToString(CultureInfo.InvariantCulture);
@@ -206,7 +206,7 @@ namespace ABBridgesRevit
             if (_cbVt.SelectedIndex < 0) _cbVt.SelectedIndex = 0;
             top.Controls.Add(_cbVt);
             top.Controls.Add(new Label { Text = "applied to all the views", Location = new Point(504, 80), AutoSize = true, ForeColor = Color.DimGray });
-            top.Controls.Add(new Label { Text = "m  (heights of the cross sections; side views run D1 + D2 + this beyond the diaphragm)", Location = new Point(632, 44), AutoSize = true, ForeColor = Color.DimGray });
+            top.Controls.Add(new Label { Text = "m   (beyond the diaphragm)", Location = new Point(632, 44), AutoSize = true, ForeColor = Color.DimGray });
 
             var typ = new Panel { Dock = DockStyle.Bottom, Height = 34, BackColor = LinkTheme.Page };
             _chkTyp = new CheckBox { Text = "", Checked = Get(map, "SHEETS|TYP", "1") == "1", Location = new Point(4, 8), AutoSize = true };
@@ -348,7 +348,7 @@ namespace ABBridgesRevit
         {
             var box = new Panel { Width = Math.Max(300, _list.ClientSize.Width - 8), Height = open ? 30 + 3 * 30 + 6 : 30, BackColor = Color.White, Margin = new Padding(0, 0, 0, 6) };
             box.Paint += (s, e) => { using (var p = new Pen(DarkMode.Dark ? DarkMode.DLine : Color.FromArgb(217, 222, 229))) e.Graphics.DrawRectangle(p, 0, 0, box.Width - 1, box.Height - 1); };
-            var arrow = new Label { Text = open ? "▾" : "▸", Location = new Point(8, 6), AutoSize = true, Font = new Font("Segoe UI", 10f), ForeColor = Brand.Navy, Cursor = Cursors.Hand };
+            var arrow = new Label { Text = open ? "▾" : "▸", Location = new Point(8, 6), AutoSize = true, Font = ABBridgesRevit.Ui.F("Segoe UI", 10f), ForeColor = Brand.Navy, Cursor = Cursors.Hand };
             var on = new CheckBox { Checked = a.On, Location = new Point(28, 8), AutoSize = true };
             var name = new Label { Text = a.Name + "  ·  " + (a.Abutment ? "Abutment" : "Pier"), Location = new Point(50, 7), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy, Cursor = Cursors.Hand };
             var count = new Label { Location = new Point(300, 8), AutoSize = true, ForeColor = Color.DimGray, Anchor = AnchorStyles.Top | AnchorStyles.Right };

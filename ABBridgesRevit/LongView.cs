@@ -62,7 +62,7 @@ namespace ABBridgesRevit
                     using (var b = new SolidBrush(on ? Navy : Color.White)) g.FillPath(b, p);
                     using (var pen = new Pen(on ? Navy : Color.FromArgb(207, 213, 221))) g.DrawPath(pen, p);
                 }
-                using (var f = new Font("Segoe UI Semibold", 9f))
+                using (var f = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9f))
                 {
                     string num = (e.Index + 1).ToString(), txt = tc.TabPages[e.Index].Text;
                     int wn = TextRenderer.MeasureText(num, f).Width, wt = TextRenderer.MeasureText(txt, f).Width;
@@ -163,8 +163,8 @@ namespace ABBridgesRevit
             Func<double, double, PointF> P = (x, z) => new PointF((float)(PadL + (x - x0) * sx), (float)(Height - PadB - (z - z0) * sz));
             float yGround = Height - PadB;
 
-            using (var f = new Font("Arial", 8f))
-            using (var fb = new Font("Arial", 8f, FontStyle.Bold))
+            using (var f = ABBridgesRevit.Ui.F("Arial", 8f))
+            using (var fb = ABBridgesRevit.Ui.F("Arial", 8f, FontStyle.Bold))
             using (var ink = new Pen(Ink, 0.9f))
             using (var conc = new HatchBrush(HatchStyle.DottedGrid, Color.FromArgb(150, 150, 150), Color.FromArgb(237, 237, 237)))
             using (var deckB = new HatchBrush(HatchStyle.Percent10, Color.FromArgb(140, 140, 140), Color.FromArgb(242, 242, 242)))

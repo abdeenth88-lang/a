@@ -165,6 +165,9 @@ namespace ABExportRevit
                 B(t.Page, "Page"); B(t.Card, "Card"); B(t.Ctl, "Ctl"); B(t.Zebra, "Zebra"); B(t.Idle, "Idle"); B(t.Tint, "Tint"); B(t.Line, "Line"); B(t.Head, "Head"); B(t.Field, "Field");
                 F(t.Ink, "Ink"); F(t.Muted, "Muted"); F(t.Title, "Title"); F(t.Bad, "Bad"); F(t.Ok, "Ok");
             }
+            // the other greys and tints the windows are written in
+            B(C(243, 244, 246), "Zebra"); B(C(244, 246, 249), "Zebra"); B(C(226, 232, 240), "Idle"); B(C(248, 250, 252), "Page"); B(C(255, 247, 237), "Tint");
+            F(C(107, 114, 128), "Muted"); F(C(90, 98, 110), "Muted"); F(C(77, 124, 15), "Ok"); F(C(22, 120, 60), "Ok"); F(C(194, 65, 12), "Bad");
             F(C(128, 128, 128), "Muted"); F(C(120, 126, 136), "Muted"); F(C(68, 68, 68), "Ink"); F(C(64, 64, 64), "Ink");
         }
 
@@ -191,12 +194,13 @@ namespace ABExportRevit
         private static readonly ConditionalWeakTable<DataGridView, object> Hooked = new ConditionalWeakTable<DataGridView, object>();
 
         // the colours of a window and everything in it
-        public static void Apply(Control root) { if (root != null) Walk(root, Cur); }
+        public static void Apply(Control root) { if (root != null) Walk(root, Cur); if (root is Form f) ABBridgesRevit.Ui.Watch(f); }
 
         private static void Walk(Control c, ThemeDef t)
         {
             try
             {
+                ABBridgesRevit.Ui.Skin(c);
                 bool input = c is TextBoxBase || c is ComboBox || c is ListBox || c is NumericUpDown;
                 if (input)
                 {
@@ -238,6 +242,8 @@ namespace ABExportRevit
             if (!alt.IsEmpty) g.AlternatingRowsDefaultCellStyle.BackColor = MapBack(alt);
             g.ColumnHeadersDefaultCellStyle.BackColor = t.Head;
             g.ColumnHeadersDefaultCellStyle.ForeColor = Color.White;
+            g.ColumnHeadersDefaultCellStyle.SelectionBackColor = t.Head;          // the open column is not marked in the header
+            g.ColumnHeadersDefaultCellStyle.SelectionForeColor = Color.White;
             g.RowHeadersDefaultCellStyle.BackColor = t.Page;
             g.RowHeadersDefaultCellStyle.ForeColor = t.Ink;
             // rows coloured by the program (axis, diaphragm ...): dark text on those light colours
@@ -277,7 +283,7 @@ namespace ABExportRevit
         public DarkSwitch()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
-            Size = new Size(70, 22); Cursor = Cursors.Hand; Font = new Font("Segoe UI", 8.5f);
+            Size = new Size(70, 22); Cursor = Cursors.Hand; Font = ABBridgesRevit.Ui.F("Segoe UI", 8.5f);
             Click += (s, e) =>
             {
                 DarkMode.Set(!DarkMode.Dark);

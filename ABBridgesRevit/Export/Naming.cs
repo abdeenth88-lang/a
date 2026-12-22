@@ -142,7 +142,7 @@ namespace ABExportRevit
 
             var prev = new Panel { Dock = DockStyle.Bottom, Height = 66, BackColor = LinkTheme.Page, Padding = new Padding(14, 6, 14, 0) };
             _formula.Dock = DockStyle.Top; _formula.Height = 20; _formula.ForeColor = Color.FromArgb(105, 105, 105); _formula.AutoEllipsis = true;
-            _preview.Dock = DockStyle.Top; _preview.Height = 30; _preview.Font = new Font("Segoe UI Semibold", 10.5f); _preview.AutoEllipsis = true;
+            _preview.Dock = DockStyle.Top; _preview.Height = 30; _preview.Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 10.5f); _preview.AutoEllipsis = true;
             _preview.ForeColor = Color.FromArgb(34, 139, 34); _preview.BackColor = Color.FromArgb(234, 240, 248); _preview.TextAlign = ContentAlignment.MiddleLeft; _preview.Padding = new Padding(6, 0, 6, 0);
             prev.Controls.Add(_preview); prev.Controls.Add(_formula);
 

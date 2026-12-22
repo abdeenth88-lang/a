@@ -93,7 +93,7 @@ namespace ABBridges
             foreach (ObjectId id in current ?? Enumerable.Empty<ObjectId>()) if (_items.Any(i => i.Id == id)) _sel.Add(id);
 
             var head = new Panel { Dock = DockStyle.Top, Height = 46, BackColor = Theme.Navy };
-            head.Controls.Add(new Label { Text = title, ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 11f), AutoSize = true, Location = new Point(12, 4) });
+            head.Controls.Add(new Label { Text = title, ForeColor = Color.White, Font = Ui.F("Segoe UI Semibold", 11f), AutoSize = true, Location = new Point(12, 4) });
             head.Controls.Add(new Label { Text = hint, ForeColor = Color.FromArgb(200, 210, 225), AutoSize = true, Location = new Point(13, 26) });
 
             var left = new Panel { Dock = DockStyle.Left, Width = 230, Padding = new Padding(8) };
@@ -130,9 +130,22 @@ namespace ABBridges
             AcceptButton = ok; CancelButton = cancel;
             SyncLayers();
             Changed();
-            Shown += (s, e) => { if (_sel.Count > 0) _canvas.ZoomTo(_sel); else _canvas.ZoomAll(); };
+            _drawing = db.Filename ?? "";
+            // the plan opens where it was left the last time in this drawing; the first time: what is set, else everything
+            Shown += (s, e) =>
+            {
+                if (s_view != null && s_view.Drawing == _drawing) _canvas.SetView(s_view.X - _x0, s_view.Y - _y0, s_view.K);
+                else if (_sel.Count > 0) _canvas.ZoomTo(_sel);
+                else _canvas.ZoomAll();
+            };
+            FormClosing += (s, e) => { var v = _canvas.GetView(); if (v.k > 0) s_view = new PlanView { Drawing = _drawing, X = _x0 + v.x, Y = _y0 + v.y, K = v.k }; };
             DarkMode.Apply(this);
         }
+
+        // the last zoom of the plan (drawing coordinates): one for all the picks - alignment, edges, axes, centerline, surfaces
+        private sealed class PlanView { public string Drawing; public double X, Y; public float K; }
+        private static PlanView s_view;
+        private readonly string _drawing;
 
         private sealed class LayerRow
         {
@@ -280,12 +293,12 @@ namespace ABBridges
             if (_multi)
             {
                 foreach (ObjectId id in ids) { if (on) _sel.Add(id); else _sel.Remove(id); }
-                if (on) _canvas.ZoomTo(ids);
+                if (on && !_canvas.Sees(ids)) _canvas.ZoomTo(ids);      // already in sight: the zoom stays
             }
             else
             {
                 if (on && ids.Count == 1) { _sel.Clear(); _sel.Add(ids[0]); }
-                if (on) _canvas.ZoomTo(ids);
+                if (on && !_canvas.Sees(ids)) _canvas.ZoomTo(ids);
             }
             SyncLayers();
             Changed();
@@ -336,6 +349,16 @@ namespace ABBridges
                 _f = f;
                 SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
                 BackColor = Theme.PlanBg; Cursor = Cursors.Cross;
+            }
+
+            public (double x, double y, float k) GetView() => (_cx, _cy, _k);
+            public void SetView(double x, double y, float k) { _cx = (float)x; _cy = (float)y; _k = k; Invalidate(); }
+            // any of these objects in the plan as it is zoomed now
+            public bool Sees(IEnumerable<ObjectId> ids)
+            {
+                var set = new HashSet<ObjectId>(ids);
+                PointF a = World(new Point(0, Height)), b = World(new Point(Width, 0));
+                return _f._items.Any(it => set.Contains(it.Id) && it.Loops.Any(l => l.Any(p => p.X >= a.X && p.X <= b.X && p.Y >= a.Y && p.Y <= b.Y)));
             }
 
             public void ZoomAll() => Fit(_f._items.Select(i => i.Box));

@@ -609,7 +609,7 @@ namespace ABBridgesRevit
         public TendonForm(string excel, Func<string, TendonLoad> prepare, List<string> titleBlocks, bool update, List<string> details = null, string lastTable = null, Dictionary<int, string> lastSplits = null)
         {
             Text = update ? "AB Bridges - Update Tendon" : "AB Bridges - Draw Tendon";
-            Font = new System.Drawing.Font("Segoe UI", 9f);
+            Font = ABBridgesRevit.Ui.F("Segoe UI", 9f);
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(520, 680);
@@ -621,8 +621,8 @@ namespace ABBridgesRevit
             Controls.Add(new Label { Text = "Excel", Location = new Point(14, 17), AutoSize = true });
             var path = new TextBox { Location = new Point(60, 14), Width = 262, ReadOnly = true, Text = excel ?? "", BackColor = WinColor.White };
             Controls.Add(path);
-            var browse = new Button { Text = "Browse...", Location = new Point(328, 12), Size = new Size(86, 26) };
-            var reload = new Button { Text = "Reload", Location = new Point(420, 12), Size = new Size(86, 26) };
+            var browse = new ABBridgesRevit.AbButton { Text = "Browse...", Location = new Point(328, 12), Size = new Size(86, 26) };
+            var reload = new ABBridgesRevit.AbButton { Text = "Reload", Location = new Point(420, 12), Size = new Size(86, 26) };
             Controls.Add(browse); Controls.Add(reload);
             var status = new Label { Location = new Point(14, 44), Size = new Size(492, 70), BorderStyle = BorderStyle.FixedSingle, Padding = new Padding(6, 4, 4, 4), BackColor = WinColor.FromArgb(244, 246, 249) };
             Controls.Add(status);
@@ -656,7 +656,7 @@ namespace ABBridgesRevit
                 TendonSheet.ApplySplits(set, g, Splits);
                 List<string> problems = TendonSheet.Check(set, g, Splits);
                 status.Text = problems.Count == 0 ? "Ready: press " + (update ? "Update" : "Draw") + "." : string.Join("\n", problems.Take(6)) + (problems.Count > 6 ? $"\n+ {problems.Count - 6} more" : "") + "\n(fix it in the Excel, save, then Reload)";
-                status.ForeColor = problems.Count == 0 ? WinColor.FromArgb(22, 120, 60) : WinColor.Firebrick;
+                status.ForeColor = DarkMode.MapFore(problems.Count == 0 ? WinColor.FromArgb(22, 120, 60) : WinColor.Firebrick);
                 foreach (TendonProfile p in set.Profiles.OrderBy(x => x.Path).ThenBy(x => x.Stage))
                 {
                     double sp = g.SplitAfter(p);
@@ -664,7 +664,7 @@ namespace ABBridgesRevit
                     int empty = p.Pts.Count - p.Filled;
                     var it = new ListViewItem(new[] { p.Title, empty > 0 ? $"{empty} empty" : $"✓ {p.Pts.Count}",
                         p.Stage == set.Stages || p.Pts.LastOrDefault().x == "Anchor2" ? "(last stage - to the deck end)" : $"{last}  =  {sp:0.000}" });
-                    if (empty > 0) it.ForeColor = WinColor.Firebrick;
+                    if (empty > 0) it.ForeColor = DarkMode.MapFore(WinColor.Firebrick);
                     list.Items.Add(it);
                 }
                 ro.Text = $"Stages: {Math.Max(1, set.Stages)}   ·   Paths: {Math.Max(1, set.Paths)}   (paths = B2, stages = the splits)";
@@ -698,7 +698,7 @@ namespace ABBridgesRevit
                 if (set == null)
                 {
                     status.Text = ld?.Message ?? "";
-                    status.ForeColor = WinColor.Firebrick;
+                    status.ForeColor = DarkMode.MapFore(WinColor.Firebrick);
                     list.Items.Clear(); ro.Text = "";
                     if (ok != null) ok.Enabled = false;
                 }
@@ -749,7 +749,7 @@ namespace ABBridgesRevit
             if (sel < 0) sel = Enumerable.Range(0, tf.Items.Count).FirstOrDefault(i => ((string)tf.Items[i]).StartsWith(TendonDraw.TableFamilyName));
             tf.SelectedIndex = Math.Max(0, sel);
             Controls.Add(tf);
-            var load = new Button { Text = "Load...", Location = new Point(416, y - 1), Size = new Size(90, 26) };
+            var load = new ABBridgesRevit.AbButton { Text = "Load...", Location = new Point(416, y - 1), Size = new Size(90, 26) };
             load.Click += (s, e) =>
             {
                 using (var d = new OpenFileDialog { Title = "Choose the table family", Filter = "Revit family (*.rfa)|*.rfa" })
@@ -763,8 +763,8 @@ namespace ABBridgesRevit
             };
             Controls.Add(load);
 
-            ok = new Button { Text = update ? "Update" : "Draw", Location = new Point(316, 630), Size = new Size(92, 32), BackColor = UiTheme.Navy, ForeColor = WinColor.White, FlatStyle = FlatStyle.Flat, Enabled = false };
-            var cancel = new Button { Text = "Cancel", Location = new Point(414, 630), Size = new Size(92, 32), DialogResult = DialogResult.Cancel };
+            ok = new ABBridgesRevit.AbButton { Text = update ? "Update" : "Draw", Location = new Point(316, 630), Size = new Size(92, 32), BackColor = UiTheme.Navy, ForeColor = WinColor.White, FlatStyle = FlatStyle.Flat, Enabled = false };
+            var cancel = new ABBridgesRevit.AbButton { Text = "Cancel", Location = new Point(414, 630), Size = new Size(92, 32), DialogResult = DialogResult.Cancel };
             ok.Click += (s, e) =>
             {
                 TitleBlock = tb.SelectedItem as string; VScale = (double)vs.Value; Make3D = c3.Checked;
@@ -890,7 +890,7 @@ namespace ABBridgesRevit
         public TendonExcelForm(string excel, Func<string, int> spansOf)
         {
             Text = "AB Bridges - Tendon Excel";
-            Font = new System.Drawing.Font("Segoe UI", 9f);
+            Font = ABBridgesRevit.Ui.F("Segoe UI", 9f);
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(480, 400);
@@ -900,7 +900,7 @@ namespace ABBridgesRevit
 
             Controls.Add(new Label { Text = "Excel", Location = new Point(14, 17), AutoSize = true });
             var path = new TextBox { Location = new Point(110, 14), Width = 262, ReadOnly = true, Text = excel ?? "", BackColor = WinColor.White };
-            var browse = new Button { Text = "Browse...", Location = new Point(380, 12), Size = new Size(86, 26) };
+            var browse = new ABBridgesRevit.AbButton { Text = "Browse...", Location = new Point(380, 12), Size = new Size(86, 26) };
             Controls.Add(path); Controls.Add(browse);
             var info = new Label { Location = new Point(14, 46), Size = new Size(452, 22), ForeColor = UiTheme.Navy };
             Controls.Add(info);
@@ -939,7 +939,7 @@ namespace ABBridgesRevit
                 spans = 0;
                 try { spans = string.IsNullOrEmpty(p) || !File.Exists(p) ? 0 : spansOf(p); } catch { spans = 0; }
                 info.Text = spans > 0 ? $"{spans} span(s) in the Excel" : "Choose the bridge Excel (made by Civil 3D).";
-                info.ForeColor = spans > 0 ? UiTheme.Navy : WinColor.Firebrick;
+                info.ForeColor = DarkMode.MapFore(spans > 0 ? UiTheme.Navy : WinColor.Firebrick);
                 Rows();
             }
             np.ValueChanged += (s, e) => Paths();
@@ -955,8 +955,8 @@ namespace ABBridgesRevit
             Paths();
             Pick(excel);
 
-            var ok = new Button { Text = "Make sheet", Location = new Point(276, 356), Size = new Size(100, 32), BackColor = UiTheme.Navy, ForeColor = WinColor.White, FlatStyle = FlatStyle.Flat };
-            var cancel = new Button { Text = "Cancel", Location = new Point(382, 356), Size = new Size(84, 32), DialogResult = DialogResult.Cancel };
+            var ok = new ABBridgesRevit.AbButton { Text = "Make sheet", Location = new Point(276, 356), Size = new Size(100, 32), BackColor = UiTheme.Navy, ForeColor = WinColor.White, FlatStyle = FlatStyle.Flat };
+            var cancel = new ABBridgesRevit.AbButton { Text = "Cancel", Location = new Point(382, 356), Size = new Size(84, 32), DialogResult = DialogResult.Cancel };
             ok.Click += (s, e) =>
             {
                 if (grid.IsCurrentCellInEditMode) grid.EndEdit();

@@ -58,6 +58,7 @@ namespace ABBridgesRevit
         public bool UseFamilies = true;                       // false: the tool draws the bearing, pier and pile cap
         public string BearingSym = "", PierSym = "", CapSym = "", Fill = "";
         public string AbBearingSym = "", AbutSym = "", AbPileSym = "";       // the abutments: bearing, abutment, piles
+        public double PileDia = 1.0; public int PileCount;    // the abutment piles: diameter (m), number in the note (0 = not given)
         public string AbutAxes, BearAxes;                    // the axes drawn as abutments / with a bearing ("A1,A2"; null = first and last / all)
         public List<AxisFam> PerAxis = new List<AxisFam>();   // changes for single axes (empty: the same for all)
         public double CapBelow = 0.5;                         // pile cap top below the FGL (m)
@@ -166,7 +167,7 @@ namespace ABBridgesRevit
         private CheckedListBox _gaAbList, _gaBrList;
         private ComboBox _gaAxB, _gaAxM, _gaBear, _gaPier, _gaCap, _gaFill, _flSpot, _flCapFam, _flPileFam;
         private RadioButton _gaFam, _gaDraw;
-        private NumericUpDown _gaCapBelow;
+        private NumericUpDown _gaCapBelow, _gaPileD, _gaPileN;
         private CheckBox _gaNgl, _gaRoads, _gaBub, _gaSpans, _gaClr, _flCorners, _flDims, _flCentres;
         private List<AxisFam> _perAxis = new List<AxisFam>();
         private bool _loadingGa;
@@ -224,7 +225,7 @@ namespace ABBridgesRevit
             box.Paint += (s, e) => { using (var p = new Pen(DarkMode.Dark ? DarkMode.DLine : Color.FromArgb(217, 222, 229))) e.Graphics.DrawRectangle(p, 0, 0, box.Width - 1, box.Height - 1); };
             var on = new CheckBox { Checked = Get(map, key + "|ON", def.On ? "1" : "0") == "1", Location = new Point(10, 9), AutoSize = true };
             var tl = new Label { Text = title, Location = new Point(30, 9), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy };
-            var name = new TextBox { Text = Get(map, key + "|NAME", def.Name), Location = new Point(250, 5), Size = new Size(300, 26), Font = LinkTheme.Body };
+            var name = new TextBox { Text = Get(map, key + "|NAME", def.Name), Location = new Point(170, 6), Size = new Size(300, 26), Font = LinkTheme.Body };
             box.Controls.AddRange(new Control[] { on, tl, name });
             ComboBox vt = null, sc = null;
             if (templates != null)
@@ -263,10 +264,10 @@ namespace ABBridgesRevit
         private Panel SheetBar(out TextBox name, string key, string def, Dictionary<string, string> map, string what)
         {
             var top = new Panel { Dock = DockStyle.Top, Height = 40, BackColor = LinkTheme.Page };
-            top.Controls.Add(LinkTheme.Lbl("Sheet", 0, 5, 50));
-            name = new TextBox { Text = Get(map, key + "|NAME", def), Location = new Point(54, 5), Size = new Size(380, 26), Font = LinkTheme.Body };
+            top.Controls.Add(LinkTheme.Lbl("Sheet", 0, 5, 90));
+            name = new TextBox { Text = Get(map, key + "|NAME", def), Location = new Point(96, 5), Size = new Size(400, 26), Font = LinkTheme.Body };
             top.Controls.Add(name);
-            top.Controls.Add(new Label { Text = what, Location = new Point(446, 10), AutoSize = true, ForeColor = Color.DimGray });
+            top.Controls.Add(new Label { Text = what, Location = new Point(508, 9), AutoSize = true, ForeColor = Color.DimGray });
             return top;
         }
 
@@ -319,7 +320,7 @@ namespace ABBridgesRevit
                 p.Controls.Add(new Label { Text = t, Location = new Point(0, y), AutoSize = true, Font = LinkTheme.Bold, ForeColor = Brand.Navy });
                 y += 28;
             }
-            void Field(Panel p, string label, Control c, ref int y, int w = 320)
+            void Field(Panel p, string label, Control c, ref int y, int w = 400)
             {
                 p.Controls.Add(new Label { Text = label, Location = new Point(0, y + 4), AutoSize = true, ForeColor = Color.DimGray });
                 c.Location = new Point(140, y); if (w > 0) c.Width = w;
@@ -405,6 +406,12 @@ namespace ABBridgesRevit
             _gaABear = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|ABEAR", "AB-Bearing-Annotation : AB-Bearing Elevation-Annotation", "PAR-Bearing-Annotation : PAR-Bearing Elevation-Annotation")); Field(dProf, "Bearing", _gaABear, ref y2);
             _gaAbut = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|ABUT", "AB-Abutment Detail : AB-Abutment Detail", "Abutment Detail : Abutment Detail")); Field(dProf, "Abutment", _gaAbut, ref y2);
             _gaAPile = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|APILE", "AB-Pile-Annotation : AB-Pile Conc.-Annotation", "PAR-Pile-Annotation : PAR-Pile Conc.-Annotation")); Field(dProf, "Piles", _gaAPile, ref y2);
+            var pileRow = new Panel { Size = new Size(320, 28), BackColor = Color.Transparent };
+            _gaPileD = Num(0, 0, Get(map, "GA|PILED", "1.0"));
+            _gaPileN = Num(206, 0, Get(map, "GA|PILEN", "0")); _gaPileN.DecimalPlaces = 0; _gaPileN.Increment = 1;
+            pileRow.Controls.AddRange(new Control[] { _gaPileD, new Label { Text = "m", Location = new Point(86, 5), AutoSize = true, ForeColor = Color.DimGray },
+                                                      new Label { Text = "Number", Location = new Point(150, 5), AutoSize = true, ForeColor = Color.DimGray }, _gaPileN });
+            Field(dProf, "Pile diameter", pileRow, ref y2, 0);
             var per = new LinkButton("Per axis…", 0, 0, 120);
             per.Click += (s, e) => EditPerAxis();
             Field(dProf, "Other per axis", per, ref y2, 120);
@@ -600,6 +607,7 @@ namespace ABBridgesRevit
                 g.BearAxes = string.Join(",", _gaBrList.CheckedItems.Cast<object>().Select(x => x.ToString()));
             }
             g.PerAxis = _perAxis; g.CapBelow = (double)_gaCapBelow.Value;
+            g.PileDia = (double)_gaPileD.Value; g.PileCount = (int)_gaPileN.Value;
             g.Ngl = _gaNgl.Checked; g.Roads = _gaRoads.Checked; g.Bubbles = _gaBub.Checked; g.Spans = _gaSpans.Checked; g.Clearance = _gaClr.Checked;
             return g;
         }
@@ -620,15 +628,15 @@ namespace ABBridgesRevit
             List<string> fams = cats.SelectMany(c => new FilteredElementCollector(doc).OfCategory(c).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>())
                 .Select(fi => fi.Symbol?.FamilyName).Where(n => !string.IsNullOrEmpty(n) && !n.StartsWith("AB ", StringComparison.Ordinal)).Distinct().OrderBy(n => n).ToList();
             opt.Controls.Add(new Label { Text = "Spot coordinate", Location = new Point(10, 12), AutoSize = true, ForeColor = Color.DimGray });
-            _flSpot = Combo(120, 8, 250, spots, Get(map, "FL|SPOT", ""));
+            _flSpot = Combo(170, 8, 250, spots, Get(map, "FL|SPOT", ""));
             opt.Controls.Add(_flSpot);
             opt.Controls.Add(new Label { Text = "Pile cap family", Location = new Point(10, 44), AutoSize = true, ForeColor = Color.DimGray });
-            _flCapFam = Combo(120, 40, 250, fams, Get(map, "FL|CAPFAM", fams.FirstOrDefault(n => n.IndexOf("cap", StringComparison.OrdinalIgnoreCase) >= 0) ?? ""));
+            _flCapFam = Combo(170, 40, 250, fams, Get(map, "FL|CAPFAM", fams.FirstOrDefault(n => n.IndexOf("cap", StringComparison.OrdinalIgnoreCase) >= 0) ?? ""));
             opt.Controls.Add(_flCapFam);
-            opt.Controls.Add(new Label { Text = "Pile family", Location = new Point(390, 44), AutoSize = true, ForeColor = Color.DimGray });
-            _flPileFam = Combo(470, 40, 250, fams, Get(map, "FL|PILEFAM", fams.FirstOrDefault(n => n.IndexOf("pile", StringComparison.OrdinalIgnoreCase) >= 0 && n.IndexOf("cap", StringComparison.OrdinalIgnoreCase) < 0) ?? ""));
+            opt.Controls.Add(new Label { Text = "Pile family", Location = new Point(440, 44), AutoSize = true, ForeColor = Color.DimGray });
+            _flPileFam = Combo(530, 40, 250, fams, Get(map, "FL|PILEFAM", fams.FirstOrDefault(n => n.IndexOf("pile", StringComparison.OrdinalIgnoreCase) >= 0 && n.IndexOf("cap", StringComparison.OrdinalIgnoreCase) < 0) ?? ""));
             opt.Controls.Add(_flPileFam);
-            _flRot = new Label { Text = $"Rotation: {_gaRot.Value:0.00}°  (the General Arrangement plan)", Location = new Point(390, 12), AutoSize = true, ForeColor = Color.DimGray };
+            _flRot = new Label { Text = $"Rotation: {_gaRot.Value:0.00}°  (the General Arrangement plan)", Location = new Point(440, 12), AutoSize = true, ForeColor = Color.DimGray };
             opt.Controls.Add(_flRot);
             flow.Controls.Add(opt);
 
@@ -676,7 +684,7 @@ namespace ABBridgesRevit
             g.BearingSym = G("GA|BEAR", ""); g.PierSym = G("GA|PIER", ""); g.CapSym = G("GA|CAP", ""); g.Fill = G("GA|FILL", "");
             g.AbBearingSym = G("GA|ABEAR", g.BearingSym); g.AbutSym = G("GA|ABUT", ""); g.AbPileSym = G("GA|APILE", "");
             g.AbutAxes = map.TryGetValue("GA|ABAXES", out string abx) ? abx : null; g.BearAxes = map.TryGetValue("GA|BRAXES", out string brx) ? brx : null;
-            g.PerAxis = AxisFamsFrom(G("GA|PERAXIS", "")); g.CapBelow = D("GA|CAPBELOW", 0.5);
+            g.PerAxis = AxisFamsFrom(G("GA|PERAXIS", "")); g.CapBelow = D("GA|CAPBELOW", 0.5); g.PileDia = D("GA|PILED", 1.0); g.PileCount = (int)D("GA|PILEN", 0);
             g.Ngl = B("GA|NGL", true); g.Roads = B("GA|ROADS", true); g.Bubbles = B("GA|BUB", true); g.Spans = B("GA|SPANS", true); g.Clearance = B("GA|CLR", true);
             g.FromRight = B("GA|RIGHT", false); g.Rotation = D("GA|ROT", 0);
             var f = new FlSettings();
@@ -724,6 +732,7 @@ namespace ABBridgesRevit
                 if (g.AbutAxes != null) map["GA|ABAXES"] = g.AbutAxes;
                 if (g.BearAxes != null) map["GA|BRAXES"] = g.BearAxes;
                 map["GA|PERAXIS"] = AxisFamsText(g.PerAxis); map["GA|CAPBELOW"] = g.CapBelow.ToString(CI);
+                map["GA|PILED"] = g.PileDia.ToString(CI); map["GA|PILEN"] = g.PileCount.ToString(CI);
                 map["GA|NGL"] = g.Ngl ? "1" : "0"; map["GA|ROADS"] = g.Roads ? "1" : "0"; map["GA|BUB"] = g.Bubbles ? "1" : "0"; map["GA|SPANS"] = g.Spans ? "1" : "0"; map["GA|CLR"] = g.Clearance ? "1" : "0";
             }
             if (f != null)
@@ -831,7 +840,7 @@ namespace ABBridgesRevit
             var specs = new List<ViewSpec>();
             if (g.Plan.On) specs.Add(new ViewSpec { Key = "PLAN", Row = 0, Sig = Sig(Sig(g.Plan), g.Rotation, g.Stamp), Make = () => MakePlan(doc, rows, P, g.Plan, g.Rotation, log) });
             if (g.Profile.On) specs.Add(new ViewSpec { Key = "PROFILE", Row = 1,
-                Sig = Sig(Sig(g.Profile), g.FromRight, g.UseFamilies, g.BearingSym, g.PierSym, g.CapSym, g.AbBearingSym, g.AbutSym, g.AbPileSym, g.AbutAxes, g.BearAxes, g.Fill, g.CapBelow, "hollow3", g.Ngl, g.Roads, g.Bubbles, g.Spans, g.Clearance,
+                Sig = Sig(Sig(g.Profile), g.FromRight, g.UseFamilies, g.BearingSym, g.PierSym, g.CapSym, g.AbBearingSym, g.AbutSym, g.AbPileSym, g.AbutAxes, g.BearAxes, g.Fill, g.CapBelow, g.PileDia, g.PileCount, "hollow3", g.Ngl, g.Roads, g.Bubbles, g.Spans, g.Clearance,
                           string.Join(";", g.PerAxis.Select(x => x.Axis + x.Bearing + x.BearingSym + x.PierSym + x.CapSym)), g.Stamp),
                 Make = () => MakeProfile(doc, bx, g, log) });
             if (g.SecBearing.On) specs.Add(new ViewSpec { Key = "SECB", Row = 2, Sig = Sig(Sig(g.SecBearing), g.AxisBearing, g.Stamp), Make = () => MakeAxisSection(doc, bx, rows, P, g.AxisBearing, g.SecBearing, log) });
@@ -1130,7 +1139,13 @@ namespace ABBridgesRevit
                         var pile = Families(doc, v, a, Q, sof, capTop, bearing ? abs : "", g.AbutSym, g.AbPileSym, log, abutment: true,
                                             nibSta: deckEnd + outward * 0.05, mirror: outward * sgn > 0,
                                             deckTop: (atStart ? all.First() : all.Last()).Pgl, slope: EndSlope(all, atStart));
-                        if (pile != null) PileNote(doc, v, pile, Q, a.Sta, (axes.IndexOf(a) < axes.Count / 2.0 ? -1 : 1) * (int)sgn, paper, tt, log);
+                        if (pile != null)
+                        {
+                            // the diameter of the window (the project can have an empty "D" of its own: the one with a value is the family's)
+                            Parameter pd = pile.GetParameters("D").FirstOrDefault(x => x.StorageType == StorageType.Double && x.HasValue && !x.IsReadOnly && x.AsDouble() > 0);
+                            if (pd != null && g.PileDia > 0.05) { pd.Set(Ft(g.PileDia)); doc.Regenerate(); }
+                        }
+                        if (pile != null) PileNote(doc, v, pile, g, Q, a.Sta, (axes.IndexOf(a) < axes.Count / 2.0 ? -1 : 1) * (int)sgn, paper, tt, log);
                     }
                     else if (g.UseFamilies)
                     {
@@ -1462,7 +1477,7 @@ namespace ABBridgesRevit
         // Parameters sheet gives the values
         // the note of the abutment piles, with a leader: "ABUTMENT PILES" / "D(dia) - N PILES" from the pile family
         // (D / Piles_Diameter, Piles_Number / N); on the outer side of the abutment
-        private static void PileNote(Document doc, View v, FamilyInstance pile, Func<double, double, XYZ> Q, double sta, int side,
+        private static void PileNote(Document doc, View v, FamilyInstance pile, GaSettings g, Func<double, double, XYZ> Q, double sta, int side,
                                      Func<double, double> paper, TextNoteType tt, StringBuilder log)
         {
             if (tt == null) return;
@@ -1477,7 +1492,8 @@ namespace ABBridgesRevit
                 }
                 return double.NaN;
             }
-            double d = P("D", "Piles_Diameter", "Pile_Diameter"), n = P("Piles_Number", "Pile_Number", "N");
+            double d = P("D", "Piles_Diameter", "Pile_Diameter"), n = g.PileCount > 0 ? g.PileCount : P("Piles_Number", "Pile_Number", "N");
+            if (g.PileDia > 0.05 && pile.GetParameters("D").Any(x => x.StorageType == StorageType.Double && x.HasValue && x.AsDouble() > 0)) d = g.PileDia;
             string txt = $"ABUTMENT PILES\n{(double.IsNaN(d) ? "?" : (d * 1000).ToString("0", CI))}\u00D8 - {(double.IsNaN(n) ? "?" : n.ToString("0", CI))} PILES";
             doc.Regenerate();
             BoundingBoxXYZ bb = pile.get_BoundingBox(v);

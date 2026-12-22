@@ -98,11 +98,11 @@ namespace ABBridgesRevit
             Height = Height0;
             BackColor = Brand.Navy;
             var pic = new PictureBox { Image = Brand.Logo(30), Size = new Size(30, 30), Location = new Point(10, 8), SizeMode = PictureBoxSizeMode.Zoom };
-            var title = new Label { Text = "AB Bridges", ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(48, 11) };
+            var title = new Label { Text = "AB Bridges", ForeColor = Color.White, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(48, 11) };
             // the page name as a white chip (same look as the Civil 3D page chips)
-            var sub = new Label { Text = page, ForeColor = Brand.Navy, BackColor = Color.White, Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true,
+            var sub = new Label { Text = page, ForeColor = Brand.Navy, BackColor = Color.White, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f), AutoSize = true,
                                   Padding = new Padding(9, 5, 9, 5), Location = new Point(150, 9) };
-            var by = new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(143, 163, 189), Font = new Font("Segoe UI", 8.5f), AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            var by = new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(143, 163, 189), Font = ABBridgesRevit.Ui.F("Segoe UI", 8.5f), AutoSize = true, Anchor = AnchorStyles.Top | AnchorStyles.Right };
             Controls.AddRange(new Control[] { pic, title, sub, by });
             Layout += (s, e) =>
             {
@@ -123,25 +123,25 @@ namespace ABBridgesRevit
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(380, 340);
             BackColor = Color.White;
-            Font = new Font("Segoe UI", 9f);
+            Font = ABBridgesRevit.Ui.F("Segoe UI", 9f);
             Brand.SetIcon(this);
             Controls.Add(new PictureBox { Image = Brand.Logo(72), Size = new Size(72, 72), Location = new Point(20, 20) });
-            Controls.Add(new Label { Text = "AB Bridges", Font = new Font("Segoe UI Semibold", 16f), ForeColor = Brand.Navy, AutoSize = true, Location = new Point(106, 22) });
+            Controls.Add(new Label { Text = "AB Bridges", Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 16f), ForeColor = Brand.Navy, AutoSize = true, Location = new Point(106, 22) });
             Controls.Add(new Label { Text = "for Revit 2024   ·   version " + Brand.Version, ForeColor = Color.DimGray, AutoSize = true, Location = new Point(108, 62) });
-            Controls.Add(new Label { Text = "Created by " + Brand.Author, ForeColor = Brand.Navy, Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 112) });
+            Controls.Add(new Label { Text = "Created by " + Brand.Author, ForeColor = Brand.Navy, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 112) });
             var mail = new LinkLabel { Text = Brand.Email, AutoSize = true, Location = new Point(20, 134), LinkColor = Brand.Accent };
             mail.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mailto:" + Brand.Email) { UseShellExecute = true }); } catch { } };
             Controls.Add(mail);
             // Settings: the look of every AB Bridges window in Revit (kept)
             Controls.Add(new Label { BackColor = Color.FromArgb(220, 224, 230), Location = new Point(20, 166), Size = new Size(340, 1) });
-            Controls.Add(new Label { Text = "Settings", ForeColor = Brand.Navy, Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 174) });
+            Controls.Add(new Label { Text = "Settings", ForeColor = Brand.Navy, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 174) });
             Controls.Add(DarkMode.ThemeRow(20, 198));
             // AB Insight: what is done on each project -> suggestions (On / Off); Assign from Project
             var ins = new System.Windows.Forms.CheckBox { Text = "AB Insight", Checked = Insight.On, Location = new Point(20, 236), AutoSize = true };
             ins.CheckedChanged += (s, e) => Insight.On = ins.Checked;
-            var open = new System.Windows.Forms.Button { Text = "Open…", Location = new Point(110, 231), Size = new Size(80, 27) };
+            var open = new ABBridgesRevit.AbButton { Text = "Open…", Location = new Point(110, 231), Size = new Size(80, 27) };
             open.Click += (s, e) => Insight.Show(this);
-            var assign = new System.Windows.Forms.Button { Text = "Assign from Project…", Location = new Point(200, 231), Size = new Size(160, 27) };
+            var assign = new ABBridgesRevit.AbButton { Text = "Assign from Project…", Location = new Point(200, 231), Size = new Size(160, 27) };
             assign.Click += (s, e) =>
             {
                 if (Data?.Application?.ActiveUIDocument?.Document == null || Data.Application.ActiveUIDocument.Document.IsFamilyDocument)
@@ -151,7 +151,7 @@ namespace ABBridgesRevit
                 Close();
             };
             Controls.Add(ins); Controls.Add(open); Controls.Add(assign);
-            var ok = new Button { Text = "OK", Size = new Size(80, 28), Location = new Point(280, 296), DialogResult = DialogResult.OK, BackColor = Brand.Accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+            var ok = new ABBridgesRevit.AbButton { Text = "OK", Size = new Size(80, 28), Location = new Point(280, 296), DialogResult = DialogResult.OK, BackColor = Brand.Accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
             Controls.Add(ok);
             AcceptButton = CancelButton = ok;
             DarkMode.Apply(this);

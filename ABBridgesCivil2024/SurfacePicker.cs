@@ -37,7 +37,7 @@ namespace ABBridges
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            Font = new System.Drawing.Font("Segoe UI", 9f);
+            Font = Ui.F("Segoe UI", 9f);
             ClientSize = new Size(380, 360);
             ShowInTaskbar = false;
 

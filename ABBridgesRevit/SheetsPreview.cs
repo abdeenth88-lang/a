@@ -205,7 +205,7 @@ namespace ABBridgesRevit
 
             // the axes: red dashed lines a little longer than the deck, the name at the end
             using (var ap = new Pen(Color.FromArgb(220, 60, 60), 1.4f) { DashStyle = DashStyle.Dash })
-            using (var f = new Font(Font.FontFamily, 8.5f, FontStyle.Bold))
+            using (var f = ABBridgesRevit.Ui.F(Font.FontFamily, 8.5f, FontStyle.Bold))
                 foreach (var (name, l, r) in Geom.AxisLines())
                 {
                     PointF a = SX(l), b = SX(r);
@@ -222,7 +222,7 @@ namespace ABBridgesRevit
             double extra = Extra?.Invoke() ?? 1.0;
             using (var sp = new Pen(Color.FromArgb(0, 190, 220), 2.2f))
             using (var spSide = new Pen(Color.FromArgb(255, 170, 40), 2.2f))
-            using (var f = new Font(Font.FontFamily, 8f, FontStyle.Bold))
+            using (var f = ABBridgesRevit.Ui.F(Font.FontFamily, 8f, FontStyle.Bold))
                 foreach (SecItem it in Items?.Invoke() ?? Enumerable.Empty<SecItem>())
                 {
                     if (!Geom.Line(it, extra, out XYZ a, out XYZ b, out XYZ look)) continue;

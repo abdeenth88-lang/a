@@ -31,7 +31,9 @@ namespace ABExportRevit
 
         private readonly UIApplication _ui;
         private List<Document> _docs;
-        public static readonly PrintForm[] Open = new PrintForm[4];   // the PDF Print window, the Export CAD window
+        private bool _shown;
+        public bool Working { get; private set; }             // exporting now: the page does not change, the window does not close
+        private Form Win => TopLevelControl as Form ?? this;  // the Export window this page is in
         private readonly ExportMode _mode;
         private bool Cad => _mode != ExportMode.Pdf;          // one file for each line: DWG, DGN or IFC
         private bool Ifc => _mode == ExportMode.Ifc;          // 3D views, not sheets
@@ -55,25 +57,15 @@ namespace ABExportRevit
         {
             _ui = ui; _mode = mode;
             _docs = OpenDocs(ui);
-            ShowInTaskbar = true; MinimizeBox = true;
-            FormClosed += (s, e) => { if (Open[(int)_mode] == this) Open[(int)_mode] = null; Shared.Changed -= OnShared; };
+            // a page of the Export window, not a window of its own
+            TopLevel = false; FormBorderStyle = FormBorderStyle.None; Dock = DockStyle.Fill;
+            Disposed += (s, e) => Shared.Changed -= OnShared;
             Shared.Changed += OnShared;
-            Activated += (s, e) => { if (_setupOpen) { _setupOpen = false; _run.Run(app => ReadSetups(app)); } };
 
             Text = "AB EXPORT - " + Tool;
-            // fits the screen (the buttons at the bottom were below the taskbar)
-            Rectangle wa = Screen.FromPoint(System.Windows.Forms.Cursor.Position).WorkingArea;
-            Size = new Size(Math.Min(1200, wa.Width - 40), Math.Min(800, wa.Height - 30));
-            // every button stays on the screen however small the window is made
-            MinimumSize = new Size(Math.Min(980, wa.Width - 40), Math.Min(640, wa.Height - 30));
-            StartPosition = FormStartPosition.CenterScreen;
             BackColor = LinkTheme.Page; ForeColor = Color.Black; Font = LinkTheme.Body;
             KeyPreview = true;
             KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape && _prev.Visible) { e.Handled = e.SuppressKeyPress = true; HidePreview(); } };
-            Brand.SetIcon(this);
-
-            // header: the AB Bridges bar with the Dark switch
-            var head = new PagesHeader(Tool, Ifc ? "3D views and files" : "Sheets and files") { Active = 0 };
 
             // left: open projects and their sheets
             var left = Card("Open projects", out Panel lb);
@@ -155,9 +147,9 @@ namespace ABExportRevit
             rbtn.Controls.Add(Btn("Load set…", (s, e) => LoadSet(), 85));
             rbtn.Controls.Add(Btn("Reset", (s, e) => ResetAll(), 70));
             // the number of sheets of every model in the delivery, and the total
-            _count.Height = 44; _count.ForeColor = Color.FromArgb(31, 58, 95); _count.BackColor = Color.FromArgb(234, 240, 248);
-            _count.Padding = new Padding(8, 4, 8, 4); _count.Font = LinkTheme.Bold; _count.AutoEllipsis = true;
-            var hint = new Label { Height = 20, ForeColor = Muted, AutoEllipsis = true, Text = "Drag the rows up / down (or " + Kind + " files onto the list) · Del removes · double click Sheet no. / Name / Bookmark to change it (only in the export, not in Revit)" };
+            _count.Height = 48; _count.ForeColor = Color.FromArgb(31, 58, 95); _count.BackColor = Color.FromArgb(234, 240, 248);
+            _count.Padding = new Padding(8, 3, 8, 2); _count.Font = LinkTheme.Bold; _count.AutoEllipsis = true;
+            var hint = new Label { Height = 20, ForeColor = Muted, AutoEllipsis = true, Text = "Drag the rows to order them · Del removes · double click a cell to change it (only in the export)" };
             BuildPreview();
             rb.Controls.Add(_prev);
             rb.Controls.Add(_list); rb.Controls.Add(_count); rb.Controls.Add(rbtn); rb.Controls.Add(hint);
@@ -167,15 +159,15 @@ namespace ABExportRevit
                 hint.SetBounds(0, 0, W, 20);
                 int rh = rbtn.Arrange(W);
                 rbtn.SetBounds(0, Math.Max(0, H - rh), W, rh);
-                _count.SetBounds(0, Math.Max(0, H - rh - 44), W, 44);
-                _list.SetBounds(0, 22, W, Math.Max(30, H - rh - 44 - 22));
+                _count.SetBounds(0, Math.Max(0, H - rh - 48), W, 48);
+                _list.SetBounds(0, 22, W, Math.Max(30, H - rh - 48 - 22));
                 _prev.SetBounds(0, 0, W, H);
             };
 
             var split = new SplitContainer { Dock = DockStyle.Fill, BackColor = LinkTheme.Page, SplitterWidth = 8 };
             split.Panel1.Controls.Add(left); split.Panel2.Controls.Add(right);
             split.Panel1.Padding = new Padding(12, 12, 0, 0); split.Panel2.Padding = new Padding(0, 12, 12, 0);
-            Shown += (s, e) => { try { split.Panel1MinSize = 260; split.Panel2MinSize = 420; split.SplitterDistance = (int)(split.Width * 0.38); } catch { } };
+            _onShow = () => { try { split.Panel1MinSize = 260; split.Panel2MinSize = 420; split.SplitterDistance = (int)(split.Width * 0.38); } catch { } };
 
             // bottom: output
             var foot = new Panel { Dock = DockStyle.Bottom, Height = 164, BackColor = LinkTheme.Page, Padding = new Padding(12) };
@@ -208,13 +200,13 @@ namespace ABExportRevit
             // the fields stretch with the window, the options keep to the right: nothing goes out of sight
             ob.Layout += (s, e) =>
             {
-                int W = ob.Width, rightW = 420;
+                int W = ob.Width, rightW = 480;
                 int fw = Math.Max(150, W - rightW - 80 - 110);
                 _folder.Width = fw; _file.Width = fw; _namePrev.Width = fw;
                 br.Left = 80 + fw + 8; ed.Left = 80 + fw + 8; pdfLbl.Left = 80 + fw + 6;
                 int cx = Math.Max(br.Right + 16, W - rightW + 10);
                 _one.Left = cx; _each.Left = cx; _open.Left = cx;
-                int sx = cx + 225;
+                int sx = cx + 215;
                 setLbl.Left = sx; _setup.Left = sx; _setup.Width = Math.Max(120, W - sx - 4 - 76);
                 setBtn.Location = new Point(_setup.Right + 6, 22);
             };
@@ -238,8 +230,8 @@ namespace ABExportRevit
             // bottom bar: the status and the green progress bar on the left, Close / Create PDF on the right
             var bar = new Panel { Dock = DockStyle.Bottom, Height = 54, BackColor = LinkTheme.Page };
             _status.AutoSize = false; _status.ForeColor = Muted;
-            _create = Btn(Cad ? $"Export {Kind}  ›" : "Create PDF  ›", (s, e) => Create(), 140, true);
-            _close = Btn("Close", (s, e) => Close(), 90);
+            _create = Btn(Cad ? $"Export {Kind}" : "Create PDF", (s, e) => Create(), 140, true);
+            _close = Btn("Close", (s, e) => Win.Close(), 90);
             bar.Controls.Add(_status); bar.Controls.Add(_bar); bar.Controls.Add(_create); bar.Controls.Add(_close);
             bar.Layout += (s, e) =>
             {
@@ -249,8 +241,7 @@ namespace ABExportRevit
                 _bar.Location = new Point(14, 28); _bar.Size = new Size(w, 16);
             };
 
-            Controls.Add(split); Controls.Add(foot); Controls.Add(bar); Controls.Add(head);
-            Shown += (s, e) => DarkMode.Apply(this);              // dark by default, the switch at the top right
+            Controls.Add(split); Controls.Add(foot); Controls.Add(bar);
 
             Document active = ui.ActiveUIDocument?.Document;
             _folder.Text = active != null && !string.IsNullOrEmpty(active.PathName) ? Path.GetDirectoryName(active.PathName) : Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
@@ -259,6 +250,19 @@ namespace ABExportRevit
             FillTree();
             Renumber();
         }
+
+        private Action _onShow;
+
+        // the page comes to the front of the Export window
+        public void OnPage()
+        {
+            Show();
+            if (!_shown) { _shown = true; _onShow?.Invoke(); }
+            DarkMode.Apply(this);
+        }
+
+        // the Export window comes back to the front: Revit's setup window was closed, its list is read again
+        public void OnBack() { if (_setupOpen) { _setupOpen = false; _run.Run(app => ReadSetups(app)); } }
 
         // ---------------------------------------------------------------- looks
         private static Panel Card(string title, out Panel body)
@@ -292,7 +296,7 @@ namespace ABExportRevit
         private readonly Panel _prev = new Panel();
         private readonly PictureBox _pic = new PictureBox();
         private readonly Label _prevTitle = new Label();
-        private static readonly Font EyeFont = new Font("Segoe UI Emoji", 9f);
+        private static readonly Font EyeFont = ABBridgesRevit.Ui.F("Segoe UI Emoji", 9f);
         private string Eye(Item it) => it.IsPdf && !it.PdfPath.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) ? "" : "👁";
 
         private void BuildPreview()
@@ -492,7 +496,7 @@ namespace ABExportRevit
                 var sheets = new FilteredElementCollector(d).OfClass(typeof(ViewSheet)).Cast<ViewSheet>()
                     .Where(s => !s.IsPlaceholder && !s.IsTemplate)
                     .OrderBy(s => s.SheetNumber, new NaturalCompare()).ToList();
-                var dn = new TreeNode($"{d.Title}   ({sheets.Count} sheets)") { Tag = d, NodeFont = new Font("Segoe UI Semibold", 9.5f) };
+                var dn = new TreeNode($"{d.Title}   ({sheets.Count} sheets)") { Tag = d, NodeFont = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f) };
                 foreach (ViewSheet s in sheets)
                 {
                     if (q.Length > 0 && s.SheetNumber.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0 && s.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
@@ -512,7 +516,7 @@ namespace ABExportRevit
             var views = new FilteredElementCollector(d).OfClass(typeof(View3D)).Cast<View3D>()
                 .Where(v => !v.IsTemplate)
                 .OrderBy(v => v.Name == "{3D}" ? 0 : 1).ThenBy(v => v.Name, new NaturalCompare()).ToList();
-            var dn = new TreeNode($"{d.Title}   ({views.Count} 3D views)") { Tag = d, NodeFont = new Font("Segoe UI Semibold", 9.5f) };
+            var dn = new TreeNode($"{d.Title}   ({views.Count} 3D views)") { Tag = d, NodeFont = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f) };
             foreach (View3D v in views)
             {
                 if (q.Length > 0 && v.Name.IndexOf(q, StringComparison.OrdinalIgnoreCase) < 0) continue;
@@ -686,15 +690,17 @@ namespace ABExportRevit
         // while printing: the window stays visible and in front (Revit takes the focus when it exports), the buttons wait
         private void Busy(bool on)
         {
-            TopMost = on;
+            Working = on;
+            Form w = Win;
+            if (w != this) w.TopMost = on;
             foreach (Control c in new Control[] { _create, _close, _tree, _search }) if (c != null) c.Enabled = !on;
             _list.AllowDrop = !on;
-            if (on) { Show(); Activate(); }
+            if (on && w != this) { w.Show(); w.Activate(); }
         }
 
         private void Pump()
         {
-            try { if (!Visible) Show(); Refresh(); System.Windows.Forms.Application.DoEvents(); } catch { }
+            try { if (!Win.Visible) Win.Show(); Refresh(); System.Windows.Forms.Application.DoEvents(); } catch { }
         }
 
         // ---------------------------------------------------------------- typed by hand: Sheet no., Name, Bookmark (only in the PDF, never in Revit)
@@ -1007,7 +1013,7 @@ namespace ABExportRevit
             if (w > 0) using (var b = new SolidBrush(Color.FromArgb(46, 160, 67))) g.FillRectangle(b, 0, 0, w, r.Height + 1);
             using (var p = new Pen(DarkMode.Dark ? DarkMode.DLine : Color.FromArgb(200, 206, 214))) g.DrawRectangle(p, r);
             string t = $"{_v:0} %";
-            TextRenderer.DrawText(g, t, new Font("Segoe UI Semibold", 8.5f), r, _v > 50 ? Color.White : (DarkMode.Dark ? DarkMode.DInk : Color.Black),
+            TextRenderer.DrawText(g, t, ABBridgesRevit.Ui.F("Segoe UI Semibold", 8.5f), r, _v > 50 ? Color.White : (DarkMode.Dark ? DarkMode.DInk : Color.Black),
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
     }

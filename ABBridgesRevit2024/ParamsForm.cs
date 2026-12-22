@@ -57,12 +57,12 @@ namespace ABBridgesRevit
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            Font = new System.Drawing.Font("Segoe UI", 9.5f);
+            Font = ABBridgesRevit.Ui.F("Segoe UI", 9.5f);
             BackColor = Color.White;
             ShowInTaskbar = false;
             ClientSize = new Size(600, 380);
 
-            Controls.Add(new Label { Text = "Excel file", Font = new System.Drawing.Font("Segoe UI Semibold", 9.5f), Location = new Point(20, 22), AutoSize = true });
+            Controls.Add(new Label { Text = "Excel file", Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f), Location = new Point(20, 22), AutoSize = true });
             _tbExcel = new TextBox { Location = new Point(100, 18), Size = new Size(380, 25), Text = LastExcel };
             var bBrowse = Flat("Browse...", new Point(490, 16), 90, false);
             bBrowse.Click += (s, e) => Browse();
@@ -79,7 +79,7 @@ namespace ABBridgesRevit
 
             _table = new Panel { Location = new Point(20, 88), Size = new Size(560, 10), BackColor = Color.White };
             Controls.Add(_table);
-            _lAdd = new LinkLabel { Text = "+ Add family", LinkColor = Navy, ActiveLinkColor = Navy, AutoSize = true, Font = new System.Drawing.Font("Segoe UI Semibold", 9.5f) };
+            _lAdd = new LinkLabel { Text = "+ Add family", LinkColor = Navy, ActiveLinkColor = Navy, AutoSize = true, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f) };
             _lAdd.LinkBehavior = LinkBehavior.HoverUnderline;
             _lAdd.LinkClicked += (s, e) => { AddRow(null); Relayout(); };
             Controls.Add(_lAdd);
@@ -109,11 +109,11 @@ namespace ABBridgesRevit
         }
 
         private static Label HeadLbl(string t, int x) =>
-            new Label { Text = t, ForeColor = Color.White, Font = new System.Drawing.Font("Segoe UI Semibold", 9.5f), Location = new Point(x, 5), AutoSize = true, BackColor = Color.Transparent };
+            new Label { Text = t, ForeColor = Color.White, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f), Location = new Point(x, 5), AutoSize = true, BackColor = Color.Transparent };
 
         private static Button Flat(string text, Point at, int w, bool primary)
         {
-            var b = new Button
+            var b = new ABBridgesRevit.AbButton
             {
                 Text = text, Location = at, Size = new Size(w, 30), FlatStyle = FlatStyle.Flat,
                 BackColor = primary ? Navy : Color.White, ForeColor = primary ? Color.White : Navy, Cursor = Cursors.Hand
@@ -128,13 +128,13 @@ namespace ABBridgesRevit
         {
             var r = new Row();
             r.P = new Panel { Size = new Size(560, 36) };
-            r.No = new Label { Location = new Point(8, 9), AutoSize = true, ForeColor = Navy, Font = new System.Drawing.Font("Segoe UI Semibold", 10f) };
+            r.No = new Label { Location = new Point(8, 9), AutoSize = true, ForeColor = Navy, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 10f) };
             r.Cb = new ComboBox { Location = new Point(36, 5), Size = new Size(280, 25), DropDownStyle = ComboBoxStyle.DropDown, IntegralHeight = false, MaxDropDownItems = 14 };
             FillCombo(r.Cb, "");
             r.Pts = new Label { Location = new Point(332, 9), Size = new Size(80, 20), ForeColor = Color.FromArgb(55, 65, 81) };
-            r.Params = new Button { Location = new Point(428, 4), Size = new Size(96, 27), Text = "—", FlatStyle = FlatStyle.Flat, ForeColor = Navy, BackColor = Color.White, Cursor = Cursors.Hand, Enabled = false };
+            r.Params = new ABBridgesRevit.AbButton { Location = new Point(428, 4), Size = new Size(96, 27), Text = "—", FlatStyle = FlatStyle.Flat, ForeColor = Navy, BackColor = Color.White, Cursor = Cursors.Hand, Enabled = false };
             r.Params.FlatAppearance.BorderColor = Color.FromArgb(190, 196, 205);
-            r.Del = new Button { Location = new Point(530, 5), Size = new Size(26, 26), Text = "✕", FlatStyle = FlatStyle.Flat, ForeColor = Color.FromArgb(150, 150, 160), BackColor = Color.Transparent, Cursor = Cursors.Hand };
+            r.Del = new ABBridgesRevit.AbButton { Location = new Point(530, 5), Size = new Size(26, 26), Text = "✕", FlatStyle = FlatStyle.Flat, ForeColor = Color.FromArgb(150, 150, 160), BackColor = Color.Transparent, Cursor = Cursors.Hand };
             r.Del.FlatAppearance.BorderSize = 0;
             new ToolTip().SetToolTip(r.Params, "Choose which parameters go to Excel");
             new ToolTip().SetToolTip(r.Del, "Remove this family");
@@ -310,7 +310,7 @@ namespace ABBridgesRevit
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterParent;
-            Font = new System.Drawing.Font("Segoe UI", 9.5f);
+            Font = ABBridgesRevit.Ui.F("Segoe UI", 9.5f);
             BackColor = Color.White;
             ShowInTaskbar = false;
             ClientSize = new Size(520, 520);
@@ -334,14 +334,14 @@ namespace ABBridgesRevit
             };
             Controls.Add(_list);
 
-            var all = new Button { Text = "All", Location = new Point(14, 470), Size = new Size(60, 30), FlatStyle = FlatStyle.Flat };
-            var none = new Button { Text = "None", Location = new Point(80, 470), Size = new Size(60, 30), FlatStyle = FlatStyle.Flat };
-            var def = new Button { Text = "Default", Location = new Point(146, 470), Size = new Size(80, 30), FlatStyle = FlatStyle.Flat };
+            var all = new ABBridgesRevit.AbButton { Text = "All", Location = new Point(14, 470), Size = new Size(60, 30), FlatStyle = FlatStyle.Flat };
+            var none = new ABBridgesRevit.AbButton { Text = "None", Location = new Point(80, 470), Size = new Size(60, 30), FlatStyle = FlatStyle.Flat };
+            var def = new ABBridgesRevit.AbButton { Text = "Default", Location = new Point(146, 470), Size = new Size(80, 30), FlatStyle = FlatStyle.Flat };
             all.Click += (s, e) => { foreach (var p in Visible()) _on.Add(p.Name); Fill(); };
             none.Click += (s, e) => { foreach (var p in Visible()) _on.Remove(p.Name); Fill(); };
             def.Click += (s, e) => { _on.Clear(); foreach (string n in _info.DefaultSelection()) _on.Add(n); Fill(); };
-            var ok = new Button { Text = "OK", Location = new Point(340, 470), Size = new Size(80, 30), DialogResult = DialogResult.OK, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(31, 58, 95), ForeColor = Color.White };
-            var cancel = new Button { Text = "Cancel", Location = new Point(426, 470), Size = new Size(80, 30), DialogResult = DialogResult.Cancel, FlatStyle = FlatStyle.Flat };
+            var ok = new ABBridgesRevit.AbButton { Text = "OK", Location = new Point(340, 470), Size = new Size(80, 30), DialogResult = DialogResult.OK, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(31, 58, 95), ForeColor = Color.White };
+            var cancel = new ABBridgesRevit.AbButton { Text = "Cancel", Location = new Point(426, 470), Size = new Size(80, 30), DialogResult = DialogResult.Cancel, FlatStyle = FlatStyle.Flat };
             Controls.AddRange(new Control[] { all, none, def, ok, cancel });
             AcceptButton = ok;
             CancelButton = cancel;

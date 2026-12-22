@@ -22,8 +22,8 @@ namespace ABBridges
         public static Color Bad => DarkMode.Dark ? DarkMode.DBad : Color.Firebrick;
         public static Color Ok => DarkMode.Dark ? DarkMode.DOk : Color.ForestGreen;
         public static Color PlanBg => DarkMode.Dark ? Color.FromArgb(17, 24, 33) : Color.White;
-        public static readonly Font Body = new Font("Segoe UI", 9f);
-        public static readonly Font Bold = new Font("Segoe UI Semibold", 9.5f);
+        public static readonly Font Body = Ui.F("Segoe UI", 9f);
+        public static readonly Font Bold = Ui.F("Segoe UI Semibold", 9.5f);
 
         // plan colours (brighter in dark mode so they read on the dark plan)
         private static bool D => DarkMode.Dark;
@@ -68,16 +68,16 @@ namespace ABBridges
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(380, 310);
             BackColor = Color.White;
-            Font = new Font("Segoe UI", 9f);
+            Font = Ui.F("Segoe UI", 9f);
             Controls.Add(new PictureBox { Image = Brand.Logo(72), Size = new Size(72, 72), Location = new Point(20, 20), SizeMode = PictureBoxSizeMode.Zoom });
-            Controls.Add(new Label { Text = "AB Bridges", Font = new Font("Segoe UI Semibold", 16f), ForeColor = Color.FromArgb(31, 58, 95), AutoSize = true, Location = new Point(106, 22) });
+            Controls.Add(new Label { Text = "AB Bridges", Font = Ui.F("Segoe UI Semibold", 16f), ForeColor = Color.FromArgb(31, 58, 95), AutoSize = true, Location = new Point(106, 22) });
             Controls.Add(new Label { Text = "for Civil 3D   ·   version " + Brand.Version, ForeColor = Color.DimGray, AutoSize = true, Location = new Point(108, 62) });
-            Controls.Add(new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(31, 58, 95), Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 112) });
+            Controls.Add(new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(31, 58, 95), Font = Ui.F("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 112) });
             var mail = new LinkLabel { Text = Brand.Email, AutoSize = true, Location = new Point(20, 134) };
             mail.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mailto:" + Brand.Email) { UseShellExecute = true }); } catch { } };
             Controls.Add(mail);
             Controls.Add(new Label { BackColor = Color.FromArgb(220, 224, 230), Location = new Point(20, 166), Size = new Size(340, 1) });
-            Controls.Add(new Label { Text = "Settings", ForeColor = Color.FromArgb(31, 58, 95), Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 174) });
+            Controls.Add(new Label { Text = "Settings", ForeColor = Color.FromArgb(31, 58, 95), Font = Ui.F("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 174) });
             Controls.Add(DarkMode.ThemeRow(20, 198));
             // AB Insight: the commands used on each drawing -> suggestions (On / Off)
             var ins = new CheckBox { Text = "AB Insight", Checked = Insight.On, Location = new Point(20, 236), AutoSize = true };
@@ -150,9 +150,9 @@ namespace ABBridges
             Height = 46;
             BackColor = Theme.Navy;
             var pic = new PictureBox { Image = Brand.Logo(30), Size = new Size(30, 30), Location = new Point(10, 8), SizeMode = PictureBoxSizeMode.Zoom };
-            var title = new Label { Text = "AB Bridges", ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(48, 11) };
-            var sub = new Label { Text = page, ForeColor = Color.FromArgb(175, 192, 214), Font = new Font("Segoe UI", 9f), AutoSize = true, Location = new Point(150, 16) };
-            var by = new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(143, 163, 189), Font = new Font("Segoe UI", 8.5f), AutoSize = true };
+            var title = new Label { Text = "AB Bridges", ForeColor = Color.White, Font = Ui.F("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(48, 11) };
+            var sub = new Label { Text = page, ForeColor = Color.FromArgb(175, 192, 214), Font = Ui.F("Segoe UI", 9f), AutoSize = true, Location = new Point(150, 16) };
+            var by = new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(143, 163, 189), Font = Ui.F("Segoe UI", 8.5f), AutoSize = true };
             Controls.AddRange(new Control[] { pic, title, sub, by });
             Layout += (s, e) =>
             {
@@ -173,7 +173,7 @@ namespace ABBridges
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
             Cursor = Cursors.Hand;
-            Font = new Font("Segoe UI Semibold", 9.5f);
+            Font = Ui.F("Segoe UI Semibold", 9.5f);
             Height = 30;
         }
 
@@ -231,7 +231,7 @@ namespace ABBridges
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
             FlatStyle = FlatStyle.Flat;
             FlatAppearance.BorderSize = 0;
-            Font = new Font("Segoe UI Semibold", 9f);
+            Font = Ui.F("Segoe UI Semibold", 9f);
             Cursor = Cursors.Hand;
             Height = 28;
             BackColor = Color.Transparent;
@@ -288,7 +288,7 @@ namespace ABBridges
             Height = 48;
             BackColor = Theme.Navy;
             Controls.Add(new PictureBox { Image = Brand.Logo(28), Size = new Size(28, 28), Location = new Point(10, 10), SizeMode = PictureBoxSizeMode.Zoom });
-            _title = new Label { Text = "AB Bridges", ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(44, 13) };
+            _title = new Label { Text = "AB Bridges", ForeColor = Color.White, Font = Ui.F("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(44, 13) };
             Controls.Add(_title);
             for (int i = 0; i < pages.Length; i++)
             {
@@ -298,7 +298,7 @@ namespace ABBridges
                 _b.Add(c);
                 Controls.Add(c);
             }
-            _by = new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(143, 163, 189), Font = new Font("Segoe UI", 8.5f), AutoSize = true };
+            _by = new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(143, 163, 189), Font = Ui.F("Segoe UI", 8.5f), AutoSize = true };
             Controls.Add(_by);
             Resize += (s, e) => Lay();
             Lay();
@@ -361,8 +361,8 @@ namespace ABBridges
             Func<double, double, PointF> P = (x, z) => new PointF((float)(padL + (x - x0) * sx), (float)(Height - padB - (z - z0) * sz));
             g.SetClip(new RectangleF(padL, 0, Width - padL - padR, Height));
 
-            using (var f = new Font("Arial", 8f))
-            using (var fb = new Font("Arial", 8f, FontStyle.Bold))
+            using (var f = Ui.F("Arial", 8f))
+            using (var fb = Ui.F("Arial", 8f, FontStyle.Bold))
             using (var ink = new Pen(Theme.Ink, 0.9f))
             using (var conc = new HatchBrush(HatchStyle.DottedGrid, Color.FromArgb(150, 150, 150), Color.FromArgb(237, 237, 237)))
             using (var deckB = new HatchBrush(HatchStyle.Percent10, Color.FromArgb(140, 140, 140), Color.FromArgb(242, 242, 242)))
@@ -520,7 +520,7 @@ namespace ABBridges
             bool shift = (ModifierKeys & Keys.Shift) != 0;
             float wx = ToWorldX(_mouse.Value.X);
             float yTop = _oy - 4, yBot = Height - 18;
-            using (var f = new Font("Segoe UI", 8f))
+            using (var f = Ui.F("Segoe UI", 8f))
             {
                 if (shift)
                 {
@@ -545,13 +545,13 @@ namespace ABBridges
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
-            using (var tf = new Font("Segoe UI Semibold", 9f)) g.DrawString(Title, tf, Brushes.DimGray, 6, 4);
+            using (var tf = Ui.F("Segoe UI Semibold", 9f)) g.DrawString(Title, tf, Brushes.DimGray, 6, 4);
             var all = _lines.Where(l => !l.NoFit).SelectMany(l => l.P).ToList();
             if (all.Count == 0) all = _lines.SelectMany(l => l.P).ToList();
             _frame = false;
             if (all.Count == 0)
             {
-                using (var f = new Font("Segoe UI", 10f))
+                using (var f = Ui.F("Segoe UI", 10f))
                     TextRenderer.DrawText(g, Empty, f, ClientRectangle, Theme.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 return;
             }
@@ -598,8 +598,8 @@ namespace ABBridges
             var used = new List<RectangleF>();
             float top = oy;
             using (var pen = new Pen(Theme.Dim, 0.8f))
-            using (var f = new Font("Segoe UI", 8f))
-            using (var fs = new Font("Segoe UI", 7f))
+            using (var f = Ui.F("Segoe UI", 8f))
+            using (var fs = Ui.F("Segoe UI", 7f))
             {
                 pen.CustomStartCap = pen.CustomEndCap = new AdjustableArrowCap(3, 4);
                 // per row (same Off): a value that would touch the one before it goes one line up (two levels), never on top
@@ -631,7 +631,7 @@ namespace ABBridges
             }
 
             foreach (PText t in _texts)
-                using (var f = new Font("Segoe UI", t.Size))
+                using (var f = Ui.F("Segoe UI", t.Size))
                 {
                     PointF p = T(t.P);
                     SizeF sz = g.MeasureString(t.T, f);

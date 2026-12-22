@@ -1,4 +1,4 @@
-// AB EXPORT for Revit - ribbon tab "AB EXPORT", one panel: PDF Print, Export CAD, Export DGN, Export IFC (sheets of every open project + files -> one delivery).
+// AB EXPORT for Revit - one button "Export": one window with the pages PDF, DWG, DGN, IFC (sheets of every open project + files -> one delivery).
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -41,31 +41,16 @@ namespace ABExportRevit
         public Result OnShutdown(UIControlledApplication app) => Result.Succeeded;
     }
 
-    // the four buttons: the AB EXPORT tab, and the Export panel of AB Bridges
+    // the Export button: the AB EXPORT tab, and the Export panel of AB Bridges
     public static class ExportRibbon
     {
         public static void Add(RibbonPanel panel)
         {
             string asm = Assembly.GetExecutingAssembly().Location;
-            panel.AddItem(new PushButtonData("ABE_PdfPrint", "PDF\nPrint", asm, typeof(PdfPrintCommand).FullName)
+            panel.AddItem(new PushButtonData("ABE_Export", "Export", asm, typeof(ExportCommand).FullName)
             {
-                ToolTip = "Sheets of every open project and PDF files from this computer, in the order you set, printed to one PDF (and/or one PDF per sheet).",
-                LargeImage = Icon(32, "PDF", Color.FromArgb(232, 119, 34)), Image = Icon(16, "PDF", Color.FromArgb(232, 119, 34))
-            });
-            panel.AddItem(new PushButtonData("ABE_ExportCad", "Export\nCAD", asm, typeof(ExportCadCommand).FullName)
-            {
-                ToolTip = "Sheets of every open project to DWG files (one file for each sheet, named by its bookmark), with the DWG export setups saved in Revit; DWG files from this computer are copied with them.",
-                LargeImage = Icon(32, "DWG", Color.FromArgb(46, 125, 190)), Image = Icon(16, "DWG", Color.FromArgb(46, 125, 190))
-            });
-            panel.AddItem(new PushButtonData("ABE_ExportDgn", "Export\nDGN", asm, typeof(ExportDgnCommand).FullName)
-            {
-                ToolTip = "Sheets of every open project to DGN files (one file for each sheet, named by its bookmark), with the DGN export setups saved in Revit; DGN files from this computer are copied with them.",
-                LargeImage = Icon(32, "DGN", Color.FromArgb(46, 150, 90)), Image = Icon(16, "DGN", Color.FromArgb(46, 150, 90))
-            });
-            panel.AddItem(new PushButtonData("ABE_ExportIfc", "Export\nIFC", asm, typeof(ExportIfcCommand).FullName)
-            {
-                ToolTip = "3D views of every open project to IFC files (one file for each view, named by the project or by what you type), in the IFC version you choose; IFC files from this computer are copied with them.",
-                LargeImage = Icon(32, "IFC", Color.FromArgb(124, 82, 180)), Image = Icon(16, "IFC", Color.FromArgb(124, 82, 180))
+                ToolTip = "One window with a page for each kind: PDF, DWG, DGN and IFC. Sheets (3D views for IFC) of every open project and files from this computer, in the order you set; every page exports on its own.",
+                LargeImage = Icon(32), Image = Icon(16)
             });
         }
 
@@ -85,35 +70,21 @@ namespace ABExportRevit
             }
         }
 
-        // a small drawn icon: a page with "PDF" / "DWG"
-        private static BitmapSource Icon(int size, string label, Color band)
+        // a small drawn icon: a page with an arrow going out of it
+        private static BitmapSource Icon(int size)
         {
-            using (var bmp = new Bitmap(size, size))
+            var bmp = new Bitmap(size, size);
+            using (Graphics g = Graphics.FromImage(bmp))
             {
-                using (Graphics g = Graphics.FromImage(bmp))
-                {
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.Clear(Color.Transparent);
-                    float s = size / 32f;
-                    using (var b = new SolidBrush(Color.FromArgb(31, 58, 95))) g.FillRectangle(b, 6 * s, 2 * s, 20 * s, 28 * s);
-                    using (var b = new SolidBrush(Color.White)) g.FillRectangle(b, 9 * s, 6 * s, 14 * s, 2 * s);
-                    using (var b = new SolidBrush(Color.White)) g.FillRectangle(b, 9 * s, 10 * s, 14 * s, 2 * s);
-                    using (var b = new SolidBrush(band)) g.FillRectangle(b, 3 * s, 16 * s, 26 * s, 11 * s);
-                    if (size >= 24)
-                        using (var f = new Font("Segoe UI", 7.5f * s, FontStyle.Bold, GraphicsUnit.Pixel))
-                        using (var b = new SolidBrush(Color.White))
-                            g.DrawString(label, f, b, 5 * s, 16.5f * s);
-                }
-                using (var ms = new MemoryStream())
-                {
-                    bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
-                    ms.Position = 0;
-                    var bi = new BitmapImage();
-                    bi.BeginInit(); bi.CacheOption = BitmapCacheOption.OnLoad; bi.StreamSource = ms; bi.EndInit();
-                    bi.Freeze();
-                    return bi;
-                }
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+                float s = size / 32f;
+                using (var b = new SolidBrush(Color.FromArgb(31, 58, 95))) g.FillRectangle(b, 4 * s, 2 * s, 19 * s, 28 * s);
+                using (var b = new SolidBrush(Color.White)) { g.FillRectangle(b, 7 * s, 6 * s, 13 * s, 2 * s); g.FillRectangle(b, 7 * s, 10 * s, 13 * s, 2 * s); g.FillRectangle(b, 7 * s, 25 * s, 9 * s, 2 * s); }
+                using (var b = new SolidBrush(Color.FromArgb(232, 119, 34)))
+                    g.FillPolygon(b, new[] { new PointF(10 * s, 15 * s), new PointF(20 * s, 15 * s), new PointF(20 * s, 11 * s), new PointF(31 * s, 18 * s), new PointF(20 * s, 25 * s), new PointF(20 * s, 21 * s), new PointF(10 * s, 21 * s) });
             }
+            return Picture(bmp);
         }
     }
 
@@ -128,43 +99,19 @@ namespace ABExportRevit
     }
 
     [Transaction(TransactionMode.Manual)]
-    public class PdfPrintCommand : IExternalCommand
+    public class ExportCommand : IExternalCommand
     {
-        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => Opener.Open(data, ExportMode.Pdf);
-    }
-
-    [Transaction(TransactionMode.Manual)]
-    public class ExportCadCommand : IExternalCommand
-    {
-        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => Opener.Open(data, ExportMode.Cad);
-    }
-
-    [Transaction(TransactionMode.Manual)]
-    public class ExportDgnCommand : IExternalCommand
-    {
-        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => Opener.Open(data, ExportMode.Dgn);
-    }
-
-    [Transaction(TransactionMode.Manual)]
-    public class ExportIfcCommand : IExternalCommand
-    {
-        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements) => Opener.Open(data, ExportMode.Ifc);
-    }
-
-    internal static class Opener
-    {
-        // a free window: minimize it and work in Revit; pressing the button again brings it back (one window of each kind)
-        public static Result Open(ExternalCommandData data, ExportMode mode)
+        // a free window: minimize it and work in Revit; pressing the button again brings it back
+        public Result Execute(ExternalCommandData data, ref string message, ElementSet elements)
         {
-            int k = (int)mode;
             try
             {
-                PrintForm cur = PrintForm.Open[k];
+                ExportForm cur = ExportForm.Current;
                 // a window left from a failed start is thrown away
                 if (cur != null && (cur.IsDisposed || !cur.Visible && cur.WindowState != System.Windows.Forms.FormWindowState.Minimized))
                 {
                     try { cur.Dispose(); } catch { }
-                    PrintForm.Open[k] = cur = null;
+                    ExportForm.Current = cur = null;
                 }
                 if (cur != null)
                 {
@@ -172,16 +119,16 @@ namespace ABExportRevit
                     cur.Activate();
                     return Result.Succeeded;
                 }
-                var f = new PrintForm(data.Application, mode);
+                var f = new ExportForm(data.Application);
                 f.Show();
-                PrintForm.Open[k] = f;
+                ExportForm.Current = f;
                 return Result.Succeeded;
             }
             catch (Exception ex)
             {
-                PrintForm.Open[k] = null;
+                ExportForm.Current = null;
                 // the whole error (where it happened) so it can be fixed
-                System.Windows.Forms.MessageBox.Show(ex.ToString(), "AB EXPORT - could not open");
+                System.Windows.Forms.MessageBox.Show(ex.ToString(), "AB Bridges - Export could not open");
                 return Result.Cancelled;
             }
         }

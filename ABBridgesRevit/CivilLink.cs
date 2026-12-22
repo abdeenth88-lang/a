@@ -42,8 +42,8 @@ namespace ABBridgesRevit
         public static readonly Color Navy = Brand.Navy;
         public static Color Accent => Brand.Accent;
         public static readonly Color Page = Color.FromArgb(247, 248, 250);
-        public static readonly Font Body = new Font("Segoe UI", 9f);
-        public static readonly Font Bold = new Font("Segoe UI Semibold", 9.5f);
+        public static readonly Font Body = ABBridgesRevit.Ui.F("Segoe UI", 9f);
+        public static readonly Font Bold = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f);
 
         public static Form NewForm(string title, string page, int w, int h)
         {
@@ -72,7 +72,7 @@ namespace ABBridgesRevit
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
             FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0;
-            Font = new Font("Segoe UI Semibold", 9f); Cursor = Cursors.Hand;
+            Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9f); Cursor = Cursors.Hand;
             Text = text; Location = new Point(x, y); Size = new Size(w, 28); Look = look; BackColor = Color.Transparent;
         }
 
@@ -370,7 +370,7 @@ namespace ABBridgesRevit
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(460, 120);
             Font = LinkTheme.Body; BackColor = LinkTheme.Page;
-            Controls.Add(new Label { Text = "Waiting for the AB Bridges dialog …", Font = new Font("Segoe UI Semibold", 11f), ForeColor = LinkTheme.Navy, Location = new Point(16, 12), AutoSize = true });
+            Controls.Add(new Label { Text = "Waiting for the AB Bridges dialog …", Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 11f), ForeColor = LinkTheme.Navy, Location = new Point(16, 12), AutoSize = true });
             Controls.Add(new Label { Text = text, Location = new Point(16, 42), Size = new Size(430, 36), ForeColor = Color.DimGray });
             var cancel = new LinkButton("Cancel", 354, 84, 92) { DialogResult = DialogResult.Cancel };
             Controls.Add(cancel); CancelButton = cancel;

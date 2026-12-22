@@ -65,8 +65,8 @@ namespace ABExportRevit
         public static readonly Color Navy = Brand.Navy;
         public static Color Accent => Brand.Accent;
         public static readonly Color Page = Color.FromArgb(247, 248, 250);
-        public static readonly Font Body = new Font("Segoe UI", 9f);
-        public static readonly Font Bold = new Font("Segoe UI Semibold", 9.5f);
+        public static readonly Font Body = ABBridgesRevit.Ui.F("Segoe UI", 9f);
+        public static readonly Font Bold = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f);
     }
 
     internal enum LinkLook { Normal, Primary, Accent, Danger }
@@ -81,7 +81,7 @@ namespace ABExportRevit
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
             FlatStyle = FlatStyle.Flat; FlatAppearance.BorderSize = 0;
-            Font = new Font("Segoe UI Semibold", 9f); Cursor = Cursors.Hand;
+            Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9f); Cursor = Cursors.Hand;
             Text = text; Location = new Point(x, y); Size = new Size(w, 28); Look = look; BackColor = Color.Transparent;
         }
 
@@ -142,11 +142,11 @@ namespace ABExportRevit
             _pages = pages;
             Dock = DockStyle.Top; Height = 48; BackColor = Brand.Navy; DoubleBuffered = true;
             Controls.Add(new PictureBox { Image = Brand.Logo(28), Size = new Size(28, 28), Location = new Point(10, 10), SizeMode = PictureBoxSizeMode.Zoom });
-            // the title after "AB EXPORT" (measured: it was placed at a fixed x and ran into the name)
-            var name = new Label { Text = "AB EXPORT", ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(44, 13), BackColor = Color.Transparent };
+            // the title after "AB Bridges" (measured: it was placed at a fixed x and ran into the name)
+            var name = new Label { Text = "AB Bridges", ForeColor = Color.White, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(44, 13), BackColor = Color.Transparent };
             Controls.Add(name);
-            int tx = 44 + TextRenderer.MeasureText("AB EXPORT", name.Font).Width + 10;
-            var tl = new Label { Text = title, ForeColor = Color.FromArgb(175, 192, 214), Font = new Font("Segoe UI", 9f), AutoSize = true, Location = new Point(tx, 17), BackColor = Color.Transparent };
+            int tx = 44 + TextRenderer.MeasureText("AB Bridges", name.Font).Width + 10;
+            var tl = new Label { Text = title, ForeColor = Color.FromArgb(175, 192, 214), Font = ABBridgesRevit.Ui.F("Segoe UI", 9f), AutoSize = true, Location = new Point(tx, 17), BackColor = Color.Transparent };
             Controls.Add(tl);
             _chipX = tx + TextRenderer.MeasureText(title ?? "", tl.Font).Width + 24;
             MouseClick += (s, e) => { for (int i = 0; i < _chips.Count; i++) if (_chips[i].r.Contains(e.Location)) PageClicked?.Invoke(i); };
@@ -159,7 +159,7 @@ namespace ABExportRevit
             g.SmoothingMode = SmoothingMode.AntiAlias;
             _chips.Clear();
             int x = _chipX;
-            using (var fb = new Font("Segoe UI Semibold", 9f))
+            using (var fb = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9f))
                 for (int i = 0; i < _pages.Length; i++)
                 {
                     string num = (i + 1).ToString(CultureInfo.InvariantCulture);
@@ -192,19 +192,19 @@ namespace ABExportRevit
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(380, 268);
             BackColor = Color.White;
-            Font = new Font("Segoe UI", 9f);
+            Font = ABBridgesRevit.Ui.F("Segoe UI", 9f);
             Brand.SetIcon(this);
             Controls.Add(new PictureBox { Image = Brand.Logo(72), Size = new Size(72, 72), Location = new Point(20, 20), SizeMode = PictureBoxSizeMode.Zoom });
-            Controls.Add(new Label { Text = "AB EXPORT", Font = new Font("Segoe UI Semibold", 16f), ForeColor = Brand.Navy, AutoSize = true, Location = new Point(106, 22) });
+            Controls.Add(new Label { Text = "AB EXPORT", Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 16f), ForeColor = Brand.Navy, AutoSize = true, Location = new Point(106, 22) });
             Controls.Add(new Label { Text = "for Revit   ·   PDF · DWG · DGN · IFC", ForeColor = Color.DimGray, AutoSize = true, Location = new Point(108, 56) });
-            Controls.Add(new Label { Text = "Created by " + Brand.Author, ForeColor = Brand.Navy, Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 112) });
+            Controls.Add(new Label { Text = "Created by " + Brand.Author, ForeColor = Brand.Navy, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 112) });
             var mail = new LinkLabel { Text = Brand.Email, AutoSize = true, Location = new Point(20, 134), LinkColor = Brand.Accent };
             mail.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mailto:" + Brand.Email) { UseShellExecute = true }); } catch { } };
             Controls.Add(mail);
             Controls.Add(new Label { BackColor = Color.FromArgb(220, 224, 230), Location = new Point(20, 166), Size = new Size(340, 1) });
-            Controls.Add(new Label { Text = "Settings", ForeColor = Brand.Navy, Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 174) });
+            Controls.Add(new Label { Text = "Settings", ForeColor = Brand.Navy, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 174) });
             Controls.Add(DarkMode.ThemeRow(20, 198));
-            var ok = new Button { Text = "OK", Size = new Size(80, 28), Location = new Point(280, 228), DialogResult = DialogResult.OK, BackColor = Brand.Accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+            var ok = new ABBridgesRevit.AbButton { Text = "OK", Size = new Size(80, 28), Location = new Point(280, 228), DialogResult = DialogResult.OK, BackColor = Brand.Accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
             Controls.Add(ok);
             AcceptButton = CancelButton = ok;
             DarkMode.Apply(this);

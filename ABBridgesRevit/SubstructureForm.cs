@@ -162,7 +162,7 @@ namespace ABBridgesRevit
             Axes = saved ?? new Dictionary<string, SubAxis>(StringComparer.OrdinalIgnoreCase);
 
             Text = "AB Bridges - Substructure";
-            Font = new System.Drawing.Font("Segoe UI", 9f);
+            Font = ABBridgesRevit.Ui.F("Segoe UI", 9f);
             FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = true;
             MinimizeBox = false;
@@ -207,7 +207,7 @@ namespace ABBridgesRevit
             Controls.Add(_copyBtn);
 
             // ---- families of the axis
-            _famHead = new Label { Location = new Point(12, 110), Size = new Size(506, 18), Font = new System.Drawing.Font("Segoe UI Semibold", 9.5f), ForeColor = Navy };
+            _famHead = new Label { Location = new Point(12, 110), Size = new Size(506, 18), Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f), ForeColor = Navy };
             Controls.Add(_famHead);
             _grid = new DataGridView
             {
@@ -218,7 +218,7 @@ namespace ABBridgesRevit
                 ColumnHeadersHeight = 26, EnableHeadersVisualStyles = false
             };
             _grid.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(243, 244, 246);
-            _grid.ColumnHeadersDefaultCellStyle.Font = new System.Drawing.Font("Segoe UI Semibold", 9f);
+            _grid.ColumnHeadersDefaultCellStyle.Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9f);
             _grid.RowTemplate.Height = 26;
             _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "No", HeaderText = "#", Width = 32, ReadOnly = true, SortMode = DataGridViewColumnSortMode.NotSortable });
             // the family is chosen in a list with a search box (click the cell)
@@ -229,11 +229,11 @@ namespace ABBridgesRevit
             var pick = new DataGridViewButtonColumn { Name = "Pick", HeaderText = "", Text = "▾", UseColumnTextForButtonValue = true, Width = 26,
                                                       FlatStyle = FlatStyle.Flat, SortMode = DataGridViewColumnSortMode.NotSortable };
             _grid.Columns.Add(pick);
-            var surf = new DataGridViewComboBoxColumn { Name = "Surf", HeaderText = "Surface", Width = 72, FlatStyle = FlatStyle.Flat, SortMode = DataGridViewColumnSortMode.NotSortable };
+            var surf = new DataGridViewComboBoxColumn { Name = "Surf", HeaderText = "Surface", Width = 84, FlatStyle = FlatStyle.Flat, SortMode = DataGridViewColumnSortMode.NotSortable };
             surf.Items.AddRange("Design", "NGL", "Soffit");
             _grid.Columns.Add(surf);
             _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "V", HeaderText = "Vertical (m)", Width = 82, SortMode = DataGridViewColumnSortMode.NotSortable });
-            _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "H", HeaderText = "From center (m)", Width = 102, SortMode = DataGridViewColumnSortMode.NotSortable });
+            _grid.Columns.Add(new DataGridViewTextBoxColumn { Name = "H", HeaderText = "Center (m)", Width = 86, SortMode = DataGridViewColumnSortMode.NotSortable });
             // pick the offset from a line in a plan (linked CAD, model / detail line)
             _grid.Columns.Add(new DataGridViewButtonColumn { Name = "PickH", HeaderText = "", Text = "⌖", UseColumnTextForButtonValue = true, Width = 28,
                                                              FlatStyle = FlatStyle.Flat, SortMode = DataGridViewColumnSortMode.NotSortable,
@@ -258,7 +258,7 @@ namespace ABBridgesRevit
             };
             Controls.Add(_grid);
 
-            Button add = Flat("+ Add family", new Point(12, 304), 110, false);
+            Button add = Flat("+ Add family", new Point(12, 304), 104, false);
             add.Click += (s, e) => { if (Cur == null) return; Cur.Rows.Add(new SubRow()); FillGrid(Cur.Rows.Count - 1); Changed(); };
             Button up = Flat("↑", new Point(128, 304), 40, false);
             up.Click += (s, e) => MoveRow(-1);
@@ -275,23 +275,22 @@ namespace ABBridgesRevit
             };
             Controls.AddRange(new Control[] { add, up, down, remove });
             // load .rfa files into the project without opening them; the new types show in every family list at once
-            _loadBtn = Flat("Load family...", new Point(304, 304), 120, true);
-            _loadBtn.BackColor = Orange; _loadBtn.FlatAppearance.BorderColor = Orange;
+            _loadBtn = Flat("Load family…", new Point(304, 304), 108, false);
             _loadBtn.Click += (s, e) => LoadFamilyFiles();
             Controls.Add(_loadBtn);
             // the plan where lines are picked
-            _pickLbl = new Label { Text = "⌖ pick in", Location = new Point(312, 311), AutoSize = true, ForeColor = Grey };
-            _pickView = new ComboBox { Location = new Point(376, 306), Size = new Size(142, 25), DropDownStyle = ComboBoxStyle.DropDownList };
+            _pickLbl = new Label { Text = "⌖  Pick in", Location = new Point(312, 311), AutoSize = true, ForeColor = Grey };
+            _pickView = new ComboBox { Location = new Point(376, 306), Size = new Size(130, 25), DropDownStyle = ComboBoxStyle.DropDownList };
             Controls.Add(_pickLbl);
             Controls.Add(_pickView);
             _addBtn = add; _upBtn = up; _downBtn = down; _removeBtn = remove;
 
             // ---- details: bearing settings / family parameters
-            _detHead = new Label { Location = new Point(12, 346), Size = new Size(506, 18), Font = new System.Drawing.Font("Segoe UI Semibold", 9.5f), ForeColor = Navy };
+            _detHead = new Label { Location = new Point(12, 346), Size = new Size(506, 18), Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f), ForeColor = Navy };
             Controls.Add(_detHead);
 
             // bearings: one row centered on the deck center (+ From center in the grid), all at one level (Surface + Vertical)
-            _bear = new Panel { Location = new Point(12, 366), Size = new Size(506, 104) };
+            _bear = new Panel { Location = new Point(12, 366), Size = new Size(506, 124) };
             _bear.Controls.Add(new Label { Text = "Number of bearings", Location = new Point(0, 6), AutoSize = true });
             _count = new NumericUpDown { Location = new Point(140, 3), Size = new Size(70, 25), Minimum = 1, Maximum = 30, Value = 2, TextAlign = HorizontalAlignment.Right };
             _bear.Controls.Add(_count);
@@ -303,8 +302,8 @@ namespace ABBridgesRevit
             _bear.Controls.Add(_equal);
             _bear.Controls.Add(_typed);
             _bear.Controls.Add(new Label { Text = "Spacing (m)", Location = new Point(0, 64), AutoSize = true });
-            _bear.Controls.Add(new Label { Text = "All bearings at one level: Surface at the deck center + Vertical; centered on the deck center (+ From center).",
-                                           Location = new Point(0, 88), Size = new Size(506, 16), ForeColor = Grey });
+            _bear.Controls.Add(new Label { Text = "All bearings at one level: Surface at the deck center + Vertical; centered on the deck center (+ Center).",
+                                           Location = new Point(0, 88), Size = new Size(590, 34), ForeColor = Grey });
             _spacings = new TextBox { Location = new Point(140, 61), Size = new Size(240, 25) };
             _bear.Controls.Add(_spacings);
             _spHint = new Label { Location = new Point(388, 64), Size = new Size(118, 18), ForeColor = Grey };
@@ -317,7 +316,7 @@ namespace ABBridgesRevit
             Controls.Add(_bear);
 
             // abutment: point 1 / point 2 on the left / right deck edges (Swap flips them), Design at the edges + Vertical
-            _abutPanel = new Panel { Location = new Point(12, 366), Size = new Size(506, 50), Visible = false };
+            _abutPanel = new Panel { Location = new Point(12, 366), Size = new Size(506, 66), Visible = false };
             _swap = new CheckBox { Text = "Swap points (point 1 on the right edge, point 2 on the left)", Location = new Point(0, 4), AutoSize = true };
             _swap.CheckedChanged += (s, e) =>
             {
@@ -326,8 +325,8 @@ namespace ABBridgesRevit
                 Changed();
             };
             _abutPanel.Controls.Add(_swap);
-            _abutPanel.Controls.Add(new Label { Text = "Points: the deck edges at the end section (the first at the start, the last at the end), moved square to it out of the bridge by \"From center\" (0.10) - same skew; + Vertical.",
-                                                Location = new Point(0, 28), Size = new Size(506, 30), ForeColor = Grey });
+            _abutPanel.Controls.Add(new Label { Text = "Points: the deck edges at the end section (the first at the start, the last at the end), moved out of the bridge by \"Center\" (0.10); + Vertical.",
+                                                Location = new Point(0, 28), Size = new Size(600, 36), ForeColor = Grey });
             Controls.Add(_abutPanel);
 
             // a family row repeated along the axis: count, from the left / right deck edges, equal or typed spacing (one level for all)
@@ -390,7 +389,7 @@ namespace ABBridgesRevit
                 _view.MouseMove += ViewMove;
                 _view.MouseUp += (s, e) => { _drag = null; };
             }
-            _secHead = new Label { Dock = DockStyle.Top, Height = 26, Padding = new Padding(8, 5, 0, 0), Font = new System.Drawing.Font("Segoe UI Semibold", 9.5f),
+            _secHead = new Label { Dock = DockStyle.Top, Height = 26, Padding = new Padding(8, 5, 0, 0), Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f),
                                    ForeColor = Navy, BackColor = Color.FromArgb(243, 244, 246) };
             if (_previewOf != null)
             {
@@ -401,13 +400,15 @@ namespace ABBridgesRevit
                 _secHead.Padding = new Padding(4, 6, 0, 0);
                 _measure = new CheckBox { Appearance = Appearance.Button, Text = "Measure", Dock = DockStyle.Right, Width = 90, FlatStyle = FlatStyle.Flat,
                                           BackColor = Color.White, ForeColor = Navy, TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand };
+                _measure.FlatAppearance.CheckedBackColor = DarkMode.Accent;
+                _measure.FlatAppearance.BorderColor = DarkMode.Cur.Line;
                 _measure.CheckedChanged += (s, e) =>
                 {
-                    _measure.BackColor = _measure.Checked ? Orange : Color.White;
-                    _measure.ForeColor = _measure.Checked ? Color.White : Navy;
+                    _measure.BackColor = _measure.Checked ? DarkMode.Accent : DarkMode.Cur.Field;
+                    _measure.ForeColor = _measure.Checked ? Color.White : DarkMode.Cur.Title;
                     if (_measure.Checked) StartMeasure(); else StopMeasure();
                 };
-                var fit = new Button { Text = "Fit", Dock = DockStyle.Right, Width = 60, FlatStyle = FlatStyle.Flat, BackColor = Color.White, ForeColor = Navy, Cursor = Cursors.Hand };
+                var fit = new ABBridgesRevit.AbButton { Text = "Fit", Dock = DockStyle.Right, Width = 60, FlatStyle = FlatStyle.Flat, BackColor = Color.White, ForeColor = Navy, Cursor = Cursors.Hand };
                 fit.Click += (s, e) => { _measure.Checked = false; if (_preview is IMeasurable m) m.ZoomFit(); };
                 var gap = new Panel { Dock = DockStyle.Right, Width = 6, BackColor = Navy };
                 // second bar: how deep the section looks behind the cut (far clip, 0.01 m = only what is on the axis line)
@@ -436,18 +437,20 @@ namespace ABBridgesRevit
                 bar.Controls.Add(_measure);
                 _secHead.BringToFront();      // the title fills what the buttons leave
                 _measureText = new Label { Dock = DockStyle.Bottom, Height = 26, Padding = new Padding(8, 5, 0, 0), BackColor = Color.FromArgb(255, 247, 237),
-                                           ForeColor = Red, Font = new System.Drawing.Font("Segoe UI Semibold", 9.5f) };
+                                           ForeColor = Red, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f) };
                 // Section / Plan tabs under the view
                 var tabsBar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 32, BackColor = Color.FromArgb(226, 232, 240), Padding = new Padding(6, 3, 6, 0), WrapContents = false };
                 RadioButton Tab(string text, string mode)
                 {
                     var rb = new RadioButton { Appearance = Appearance.Button, Text = text, Width = 110, Height = 26, FlatStyle = FlatStyle.Flat, TextAlign = ContentAlignment.MiddleCenter,
-                                               Checked = mode == _mode, BackColor = mode == _mode ? Navy : Color.White, ForeColor = mode == _mode ? Color.White : Navy,
+                                               Checked = mode == _mode, BackColor = mode == _mode ? DarkMode.Accent : DarkMode.Cur.Field, ForeColor = mode == _mode ? Color.White : DarkMode.Cur.Title,
                                                Margin = new Padding(0, 0, 6, 0), Cursor = Cursors.Hand };
+                    rb.FlatAppearance.CheckedBackColor = DarkMode.Accent;
+                    rb.FlatAppearance.BorderColor = DarkMode.Cur.Line;
                     rb.CheckedChanged += (s, e) =>
                     {
-                        rb.BackColor = rb.Checked ? Navy : Color.White;
-                        rb.ForeColor = rb.Checked ? Color.White : Navy;
+                        rb.BackColor = rb.Checked ? DarkMode.Accent : DarkMode.Cur.Field;
+                        rb.ForeColor = rb.Checked ? Color.White : DarkMode.Cur.Title;
                         if (rb.Checked && _mode != mode) { _mode = mode; ShowPreview(true); }
                     };
                     return rb;
@@ -461,7 +464,7 @@ namespace ABBridgesRevit
                 _view.BackColor = Color.FromArgb(248, 250, 252);
             }
             Controls.Add(_view);
-            Button apply = Flat("Apply", new Point(962, 648), 120, true);
+            Button apply = Flat("Apply", new Point(962, 648), 120, false);
             apply.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             apply.Click += (s, e) => ApplyNow();    // places the families of this axis and shows them in the section
             _applyBtn = apply;
@@ -474,7 +477,7 @@ namespace ABBridgesRevit
                 DropPreview();
                 StopMeasure();
             };
-            Button see = Flat("Show in Revit", new Point(1098, 648), 130, true);
+            Button see = Flat("Show in Revit", new Point(1098, 648), 130, false);
             _see = see;
             see.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
             see.Click += (s, e) =>
@@ -518,7 +521,10 @@ namespace ABBridgesRevit
             _view.BorderStyle = BorderStyle.FixedSingle;
             _tabs.Visible = true;                     // the axis chips: click one or use ← / → (a hidden TabControl does not change axis)
             _viewNote.Visible = false;
-            UiTheme.StyleTabs(_tabs);
+            _chips = new AxisChips(_tabs);            // the axes as chips; the TabControl stays (out of sight) and keeps the open axis
+            Controls.Add(_chips);
+            Shown += (s, e) => Themed();
+            Themed();
             _tabs.SelectedIndexChanged += (s2, e2) => SnapLater();      // ShowAxis shows the section of the new axis
 
             Load += (s, e) =>
@@ -532,6 +538,13 @@ namespace ABBridgesRevit
                     if (PickView != null && _pickView.Items.Contains(PickView)) _pickView.SelectedItem = PickView;
                     else if (_pickView.Items.Count > 0) _pickView.SelectedIndex = 0;
                 }
+                // never taller than the screen (the bottom buttons were behind the taskbar)
+                Rectangle wa = Screen.FromControl(this).WorkingArea;
+                if (WindowState == FormWindowState.Normal && (Height > wa.Height || Top < wa.Top || Bottom > wa.Bottom))
+                {
+                    MinimumSize = new Size(MinimumSize.Width, Math.Min(MinimumSize.Height, wa.Height));
+                    Height = Math.Min(Height, wa.Height); Top = Math.Max(wa.Top, Math.Min(Top, wa.Bottom - Height));
+                }
                 Relayout();
                 LayoutParams();
             };
@@ -540,20 +553,20 @@ namespace ABBridgesRevit
             Shown += (s, e) =>
             {
                 if (File.Exists(_tb.Text.Trim())) LoadExcel();
-                else { _status.ForeColor = Grey; _status.Text = "Choose the bridge Excel (sheet Substructure)."; RefreshLong(); }
+                else { _status.ForeColor = DarkMode.MapFore(Grey); _status.Text = "Choose the bridge Excel (sheet Substructure)."; RefreshLong(); }
                 SnapLater();
                 if (StartRow >= 0 && Cur != null && StartRow < Cur.Rows.Count) FillGrid(StartRow);
                 if (!string.IsNullOrEmpty(Note))
                 {
                     _summary.Text = Note;
-                    _summary.ForeColor = Note.Contains("nothing changed") || Note.Contains("did not") ? Red : Green;
+                    _summary.ForeColor = Note.Contains("nothing changed") || Note.Contains("did not") ? DarkMode.MapFore(Red) : DarkMode.MapFore(Green);
                 }
             };
         }
 
         private static Button Flat(string text, Point at, int w, bool primary)
         {
-            var b = new Button
+            var b = new ABBridgesRevit.AbButton
             {
                 Text = text, Location = at, Size = new Size(w, 30), FlatStyle = FlatStyle.Flat,
                 BackColor = primary ? Navy : Color.White, ForeColor = primary ? Color.White : Navy, Cursor = Cursors.Hand
@@ -586,16 +599,16 @@ namespace ABBridgesRevit
             DropCards();
             _tabs.TabPages.Clear();
             _sections.Clear();
-            if (!File.Exists(p)) { _status.ForeColor = Red; _status.Text = "The file is not found."; ShowAxis(); return; }
+            if (!File.Exists(p)) { _status.ForeColor = DarkMode.MapFore(Red); _status.Text = "The file is not found."; ShowAxis(); return; }
             try
             {
                 Excel = BridgeExcel.Load(p, false);
                 CreateForm.LastExcel = p;
             }
-            catch (Exception ex) { _status.ForeColor = Red; _status.Text = "Could not read the Excel: " + ex.Message; ShowAxis(); return; }
+            catch (Exception ex) { _status.ForeColor = DarkMode.MapFore(Red); _status.Text = "Could not read the Excel: " + ex.Message; ShowAxis(); return; }
             if (Excel.Axes.Count == 0)
             {
-                _status.ForeColor = Red;
+                _status.ForeColor = DarkMode.MapFore(Red);
                 _status.Text = "No Substructure sheet - run Extract Data again in Civil 3D.";
                 ShowAxis();
                 return;
@@ -609,7 +622,7 @@ namespace ABBridgesRevit
                 if (ab.AutoSwap) { ab.Swap = Excel.Axes.Count > 1 && ai == Excel.Axes.Count - 1; ab.AutoSwap = false; }
                 _tabs.TabPages.Add(new TabPage(a.Name));
             }
-            _status.ForeColor = Green;
+            _status.ForeColor = DarkMode.MapFore(Green);
             _status.Text = $"✓ {Excel.BridgeName} · {Excel.Axes.Count} axes · sheet Substructure found";
             UpdateTabs();
             BuildCards();
@@ -890,7 +903,7 @@ namespace ABBridgesRevit
                     PointF h = ToClient(_mh.Value);
                     SnapMark(g, h, _mhSnapped ? _mhKind : "", _mhSnapped ? green : ink);
                     if (_mhSnapped && _mhKind.Length > 0)
-                        using (var f = new System.Drawing.Font("Segoe UI", 8f))
+                        using (var f = ABBridgesRevit.Ui.F("Segoe UI", 8f))
                         using (var kb = new SolidBrush(Color.FromArgb(22, 120, 60)))
                             g.DrawString(_mhKind, f, kb, h.X + 9, h.Y + 6);
                 }
@@ -906,7 +919,7 @@ namespace ABBridgesRevit
                 g.DrawLine(ink, a, b);
                 if (_m2.HasValue) g.DrawRectangle(ink, b.X - 5, b.Y - 5, 10, 10);
                 string t = MeasureText(_m1.Value, endV.Value);
-                using (var f = new System.Drawing.Font("Segoe UI Semibold", 9.5f))
+                using (var f = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f))
                 {
                     SizeF sz = g.MeasureString(t, f);
                     float tx = (a.X + b.X) / 2 + 8, ty = (a.Y + b.Y) / 2 - sz.Height - 6;
@@ -1014,7 +1027,7 @@ namespace ABBridgesRevit
                             row.Cells["No"].Style.ForeColor = Color.White;
                             row.Cells["No"].Style.SelectionBackColor = mark;
                             row.Cells["No"].Style.Alignment = DataGridViewContentAlignment.MiddleCenter;
-                            row.Cells["Fam"].Style.Font = new System.Drawing.Font("Segoe UI Semibold", 9f);
+                            row.Cells["Fam"].Style.Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9f);
                             if (r.IsAbut) row.Cells["H"].ToolTipText = "Abutment: distance out of the bridge, square to the end section (the first at the start, the last at the end), m";
 
                         }
@@ -1081,8 +1094,10 @@ namespace ABBridgesRevit
             if (_applyBtn == null) return;
             bool on = CurAxis != null && _pending.Contains(CurAxis.Name);
             _applyBtn.Text = on ? "Apply  ●" : "Apply";
-            _applyBtn.BackColor = on ? Orange : Navy;
-            _applyBtn.FlatAppearance.BorderColor = on ? Orange : Navy;
+            // filled only while there is something to apply
+            _applyBtn.BackColor = on ? Orange : DarkMode.Cur.Field;
+            _applyBtn.ForeColor = on ? Color.White : DarkMode.Cur.Title;
+            _applyBtn.Invalidate();
         }
 
         private void MoveRow(int d)
@@ -1144,6 +1159,68 @@ namespace ABBridgesRevit
         // the left side takes about 40 % of the width (at least 506 px), the section the rest
         private int LeftW => Math.Max(506, (int)(ClientSize.Width * 0.40) - 12);
 
+        private AxisChips _chips;
+
+        // the theme, and the columns that have a colour of their own
+        private void Themed()
+        {
+            DarkMode.Apply(this);
+            _grid.Columns["Fam"].DefaultCellStyle.ForeColor = DarkMode.Cur.Title;
+            _params.Columns["K"].DefaultCellStyle.ForeColor = DarkMode.Cur.Muted;
+            foreach (string n in new[] { "Pick", "PickH" }) { _grid.Columns[n].DefaultCellStyle.BackColor = DarkMode.Cur.Field; _grid.Columns[n].DefaultCellStyle.ForeColor = DarkMode.Cur.Title; }
+        }
+
+        // the axes as chips (number + name + ✓), the open one filled
+        private sealed class AxisChips : Control
+        {
+            private readonly TabControl _t;
+            private readonly List<Rectangle> _r = new List<Rectangle>();
+            public AxisChips(TabControl t)
+            {
+                _t = t;
+                SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+                Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f); Cursor = Cursors.Hand; TabStop = false;
+                t.SelectedIndexChanged += (s, e) => Invalidate();
+                t.ControlAdded += (s, e) => { e.Control.TextChanged += (s2, e2) => Invalidate(); Invalidate(); };
+                t.ControlRemoved += (s, e) => Invalidate();
+            }
+            protected override void OnMouseClick(MouseEventArgs e)
+            {
+                for (int i = 0; i < _r.Count && i < _t.TabCount; i++) if (_r[i].Contains(e.Location)) { _t.SelectedIndex = i; break; }
+                base.OnMouseClick(e);
+            }
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                ThemeDef th = DarkMode.Cur;
+                g.Clear(Parent?.BackColor ?? th.Page);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                _r.Clear();
+                int n = _t.TabCount, x = 0;
+                if (n == 0) return;
+                int most = Math.Max(40, (Width - 6 * (n - 1)) / n);          // many axes: all stay in the row
+                for (int i = 0; i < n; i++)
+                {
+                    string num = (i + 1).ToString(CultureInfo.InvariantCulture), txt = _t.TabPages[i].Text;
+                    int wn = TextRenderer.MeasureText(g, num, Font, Size.Empty, TextFormatFlags.NoPadding).Width, wt = TextRenderer.MeasureText(g, txt, Font, Size.Empty, TextFormatFlags.NoPadding).Width;
+                    var r = new Rectangle(x, 1, Math.Min(most, Math.Max(84, wn + wt + 34)), Height - 3);
+                    bool on = i == _t.SelectedIndex;
+                    using (var p = new GraphicsPath())
+                    {
+                        const int d = 10;
+                        p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure();
+                        using (var b = new SolidBrush(on ? th.Accent : th.Field)) g.FillPath(b, p);
+                        using (var pen = new Pen(on ? th.Accent : th.Line)) g.DrawPath(pen, p);
+                    }
+                    int tx = r.X + Math.Max(6, (r.Width - wn - wt - 7) / 2);
+                    TextRenderer.DrawText(g, num, Font, new Rectangle(tx, r.Y, wn + 2, r.Height), on ? Color.White : th.Accent, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                    TextRenderer.DrawText(g, txt, Font, new Rectangle(tx + wn + 7, r.Y, r.Right - tx - wn - 9, r.Height), on ? Color.White : th.Title, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+                    _r.Add(r);
+                    x += r.Width + 6;
+                }
+            }
+        }
+
         private void Relayout() => LayoutAll();
         private void LayoutParams() => LayoutAll();
 
@@ -1160,7 +1237,8 @@ namespace ABBridgesRevit
             y += 34;
 
             // the axis chips
-            _tabs.SetBounds(m, y, W - 2 * m, 32);
+            _tabs.SetBounds(-4000, y, 600, 32);
+            _chips.SetBounds(m, y, W - 2 * m, 32);
             y += 38;
 
             const int bar = 52;
@@ -1168,19 +1246,21 @@ namespace ABBridgesRevit
             // left: families (top) + bearing / abutment settings and parameters (under); right: the section.
             // Both shares come from the two drag bars (kept for the next time)
             EnsureSplitBars();
-            int lw = Math.Max(600, Math.Min(W - 3 * m - 260, (int)((W - 3 * m) * s_leftShare))), vx = 2 * m + lw, vw = Math.Max(200, W - vx - m);   // 600: the buttons and the "Create / Copy" row fit
+            int lw = Math.Max(620, Math.Min(W - 3 * m - 260, (int)((W - 3 * m) * s_leftShare))), vx = 2 * m + lw, vw = Math.Max(200, W - vx - m);   // 600: the buttons and the "Create / Copy" row fit
             _view.SetBounds(vx, y, vw, Math.Max(200, bottom - y));
             _vBar.SetBounds(m + lw + 2, y, m - 4, Math.Max(200, bottom - y));
-            int top = y, famH = Math.Max(150, Math.Min(bottom - top - 150, (int)((bottom - top) * s_famShare)));
+            int top = y, famH = Math.Max(190, Math.Min(bottom - top - 150, (int)((bottom - top) * s_famShare)));
             _hBar.SetBounds(m, top + famH + 1, lw, 6);
             int rx = m, rw = lw;
-            _famHead.SetBounds(m, top + 2, Math.Max(120, lw - 420), 18);
-            _copyBtn.Location = new Point(m + lw - _copyBtn.Width, top - 2);
-            _copyFrom.Location = new Point(_copyBtn.Left - 8 - _copyFrom.Width, top + 1);
-            _copyLbl.Location = new Point(_copyFrom.Left - 6 - _copyLbl.PreferredWidth, top + 4);
-            _create.Location = new Point(_copyLbl.Left - 18 - _create.PreferredSize.Width, top + 2);
-            int by = top + famH - 30;
-            _grid.SetBounds(m, top + 26, lw, Math.Max(80, by - top - 32));
+            // the title, then its own row: Create this axis on the left, Copy from on the right
+            _famHead.SetBounds(m, top + 2, lw, 20);
+            int cy = top + 26;
+            _create.Location = new Point(m, cy + 5);
+            _copyBtn.Location = new Point(m + lw - _copyBtn.Width, cy);
+            _copyFrom.Location = new Point(_copyBtn.Left - 8 - _copyFrom.Width, cy + 3);
+            _copyLbl.Location = new Point(_copyFrom.Left - 6 - _copyLbl.PreferredWidth, cy + 7);
+            int by = top + famH - 34;
+            _grid.SetBounds(m, top + 62, lw, Math.Max(80, by - top - 70));
             _addBtn.Location = new Point(m, by); _upBtn.Location = new Point(_addBtn.Right + 6, by); _downBtn.Location = new Point(_upBtn.Right + 4, by);
             _removeBtn.Location = new Point(_downBtn.Right + 6, by); _loadBtn.Location = new Point(_removeBtn.Right + 8, by);
             _pickView.Location = new Point(m + lw - _pickView.Width, by + 2);
@@ -1220,7 +1300,7 @@ namespace ABBridgesRevit
             if (_vBar != null) return;
             Panel Bar(Cursor c)
             {
-                var p = new Panel { BackColor = Color.FromArgb(226, 232, 240), Cursor = c };
+                var p = new Panel { BackColor = DarkMode.Cur.Idle, Cursor = c };
                 p.Paint += (s, e) =>
                 {
                     using (var b = new SolidBrush(Color.FromArgb(140, 150, 165)))
@@ -1263,9 +1343,9 @@ namespace ABBridgesRevit
         private sealed class AxisCard : Panel
         {
             public string Axis;
-            public readonly Label Head = new Label { Dock = DockStyle.Top, Height = 24, Padding = new Padding(8, 4, 0, 0), Font = new System.Drawing.Font("Segoe UI Semibold", 9f), Cursor = Cursors.Hand };
+            public readonly Label Head = new Label { Dock = DockStyle.Top, Height = 24, Padding = new Padding(8, 4, 0, 0), Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9f), Cursor = Cursors.Hand };
             public readonly Panel Host = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
-            public readonly Label List = new Label { Dock = DockStyle.Bottom, Padding = new Padding(6, 3, 4, 3), Font = new System.Drawing.Font("Segoe UI", 8.5f), Cursor = Cursors.Hand, BackColor = Color.White };
+            public readonly Label List = new Label { Dock = DockStyle.Bottom, Padding = new Padding(6, 3, 4, 3), Font = ABBridgesRevit.Ui.F("Segoe UI", 8.5f), Cursor = Cursors.Hand, BackColor = Color.White };
             public Control Preview;
             public bool On;
             public AxisCard()
@@ -1436,8 +1516,8 @@ namespace ABBridgesRevit
             foreach (AxisCard c in _cards)
             {
                 c.On = c.Axis == cur;
-                c.Head.BackColor = c.On ? Navy : Color.FromArgb(243, 244, 246);
-                c.Head.ForeColor = c.On ? Color.White : Navy;
+                c.Head.BackColor = c.On ? DarkMode.Cur.Head : DarkMode.Cur.Zebra;
+                c.Head.ForeColor = c.On ? Color.White : DarkMode.Cur.Title;
                 c.Invalidate();
             }
             _long?.Mark(cur);
@@ -1477,12 +1557,12 @@ namespace ABBridgesRevit
                 Cursor old = Cursor.Current;
                 Cursor.Current = Cursors.WaitCursor;
                 try { now = LoadFamilies(d.FileNames); }
-                catch (Exception ex) { _summary.ForeColor = Red; _summary.Text = "Could not load: " + ex.Message; return; }
+                catch (Exception ex) { _summary.ForeColor = DarkMode.MapFore(Red); _summary.Text = "Could not load: " + ex.Message; return; }
                 finally { Cursor.Current = old; }
                 if (now == null) return;
                 var added = now.Except(_families, StringComparer.OrdinalIgnoreCase).ToList();
                 _families.Clear(); _families.AddRange(now);
-                _summary.ForeColor = Green;
+                _summary.ForeColor = DarkMode.MapFore(Green);
                 _summary.Text = $"✓ {d.FileNames.Length} famil{(d.FileNames.Length == 1 ? "y" : "ies")} loaded ({added.Count} new type(s))" + (added.Count > 0 ? ": " + string.Join(", ", added.Take(4)) : "");
             }
         }
@@ -1637,8 +1717,8 @@ namespace ABBridgesRevit
                 // all editable: typing the spacings -> typed one by one; typing the right edge -> equal
                 _right.ReadOnly = false;
                 _spacings.ReadOnly = false;
-                _right.BackColor = Color.White;
-                _spacings.BackColor = Color.White;
+                _right.BackColor = DarkMode.Cur.Field;
+                _spacings.BackColor = DarkMode.Cur.Field;
                 if (editing != _spacings)
                 {
                     var sp = SubGeo.SpacingList(b);
@@ -1785,8 +1865,8 @@ namespace ABBridgesRevit
             _hits.Clear();
             AxisData a = CurAxis;
             SubAxis s = Cur;
-            var fTitle = new System.Drawing.Font("Segoe UI Semibold", 10f);
-            var fSmall = new System.Drawing.Font("Segoe UI", 8.25f);
+            var fTitle = ABBridgesRevit.Ui.F("Segoe UI Semibold", 10f);
+            var fSmall = ABBridgesRevit.Ui.F("Segoe UI", 8.25f);
             if (a == null || s == null)
             {
                 g.DrawString("Choose the bridge Excel to see the section at each axis.", Font, DarkMode.FgBrush(Grey), 16, 16);
@@ -2063,7 +2143,7 @@ namespace ABBridgesRevit
         {
             _all = all ?? new List<string>();
             Text = "AB Bridges - choose " + what.ToLowerInvariant();
-            Font = new System.Drawing.Font("Segoe UI", 9.5f);
+            Font = ABBridgesRevit.Ui.F("Segoe UI", 9.5f);
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.Sizable;
             MinimizeBox = false;
@@ -2078,8 +2158,8 @@ namespace ABBridgesRevit
             Controls.Add(_list);
             _count = new Label { Location = new Point(12, 516), Size = new Size(300, 20), ForeColor = Color.FromArgb(107, 114, 128), Anchor = AnchorStyles.Bottom | AnchorStyles.Left };
             Controls.Add(_count);
-            var ok = new Button { Text = "OK", Location = new Point(368, 510), Size = new Size(85, 30), Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
-            var cancel = new Button { Text = "Cancel", Location = new Point(463, 510), Size = new Size(85, 30), Anchor = AnchorStyles.Bottom | AnchorStyles.Right, DialogResult = DialogResult.Cancel };
+            var ok = new ABBridgesRevit.AbButton { Text = "OK", Location = new Point(368, 510), Size = new Size(85, 30), Anchor = AnchorStyles.Bottom | AnchorStyles.Right };
+            var cancel = new ABBridgesRevit.AbButton { Text = "Cancel", Location = new Point(463, 510), Size = new Size(85, 30), Anchor = AnchorStyles.Bottom | AnchorStyles.Right, DialogResult = DialogResult.Cancel };
             Controls.Add(ok);
             Controls.Add(cancel);
             AcceptButton = ok;

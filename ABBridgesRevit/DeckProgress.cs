@@ -96,7 +96,8 @@ namespace ABBridgesRevit
         {
             Text = "AB Bridges - Create Deck";
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(1080, 560);
+            ClientSize = new Size(1080, 680);
+            Brand.SetIcon(this);
             MinimumSize = new Size(780, 440);
             Font = LinkTheme.Body;
             BackColor = LinkTheme.Page;
@@ -105,21 +106,21 @@ namespace ABBridgesRevit
             if (bx != null) SetStations(bx);
 
             var right = new Panel { Dock = DockStyle.Right, Width = 330, Padding = new Padding(12), BackColor = LinkTheme.Page };
-            _lGroup = new Label { Dock = DockStyle.Top, Height = 26, Font = new Font(Font.FontFamily, 11f, FontStyle.Bold), Text = names == null ? "Starting…" : "Ready - press Create" };
+            _lGroup = new Label { Dock = DockStyle.Top, Height = 26, Font = ABBridgesRevit.Ui.F(Font.FontFamily, 11f, FontStyle.Bold), Text = names == null ? "Starting…" : "Ready - press Create" };
             _lStep = new StepTicker { Dock = DockStyle.Fill };       // the steps take the whole panel; % / bar / colours at the bottom
             if (names != null && names.Count > 0) _lStep.Text = $"{_names.Count} famil{(_names.Count == 1 ? "y" : "ies")}: " + string.Join(", ", _names);
-            _lPct = new Label { Dock = DockStyle.Bottom, Height = 40, Font = new Font(Font.FontFamily, 20f, FontStyle.Bold), ForeColor = Brand.Navy, Text = "0 %" };
+            _lPct = new Label { Dock = DockStyle.Bottom, Height = 40, Font = ABBridgesRevit.Ui.F(Font.FontFamily, 20f, FontStyle.Bold), ForeColor = Brand.Navy, Text = "0 %" };
             _bar = new ProgressBar { Dock = DockStyle.Bottom, Height = 16, Maximum = 1000 };
             _legend = new LegendBar(this) { Dock = DockStyle.Bottom, Height = 44 };
-            _report = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Visible = false, Font = new Font("Consolas", 8.5f), BackColor = Color.White };
+            _report = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Visible = false, Font = ABBridgesRevit.Ui.F("Consolas", 8.5f), BackColor = Color.White };
 
-            _close = new Button { Dock = DockStyle.Bottom, Height = 32, Text = "Close", Enabled = names != null };
+            _close = new ABBridgesRevit.AbButton { Dock = DockStyle.Bottom, Height = 32, Text = "Close", Enabled = names != null };
             _close.Click += (s, e) => { if (!_running && !_done) _ask = Ask.Cancel; Close(); };
-            _show = new Button { Dock = DockStyle.Bottom, Height = 32, Text = "Show Family", Visible = false };
+            _show = new ABBridgesRevit.AbButton { Dock = DockStyle.Bottom, Height = 32, Text = "Show Family", Visible = false };
             _show.Click += (s, e) => { _showAct?.Invoke(); _done = true; try { Close(); } catch { } };   // closes like Close, then Level 1 + select + zoom
-            _create = new Button { Dock = DockStyle.Bottom, Height = 36, Text = "Create", Visible = names != null, BackColor = Brand.Navy, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+            _create = new ABBridgesRevit.AbButton { Dock = DockStyle.Bottom, Height = 36, Text = "Create", Visible = names != null, BackColor = Brand.Navy, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
             _create.Click += (s, e) => { Log($"Create click (ask {_ask}, running {_running})"); _ask = Ask.Create; };
-            _back = new Button { Dock = DockStyle.Bottom, Height = 32, Text = "‹  Back", Visible = names != null };
+            _back = new ABBridgesRevit.AbButton { Dock = DockStyle.Bottom, Height = 32, Text = "‹  Back", Visible = names != null };
             _back.Click += (s, e) => { Log("Back click"); _ask = Ask.Back; };
 
             // top: the family being built; the steps (or the report at the end) fill the middle;
@@ -527,7 +528,7 @@ namespace ABBridgesRevit
                     string mark = newest ? "▸ " : "✓ ";
                     Color c = Color.FromArgb(a, newest ? ink : (dark ? Color.FromArgb(150, 165, 185) : Color.FromArgb(110, 118, 130)));
                     using (var br = new SolidBrush(c))
-                    using (var f = new Font(Font.FontFamily, newest ? 9.5f : 9f, newest ? FontStyle.Bold : FontStyle.Regular))
+                    using (var f = ABBridgesRevit.Ui.F(Font.FontFamily, newest ? 9.5f : 9f, newest ? FontStyle.Bold : FontStyle.Regular))
                         g.DrawString(mark + _lines[k], f, br, new RectangleF(2, y, Width - 4, Lh), new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap });
                 }
             }
@@ -816,7 +817,7 @@ namespace ABBridgesRevit
                 // the axes: a red line across the deck and the name above it; ID: the internal diaphragms
                 using (var ap = new Pen(Color.FromArgb(230, 70, 70), 1.6f))
                 using (var lead = new Pen(Color.FromArgb(170, 230, 70, 70), 1f) { DashStyle = DashStyle.Dot })
-                using (var f = new Font(Font.FontFamily, 8.5f, FontStyle.Bold))
+                using (var f = ABBridgesRevit.Ui.F(Font.FontFamily, 8.5f, FontStyle.Bold))
                     for (int i = 0; i < n; i++)
                     {
                         StationRow s = st[i];
@@ -969,7 +970,7 @@ namespace ABBridgesRevit
             // stations: a tick and the remark (turned) above
             using (var pen = new Pen(grid) { DashStyle = DashStyle.Dot })
             using (var fb = new SolidBrush(fg))
-            using (var fs = new Font(Font.FontFamily, 8f))
+            using (var fs = ABBridgesRevit.Ui.F(Font.FontFamily, 8f))
                 for (int i = 0; i < _st.Count; i++)
                 {
                     float x = X(i);
@@ -982,7 +983,7 @@ namespace ABBridgesRevit
                 }
 
             // the pieces
-            using (var fb = new Font(Font.FontFamily, 8.5f, FontStyle.Bold))
+            using (var fb = ABBridgesRevit.Ui.F(Font.FontFamily, 8.5f, FontStyle.Bold))
                 for (int k = 0; k < _pcs.Count; k++)
                 {
                     Rectangle r = Bar(k);

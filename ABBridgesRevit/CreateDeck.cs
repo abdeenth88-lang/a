@@ -282,13 +282,13 @@ namespace ABBridgesRevit
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            Font = new System.Drawing.Font("Segoe UI", 9.5f);
+            Font = ABBridgesRevit.Ui.F("Segoe UI", 9.5f);
             BackColor = Color.White;
             ShowInTaskbar = false;
             ClientSize = new Size(600, 440);
 
             // the bridge (saved in this project) - its Excel; or another Excel file
-            Controls.Add(new Label { Text = "Bridge", Font = new System.Drawing.Font("Segoe UI Semibold", 9.5f), Location = new Point(20, 22), AutoSize = true });
+            Controls.Add(new Label { Text = "Bridge", Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f), Location = new Point(20, 22), AutoSize = true });
             _cbBridge = new ComboBox { Location = new Point(100, 18), Size = new Size(480, 25), DropDownStyle = ComboBoxStyle.DropDownList };
             try { if (doc != null) _recs.AddRange(BridgeStore.All(doc)); } catch { }
             foreach (BridgeRec r in _recs) _cbBridge.Items.Add(r.Name);
@@ -297,7 +297,7 @@ namespace ABBridgesRevit
             SearchCombo.Attach(_cbBridge);
             const int dy = 40;
 
-            Controls.Add(new Label { Text = "Excel file", Font = new System.Drawing.Font("Segoe UI Semibold", 9.5f), Location = new Point(20, 22 + dy), AutoSize = true });
+            Controls.Add(new Label { Text = "Excel file", Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f), Location = new Point(20, 22 + dy), AutoSize = true });
             _tb = new TextBox { Location = new Point(100, 18 + dy), Size = new Size(380, 25), Text = LastExcel };
             _tb.Leave += (s, e) => LoadExcel();
             var b = Btn("Browse...", new Point(490, 16 + dy), 90, false); _browseB = b;
@@ -306,7 +306,7 @@ namespace ABBridgesRevit
             Controls.Add(b);
 
             var head = new Panel { Location = new Point(20, 60 + dy), Size = new Size(560, 28), BackColor = Navy };
-            head.Controls.Add(new Label { Text = "Families to build (from the Parameters sheet)", ForeColor = Color.White, Font = new System.Drawing.Font("Segoe UI Semibold", 9.5f), Location = new Point(8, 5), AutoSize = true });
+            head.Controls.Add(new Label { Text = "Families to build (from the Parameters sheet)", ForeColor = Color.White, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f), Location = new Point(8, 5), AutoSize = true });
             Controls.Add(head);
             // families, and under the corbel / outrigger families every instance (CB-Start, CB-End / A1, P1, ...): all checked
             _tree = new TreeView { Location = new Point(20, 88 + dy), Size = new Size(560, 150), CheckBoxes = true, BorderStyle = BorderStyle.FixedSingle, ShowLines = true, FullRowSelect = false, HideSelection = true };
@@ -366,7 +366,7 @@ namespace ABBridgesRevit
 
         private static Button Btn(string text, Point at, int w, bool primary)
         {
-            var b = new Button
+            var b = new ABBridgesRevit.AbButton
             {
                 Text = text, Location = at, Size = new Size(w, 30), FlatStyle = FlatStyle.Flat,
                 BackColor = primary ? Navy : Color.White, ForeColor = primary ? Color.White : Navy, Cursor = Cursors.Hand
@@ -486,9 +486,9 @@ namespace ABBridgesRevit
             var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, BackColor = LinkTheme.Page };
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 172));
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 164));
             grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 96));
+            grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 118));
 
             // Bridge
             var cBridge = Card("Bridge and Excel", out Panel bb);
@@ -504,7 +504,7 @@ namespace ABBridgesRevit
             _info.Height = 22; _info.ForeColor = DarkMode.Dark ? Color.FromArgb(160, 172, 186) : Color.FromArgb(90, 98, 110);
             bb.Layout += (s, e) =>
             {
-                int w = Math.Max(300, Math.Min(560, bb.Width - 96 - _browseB.Width - 8));
+                int w = Math.Max(300, bb.Width - 96 - _browseB.Width - 8);
                 _cbBridge.Width = w + 8 + _browseB.Width;
                 _tb.Width = w;
                 _browseB.Location = new Point(96 + w + 8, 38);
@@ -523,7 +523,7 @@ namespace ABBridgesRevit
             // Solid / Void of the family picked
             var cRoles = Card("Solid / Void", out Panel rb);
             _rolesTitle = new Label { Dock = DockStyle.Top, Height = 22, ForeColor = Color.FromArgb(107, 114, 128), Text = "Pick a family on the left." };
-            _rolesBody = new Panel { Dock = DockStyle.Top, Height = 150, AutoScroll = true, BackColor = Color.White };
+            _rolesBody = new Panel { Dock = DockStyle.Top, Height = 210, AutoScroll = true, BackColor = Color.White };
             _preview = new RolesPreview { Dock = DockStyle.Fill };
             rb.Controls.Add(_preview);
             rb.Controls.Add(_rolesBody);

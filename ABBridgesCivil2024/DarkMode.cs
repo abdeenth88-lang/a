@@ -277,7 +277,7 @@ namespace ABBridges
         public DarkSwitch()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
-            Size = new Size(70, 22); Cursor = Cursors.Hand; Font = new Font("Segoe UI", 8.5f);
+            Size = new Size(70, 22); Cursor = Cursors.Hand; Font = Ui.F("Segoe UI", 8.5f);
             Click += (s, e) =>
             {
                 DarkMode.Set(!DarkMode.Dark);

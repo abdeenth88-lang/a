@@ -59,7 +59,7 @@ namespace ABBridgesRevit
             Text = "AB Bridges - Assign from Project";
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(1080, 640); MinimumSize = new Size(900, 520);
-            Font = new Font("Segoe UI", 9f); BackColor = Color.FromArgb(247, 248, 250);
+            Font = ABBridgesRevit.Ui.F("Segoe UI", 9f); BackColor = Color.FromArgb(247, 248, 250);
             Brand.SetIcon(this);
             Controls.Add(new BrandHeader("Assign from Project"));
 
@@ -69,11 +69,11 @@ namespace ABBridgesRevit
 
             var right = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 0, 0, 0), BackColor = Color.FromArgb(247, 248, 250) };
             var top = new Panel { Dock = DockStyle.Top, Height = 108, BackColor = Color.FromArgb(247, 248, 250) };
-            _title = new Label { Location = new Point(0, 2), AutoSize = true, Font = new Font("Segoe UI Semibold", 10.5f), ForeColor = Color.FromArgb(31, 58, 95) };
+            _title = new Label { Location = new Point(0, 2), AutoSize = true, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 10.5f), ForeColor = Color.FromArgb(31, 58, 95) };
             top.Controls.Add(_title);
             top.Controls.Add(new Label { Text = "Excel of this bridge", Location = new Point(0, 36), AutoSize = true, ForeColor = Color.FromArgb(31, 58, 95) });
             _excel = new TextBox { Location = new Point(130, 32), Size = new Size(440, 26) };
-            var browse = new Button { Text = "…", Location = new Point(576, 31), Size = new Size(34, 27) };
+            var browse = new ABBridgesRevit.AbButton { Text = "…", Location = new Point(576, 31), Size = new Size(34, 27) };
             browse.Click += (s, e) =>
             {
                 using (var d = new OpenFileDialog { Filter = "AB Bridges Excel (*.xlsx)|*.xlsx" })
@@ -90,9 +90,9 @@ namespace ABBridgesRevit
             // the kept projects: check one or more for Export / Delete
             var left = new Panel { Dock = DockStyle.Left, Width = 380, BackColor = Color.FromArgb(247, 248, 250) };
             var lbar = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 40, Padding = new Padding(0, 6, 0, 0), BackColor = Color.FromArgb(247, 248, 250), WrapContents = false };
-            var bExp = new Button { Text = "Export…", Size = new Size(90, 28) };
-            var bImp = new Button { Text = "Import…", Size = new Size(90, 28) };
-            var bDel = new Button { Text = "Delete", Size = new Size(80, 28) };
+            var bExp = new ABBridgesRevit.AbButton { Text = "Export…", Size = new Size(90, 28) };
+            var bImp = new ABBridgesRevit.AbButton { Text = "Import…", Size = new Size(90, 28) };
+            var bDel = new ABBridgesRevit.AbButton { Text = "Delete", Size = new Size(80, 28) };
             bExp.Click += (s, e) => ExportKept();
             bImp.Click += (s, e) => ImportKept();
             bDel.Click += (s, e) => DeleteKept();
@@ -104,8 +104,8 @@ namespace ABBridgesRevit
             _bar = new ProgressBar { Location = new Point(14, 10), Height = 16, Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             _msg = new Label { Location = new Point(14, 40), AutoSize = true, ForeColor = Color.DimGray, Cursor = Cursors.Hand };
             _msg.Click += (s, e) => { if (_log.Length > 0) MessageBox.Show(this, _log, "Assign from Project"); };
-            _go = new Button { Text = "Assign", Size = new Size(110, 30), BackColor = Brand.Accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
-            var close = new Button { Text = "Close", Size = new Size(90, 30), DialogResult = DialogResult.Cancel };
+            _go = new ABBridgesRevit.AbButton { Text = "Assign", Size = new Size(110, 30), BackColor = Brand.Accent, ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+            var close = new ABBridgesRevit.AbButton { Text = "Close", Size = new Size(90, 30), DialogResult = DialogResult.Cancel };
             _go.Click += (s, e) => Assign();
             foot.Controls.AddRange(new Control[] { _bar, _msg, _go, close });
             foot.Layout += (s, e) => { _bar.Width = foot.Width - 28; close.Location = new Point(foot.Width - 104, 36); _go.Location = new Point(close.Left - 118, 36); };
@@ -233,10 +233,10 @@ namespace ABBridgesRevit
             {
                 var row = new Panel { Width = 640, Height = 38, BackColor = Color.White, Margin = new Padding(0, 0, 0, 6) };
                 var on = new CheckBox { Checked = true, Location = new Point(10, 10), AutoSize = true };
-                var name = new Label { Text = it, Location = new Point(32, 10), AutoSize = true, Font = new Font("Segoe UI Semibold", 9.5f), ForeColor = Color.FromArgb(31, 58, 95) };
+                var name = new Label { Text = it, Location = new Point(32, 10), AutoSize = true, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f), ForeColor = Color.FromArgb(31, 58, 95) };
                 var info = new Label { Text = Info(it), Location = new Point(300, 11), AutoSize = true, ForeColor = Color.DimGray };
                 var state = new Label { Location = new Point(470, 11), AutoSize = true, ForeColor = Color.DimGray };
-                var edit = new Button { Text = "Edit", Location = new Point(570, 5), Size = new Size(60, 28) };
+                var edit = new ABBridgesRevit.AbButton { Text = "Edit", Location = new Point(570, 5), Size = new Size(60, 28) };
                 string item = it;
                 edit.Click += (s, e) => Edit(item, state);
                 row.Controls.AddRange(new Control[] { on, name, info, state, edit });

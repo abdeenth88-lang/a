@@ -340,27 +340,27 @@ namespace ABBridgesRevit
             Text = "AB Insight - " + Insight.Program;
             StartPosition = FormStartPosition.CenterScreen;
             ClientSize = new Size(1040, 620); MinimumSize = new Size(800, 460);
-            Font = new Font("Segoe UI", 9f); BackColor = Color.FromArgb(247, 248, 250);
+            Font = ABBridgesRevit.Ui.F("Segoe UI", 9f); BackColor = Color.FromArgb(247, 248, 250);
             try { Brand.SetIcon(this); } catch { }
 
             var head = new Panel { Dock = DockStyle.Top, Height = 46, BackColor = Color.FromArgb(31, 58, 95) };
-            head.Controls.Add(new Label { Text = "AB Insight", ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(14, 12) });
+            head.Controls.Add(new Label { Text = "AB Insight", ForeColor = Color.White, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 12f), AutoSize = true, Location = new Point(14, 12) });
             head.Controls.Add(new Label { Text = "what you did on each project, and what the add-in could do better", ForeColor = Color.FromArgb(175, 192, 214), AutoSize = true, Location = new Point(120, 16) });
 
             _list = new ListView { Dock = DockStyle.Left, Width = 430, View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false, BorderStyle = BorderStyle.None, BackColor = Color.White };
             _list.Columns.Add("Project", 200); _list.Columns.Add("Hours", 60, HorizontalAlignment.Right); _list.Columns.Add("Suggestions", 80, HorizontalAlignment.Right); _list.Columns.Add("Last", 80);
             _list.SelectedIndexChanged += (s, e) => ShowSel();
 
-            _text = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = new Font("Consolas", 9.5f), BackColor = Color.White, BorderStyle = BorderStyle.None };
+            _text = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Both, WordWrap = false, Font = ABBridgesRevit.Ui.F("Consolas", 9.5f), BackColor = Color.White, BorderStyle = BorderStyle.None };
             var gap = new Panel { Dock = DockStyle.Left, Width = 8, BackColor = Color.FromArgb(247, 248, 250) };
             var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12, 10, 12, 6), BackColor = Color.FromArgb(247, 248, 250) };
             body.Controls.Add(_text); body.Controls.Add(gap); body.Controls.Add(_list);
 
             var foot = new Panel { Dock = DockStyle.Bottom, Height = 48, BackColor = Color.White };
             _msg = new Label { Location = new Point(14, 16), AutoSize = true, ForeColor = Color.DimGray };
-            var copy = new Button { Text = "Copy for Claude", Size = new Size(140, 30), Anchor = AnchorStyles.Top | AnchorStyles.Right };
-            var clear = new Button { Text = "Clear", Size = new Size(90, 30), Anchor = AnchorStyles.Top | AnchorStyles.Right };
-            var close = new Button { Text = "Close", Size = new Size(90, 30), Anchor = AnchorStyles.Top | AnchorStyles.Right, DialogResult = DialogResult.Cancel };
+            var copy = new ABBridgesRevit.AbButton { Text = "Copy for Claude", Size = new Size(140, 30), Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            var clear = new ABBridgesRevit.AbButton { Text = "Clear", Size = new Size(90, 30), Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            var close = new ABBridgesRevit.AbButton { Text = "Close", Size = new Size(90, 30), Anchor = AnchorStyles.Top | AnchorStyles.Right, DialogResult = DialogResult.Cancel };
             foot.Controls.AddRange(new Control[] { _msg, copy, clear, close });
             foot.Layout += (s, e) => { close.Location = new Point(foot.Width - 104, 9); clear.Location = new Point(close.Left - 98, 9); copy.Location = new Point(clear.Left - 148, 9); };
             copy.Click += (s, e) =>

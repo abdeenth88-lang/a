@@ -41,7 +41,7 @@ namespace ABBridges
             Color back = cb.BackColor, fore = cb.ForeColor;
             var box = new TextBox { Text = start, Dock = DockStyle.Top, BorderStyle = BorderStyle.FixedSingle, Font = cb.Font, BackColor = back, ForeColor = fore };
             var list = new ListBox { Dock = DockStyle.Fill, BorderStyle = BorderStyle.None, Font = cb.Font, BackColor = back, ForeColor = fore, IntegralHeight = false };
-            var hint = new Label { Text = "type to search", Dock = DockStyle.Bottom, Height = 18, ForeColor = Color.Gray, BackColor = back, Font = new Font(cb.Font.FontFamily, 8f) };
+            var hint = new Label { Text = "type to search", Dock = DockStyle.Bottom, Height = 18, ForeColor = Color.Gray, BackColor = back, Font = Ui.F(cb.Font.FontFamily, 8f) };
             var panel = new Panel { BackColor = back, Padding = new Padding(2) };
             panel.Controls.Add(list); panel.Controls.Add(hint); panel.Controls.Add(box);
             int rowH = Math.Max(16, cb.ItemHeight + 2);

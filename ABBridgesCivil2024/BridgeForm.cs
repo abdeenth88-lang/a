@@ -517,7 +517,7 @@ namespace ABBridges
             _gridRoads.Columns.Add(Col("MinClr", "Clearance (m)", 16, true));
             _gridRoads.CellEndEdit += (s, e) => ReadDepth(e.RowIndex);
 
-            _lbMinClr = new Label { Dock = DockStyle.Bottom, Height = 26, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(190, 30, 30), Font = new System.Drawing.Font("Segoe UI", 9.5f, FontStyle.Bold) };
+            _lbMinClr = new Label { Dock = DockStyle.Bottom, Height = 26, TextAlign = ContentAlignment.MiddleLeft, ForeColor = Color.FromArgb(190, 30, 30), Font = Ui.F("Segoe UI", 9.5f, FontStyle.Bold) };
             bottom.Controls.Add(_gridRoads);
             bottom.Controls.Add(_lbMinClr);
             bottom.Controls.Add(bar);

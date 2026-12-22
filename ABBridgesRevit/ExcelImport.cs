@@ -474,11 +474,11 @@ namespace ABBridgesRevit
             public DoneForm()
             {
                 Text = "AB Bridges - Import Excel"; TopMost = true; FormBorderStyle = FormBorderStyle.FixedToolWindow;
-                StartPosition = FormStartPosition.Manual; ClientSize = new Size(330, 92); Font = new Font("Segoe UI", 9f);
+                StartPosition = FormStartPosition.Manual; ClientSize = new Size(330, 92); Font = ABBridgesRevit.Ui.F("Segoe UI", 9f);
                 System.Drawing.Rectangle wa =Screen.PrimaryScreen.WorkingArea; Location = new Point(wa.Right - Width - 20, wa.Top + 120);
                 Controls.Add(new Label { Text = "Select the tables in Excel (hold Ctrl for more than one), then press Done.", Location = new Point(10, 8), Size = new Size(310, 36) });
-                var ok = new Button { Text = "Done", Location = new Point(150, 52), Size = new Size(80, 28), DialogResult = DialogResult.OK, BackColor = WinColor.FromArgb(232, 121, 43), ForeColor = WinColor.White, FlatStyle = FlatStyle.Flat };
-                var no = new Button { Text = "Cancel", Location = new Point(238, 52), Size = new Size(80, 28), DialogResult = DialogResult.Cancel };
+                var ok = new ABBridgesRevit.AbButton { Text = "Done", Location = new Point(150, 52), Size = new Size(80, 28), DialogResult = DialogResult.OK, BackColor = WinColor.FromArgb(232, 121, 43), ForeColor = WinColor.White, FlatStyle = FlatStyle.Flat };
+                var no = new ABBridgesRevit.AbButton { Text = "Cancel", Location = new Point(238, 52), Size = new Size(80, 28), DialogResult = DialogResult.Cancel };
                 Controls.Add(ok); Controls.Add(no); AcceptButton = ok; CancelButton = no;
                 Brand.SetIcon(this);
             }
@@ -494,7 +494,7 @@ namespace ABBridgesRevit
             public NamesForm(List<XlTable> tables, List<ViewSheet> sheets)
             {
                 Text = "AB Bridges - Import Excel"; FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = MinimizeBox = false;
-                StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(520, 330); Font = new Font("Segoe UI", 9f);
+                StartPosition = FormStartPosition.CenterScreen; ClientSize = new Size(520, 330); Font = ABBridgesRevit.Ui.F("Segoe UI", 9f);
                 var grid = new DataGridView { Location = new Point(10, 10), Size = new Size(500, 170), AllowUserToAddRows = false, AllowUserToDeleteRows = false, RowHeadersVisible = false, AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill, BackgroundColor = WinColor.White };
                 grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Range", ReadOnly = true, FillWeight = 35 });
                 grid.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Table name (drafting view)", FillWeight = 65 });
@@ -506,8 +506,8 @@ namespace ABBridgesRevit
                 _sheet.SelectedIndex = 0;
                 Controls.Add(new Label { Text = "Text size (mm)", Location = new Point(10, 262), AutoSize = true });
                 _size = new NumericUpDown { Location = new Point(110, 258), Width = 70, DecimalPlaces = 1, Increment = 0.5m, Minimum = 1, Maximum = 10, Value = 2.5m };
-                var ok = new Button { Text = "Import", Location = new Point(340, 292), Size = new Size(80, 28), BackColor = WinColor.FromArgb(232, 121, 43), ForeColor = WinColor.White, FlatStyle = FlatStyle.Flat };
-                var no = new Button { Text = "Cancel", Location = new Point(430, 292), Size = new Size(80, 28), DialogResult = DialogResult.Cancel };
+                var ok = new ABBridgesRevit.AbButton { Text = "Import", Location = new Point(340, 292), Size = new Size(80, 28), BackColor = WinColor.FromArgb(232, 121, 43), ForeColor = WinColor.White, FlatStyle = FlatStyle.Flat };
+                var no = new ABBridgesRevit.AbButton { Text = "Cancel", Location = new Point(430, 292), Size = new Size(80, 28), DialogResult = DialogResult.Cancel };
                 ok.Click += (s, e) =>
                 {
                     grid.EndEdit();
