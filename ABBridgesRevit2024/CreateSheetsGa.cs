@@ -414,6 +414,9 @@ namespace ABBridgesRevit
             Done(dProf, y2);
 
             // 3, 4 the two sections: an axis each
+            // the default view template of the two sections: PAR_GA SECTION when the project has it
+            string defSecVt = secs.FirstOrDefault(n => n.Equals("PAR_GA SECTION", StringComparison.OrdinalIgnoreCase));
+            if (defSecVt != null) { g.SecBearing.Template = defSecVt; g.SecMono.Template = defSecVt; }
             var dSb = Detail("GA|SECB", "Section at bearing", g.SecBearing, secs, true, out int y3);
             _gaAxB = Combo(0, 0, 160, new string[0], null); Field(dSb, "Axis", _gaAxB, ref y3, 160);
             Done(dSb, y3);
