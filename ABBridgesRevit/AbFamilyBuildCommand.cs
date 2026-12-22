@@ -38,9 +38,9 @@ namespace ABBridgesRevit
                 catch (Exception ex) { log.AppendLine(fam.Name + ": FAILED " + ex.Message); }
                 log.AppendLine();
             }
-            // the abutment is still the one built by code: made only when its file is not there yet
+            // the abutment has no detail family to copy: drawn by code from the 3D abutment (needs AB-MSE-Annotation, made above)
             string tpl = AbFamilyBuilder.FindTemplate(app);
-            foreach (var b in AbFamilyBuilder.All.Where(x => tpl != null && !File.Exists(Path.Combine(det, x.Name + ".rfa"))))
+            foreach (var b in AbFamilyBuilder.All.Where(x => tpl != null))
             {
                 n++;
                 try { log.AppendLine("SAVED " + AbFamilyBuilder.Build(app, tpl, det, b, log)); ok++; }

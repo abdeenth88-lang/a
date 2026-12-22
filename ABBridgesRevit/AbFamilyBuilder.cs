@@ -1,8 +1,8 @@
 // AB Families - the families, built by code from "Metric Detail Item.rft".
 // Every size is a reference plane: labelled dimensions (the parameters), locked dimensions (fixed sizes) and EQ
 // dimensions place the planes, and every horizontal / vertical edge of every filled region is aligned (locked) to its
-// plane - so the family flexes in Revit like a family made by hand. The shapes have only horizontal / vertical edges
-// (a sloped edge has a corner that no plane holds). Each family is flexed after it is built and the result is written
+// plane - so the family flexes in Revit like a family made by hand. A sloped edge is aligned to
+// an invisible line whose two ends are locked to the planes of its corners. Each family is flexed after it is built and the result is written
 // to the log (Desktop\claude\Families\_build log.txt).
 
 using System;
@@ -47,6 +47,7 @@ namespace ABBridgesRevit
 
         public static string Build(Application app, string tpl, string dir, AbFam f, StringBuilder log)
         {
+            AbFB.Dir = dir;
             log.AppendLine("==== " + f.Name);
             Document d = app.NewFamilyDocument(tpl);
             try
@@ -86,44 +87,74 @@ namespace ABBridgesRevit
         }
 
         // ------------------------------------------------------------------ AB-Abutment Detail
-        // origin: the top of the backwall at its inner face (the nib, deck side); the deck is on +x, the approach slab
-        // on -x. Sizes named as the 3D abutment family (Width, Depth, Height_Profile, W1..W3, D1..D5).
+        // The section of the 3D abutment family (Abutment-Profile: sloped nib, sloped corbel) with the details of the GA
+        // drawing: approach slab with its slope and bearing strip, 150 mm drain pipe, MSE wall (the AB-MSE-Annotation
+        // family itself) with its straps. Origin: the top of the backwall at the nib face; the deck is on +x, the
+        // approach slab on -x. Sizes named and set as in the 3D family.
         private static AbFam Abutment() => new AbFam
         {
             Name = "AB-Abutment Detail", Type = "AB-Abutment Detail",
             Draw = b =>
             {
                 var Width = b.Len("Width", 2.85); var Depth = b.Len("Depth", 1.5); var HP = b.Len("Height_Profile", 2.3);
-                var H = b.Len("Height", 2.3); b.FM.SetFormula(H, "Height_Profile");
                 var W1 = b.Len("W1", 0.65); var W2 = b.Len("W2", 0.25); var W3 = b.Len("W3", 0.35);
-                b.Len("D1", 0.3); var D2 = b.Len("D2", 0.4); var D3 = b.Len("D3", 0.5); var D4 = b.Len("D4", 0.35); var D5 = b.Len("D5", 0.7);
-                var AL = b.Len("Approach Length", 6.0); var AT = b.Len("Approach Thikness", 0.49); var MH = b.Len("MSE_Height", 3.0);
-                var app = b.YesNo("Approach", true); var mse = b.YesNo("MSE Wall", true);
+                var D1 = b.Len("D1", 0.3); var D2 = b.Len("D2", 0.4); var D3 = b.Len("D3", 0.5); var D4 = b.Len("D4", 0.35); var D5 = b.Len("D5", 0.7);
+                var AL = b.Len("Approach Length", 6.0); var AT = b.Len("Approach Thikness", 0.35); var MH = b.Len("MSE_Height", 3.0);
+                var AS = b.Num("Approach Slope", -0.05);
+                var app = b.YesNo("Approach", true); var mse = b.YesNo("MSE Wall", true); var pipe = b.YesNo("Drain Pipe", true); var pc = b.YesNo("PC", false);
+                // helpers with a formula: the corbel top falls 5 %, the end of the approach slab from a plane 3 m above
+                var D3e = b.Len("D3_End", 0.5175); b.FM.SetFormula(D3e, "D3 + W3 * 0.05");
+                var AE = b.Len("Approach_End", 3.78); b.FM.SetFormula(AE, "3 m + D3 - 0.02 m - Approach Length * Approach Slope");
 
                 var x0 = b.CX; var y0 = b.CY;
-                var xW2 = b.PX(-0.25); var xW1 = b.PX(-0.65); var xW3h = b.PX(-0.825); var xW3 = b.PX(-1.0); var xR = b.PX(2.2);
-                var xBl = b.PX(-0.75); var xBr = b.PX(2.3); var xA = b.PX(-6.65);
-                var xM1 = b.PX(2.4); var xM2 = b.PX(2.54); var xP1 = b.PX(2.32); var xP2 = b.PX(2.62);
-                var yD2 = b.PY(-0.4); var yD3 = b.PY(-0.5); var yD4 = b.PY(-0.85); var yD5 = b.PY(-1.2);
-                var yH = b.PY(-2.3); var yB = b.PY(-3.8); var yBb = b.PY(-3.9); var yA = b.PY(-0.01);
-                var yM1 = b.PY(-2.45); var yM2 = b.PY(-5.45); var yP = b.PY(-5.6);
+                var xW2 = b.PX(-0.25); var xW1 = b.PX(-0.65); var xW3 = b.PX(-1.0); var xR = b.PX(2.2);
+                var xA0 = b.PX(-0.67); var xA = b.PX(-6.67);
+                var yD1 = b.PY(-0.3); var yD2 = b.PY(-0.4); var yD3 = b.PY(-0.5); var yD3e = b.PY(-0.5175); var yD4 = b.PY(-0.8675); var yD5 = b.PY(-1.2);
+                var yH = b.PY(-2.3); var yB = b.PY(-3.8);
+                b.DX(xW2, x0, W2); b.DX(xW1, x0, W1); b.DX(xW3, xW1, W3); b.DX(xW1, xR, Width);
+                b.DY(y0, yD1, D1); b.DY(y0, yD2, D2); b.DY(y0, yD3, D3); b.DY(y0, yD3e, D3e); b.DY(yD3e, yD4, D4); b.DY(yD3, yD5, D5);
+                b.DY(y0, yH, HP); b.DY(yH, yB, Depth);
 
-                b.DX(xW2, x0, W2); b.DX(xW1, x0, W1); b.DX(xW3, xW1, W3); b.EQ(xW3, xW3h, xW1); b.DX(xW1, xR, Width);
-                b.DX(xBl, xW1, lk: true); b.DX(xR, xBr, lk: true); b.DX(xA, xW1, AL);
-                b.DX(xR, xM1, lk: true); b.DX(xM1, xM2, lk: true); b.DX(xP1, xM1, lk: true); b.DX(xM2, xP2, lk: true);
-                b.DY(y0, yD2, D2); b.DY(y0, yD3, D3); b.DY(yD3, yD4, D4); b.DY(yD3, yD5, D5); b.DY(y0, yH, HP); b.DY(yH, yB, Depth);
-                b.DY(yB, yBb, lk: true); b.DY(yA, yD3, AT);
-                b.DY(yH, yM1, lk: true); b.DY(yM1, yM2, MH); b.DY(yM2, yP, lk: true);
+                // the blinding (off: not on the GA drawing)
+                var xBl = b.PX(-0.75); var xBr = b.PX(2.3); var yBb = b.PY(-3.9);
+                b.DX(xBl, xW1, lk: true); b.DX(xR, xBr, lk: true); b.DY(yB, yBb, lk: true);
+                b.Vis(b.Reg(b.Lean, (xBl, yB), (xBr, yB), (xBr, yBb), (xBl, yBb)), pc);
 
-                b.Reg(b.Lean, (xBl, yB), (xBr, yB), (xBr, yBb), (xBl, yBb));
+                // the abutment
                 b.Reg(b.Concrete,
-                    (xW1, y0), (x0, y0), (x0, yD2), (xW2, yD2), (xW2, yH), (xR, yH), (xR, yB), (xW1, yB),
-                    (xW1, yD5), (xW3h, yD5), (xW3h, yD4), (xW3, yD4), (xW3, yD3), (xW1, yD3));
-                b.Vis(b.Reg(b.Concrete, (xA, yA), (xW1, yA), (xW1, yD3), (xA, yD3)), app);
-                b.Vis(b.Reg(b.Light, (xM1, yM1), (xM2, yM1), (xM2, yM2), (xM1, yM2)), mse);
-                b.Vis(b.Reg(b.Lean, (xP1, yM2), (xP2, yM2), (xP2, yP), (xP1, yP)), mse);
+                    (xW1, y0), (x0, y0), (x0, yD1), (xW2, yD2), (xW2, yH), (xR, yH), (xR, yB), (xW1, yB),
+                    (xW1, yD5), (xW3, yD4), (xW3, yD3e), (xW1, yD3));
+
+                // the approach slab: 2 cm from the backwall and above the corbel, with the black strip between them
+                var yAt0 = b.PY(-0.13); var yAb0 = b.PY(-0.48); var yUp = b.PY(3.0); var yAb1 = b.PY(-0.78); var yAt1 = b.PY(-0.43);
+                b.DX(xA0, xW1, lk: true); b.DX(xA, xA0, AL);
+                b.DY(yAb0, yD3, lk: true); b.DY(yAt0, yAb0, AT); b.DY(yUp, y0, lk: true); b.DY(yUp, yAb1, AE); b.DY(yAt1, yAb1, AT);
+                b.Vis(b.Reg(b.Concrete, (xA, yAt1), (xA0, yAt0), (xA0, yAb0), (xA, yAb1)), app);
+                b.Vis(b.Reg(b.Black, (xA0, yAt0), (xW1, yAt0), (xW1, yD3), (xA0, yD3)), app);
+
+                // the MSE wall: its coping against the front face, its top at the seat
+                var xM = b.PX(2.475); var yM = b.PY(-5.3);
+                b.DX(xR, xM, lk: true); b.DY(yH, yM, MH);
+                b.Nested("AB-MSE-Annotation", xM, yH, "L", MH, mse);
+                // its straps, behind the panel
+                var xS0 = b.PX(-1.15); var xS1 = b.PX(2.35);
+                b.DX(xS1, xM, lk: true); b.DX(xS0, xS1, lk: true);
+                foreach (double h in new[] { 0.22, 0.58, 1.24 })
+                {
+                    var ya = b.PY(-5.3 + h + 0.015); var yb = b.PY(-5.3 + h - 0.015);
+                    b.DY(ya, yM, lk: true); b.DY(yb, yM, lk: true);
+                    b.Vis(b.Reg(b.Black, (xS0, ya), (xS1, ya), (xS1, yb), (xS0, yb)), mse);
+                }
+
+                // the drain pipe: from the seat through the backwall foot, down its back and out through the wall
+                var xP0 = b.PX(-0.05); var xPo = b.PX(-0.8); var xE = b.PX(0.6); var xO = b.PX(2.9);
+                var yU = b.PY(-2.95); var yL = b.PY(-3.0); var yi = b.PY(-3.87); var yo = b.PY(-3.94); var yT = b.PY(-4.78); var yBt = b.PY(-4.93);
+                b.DX(xW2, xP0, lk: true); b.DX(xPo, xW1, lk: true); b.DX(xW1, xE, lk: true); b.DX(xM, xO, lk: true);
+                b.DY(yH, yU, lk: true); b.DY(yH, yL, lk: true); b.DY(yi, yM, lk: true); b.DY(yo, yM, lk: true); b.DY(yT, yM, lk: true); b.DY(yBt, yM, lk: true);
+                b.Vis(b.Reg(b.White, (xW2, yH), (xP0, yH), (xW1, yL), (xW1, yi), (xE, yT), (xO, yT), (xO, yBt), (xE, yBt), (xPo, yo), (xPo, yU)), pipe);
             },
-            Flex = { ("Height_Profile", 3.0), ("Depth", 2.0), ("Width", 3.5), ("W1", 0.8), ("W3", 0.5), ("D3", 0.6), ("Approach Length", 4.0), ("MSE_Height", 4.0) }
+            Flex = { ("Height_Profile", 3.0), ("Height_Profile", 2.0), ("Depth", 2.0), ("Width", 3.5), ("W1", 0.8), ("W2", 0.3), ("W3", 0.5), ("D1", 0.35), ("D3", 0.6),
+                     ("D4", 0.45), ("D5", 0.9), ("Approach Length", 8.0), ("Approach Thikness", 0.49), ("Approach Slope", 0.03), ("MSE_Height", 2.4), ("MSE_Height", 8.0) }
         };
     }
 
@@ -136,7 +167,9 @@ namespace ABBridgesRevit
         public readonly View V;
         private readonly StringBuilder log;
         public ReferencePlane CX, CY;
-        public ElementId Concrete, Lean, Dark, Light, Shade, Steel;
+        public ElementId Concrete, Lean, Dark, Light, Shade, Steel, White, Black;
+        public static string Dir;                                  // where the nested AB families are
+        private ElementId hidden;
         private ElementId lineStyle;
         private int dimRow;
 
@@ -164,7 +197,7 @@ namespace ABBridgesRevit
             }
             if (CX == null) CX = PX(0);
             if (CY == null) CY = PY(0);
-            Concrete = RType("AB-Concrete", 200); Lean = RType("AB-Lean", 225); Dark = RType("AB-Dark", 110);
+            Concrete = RType("AB-Concrete", 225); White = RType("AB-White", 255); Black = RType("AB-Black", 0); Lean = RType("AB-Lean", 225); Dark = RType("AB-Dark", 110);
             Light = RType("AB-Light", 238); Shade = RType("AB-Shade", 150); Steel = RType("AB-Steel", 80);
             try
             {
@@ -182,6 +215,7 @@ namespace ABBridgesRevit
                 }
             }
             catch (Exception ex) { log.AppendLine("line style: " + ex.Message); }
+            try { hidden = new FilteredElementCollector(D).OfClass(typeof(GraphicsStyle)).FirstOrDefault(x => x.Name == "<Invisible lines>")?.Id; } catch { }
         }
 
         private ElementId RType(string name, byte g)
@@ -217,6 +251,13 @@ namespace ABBridgesRevit
         {
             FamilyParameter p = FM.get_Parameter(name) ?? FM.AddParameter(name, GroupTypeId.Visibility, SpecTypeId.Boolean.YesNo, true);
             FM.Set(p, v ? 1 : 0);
+            return p;
+        }
+
+        public FamilyParameter Num(string name, double v)
+        {
+            FamilyParameter p = FM.get_Parameter(name) ?? FM.AddParameter(name, GroupTypeId.Geometry, SpecTypeId.Number, true);
+            FM.Set(p, v);
             return p;
         }
 
@@ -267,7 +308,7 @@ namespace ABBridgesRevit
             {
                 var a = pts[i]; var b = pts[(i + 1) % n];
                 ReferencePlane pl = ReferenceEquals(a.x, b.x) ? a.x : ReferenceEquals(a.y, b.y) ? a.y : null;
-                if (pl == null) continue;
+                if (pl == null) { Slant(fr, edges, a, b); continue; }
                 XYZ p = new XYZ(X(a.x), Y(a.y), 0), q = new XYZ(X(b.x), Y(b.y), 0);
                 Reference er = edges.FirstOrDefault(e => Same(e.c, p, q)).r;
                 if (er == null) { log.AppendLine("  no edge for " + P(p) + "-" + P(q)); continue; }
@@ -276,6 +317,50 @@ namespace ABBridgesRevit
             }
             log.AppendLine($"  region {n} corners, {locked} edges locked");
             return fr;
+        }
+
+        // a sloped edge: an invisible line whose two ends are locked to the planes of the corners, the edge locked to it
+        private void Slant(FilledRegion fr, List<(Curve c, Reference r)> edges, (ReferencePlane x, ReferencePlane y) a, (ReferencePlane x, ReferencePlane y) b)
+        {
+            XYZ p = new XYZ(X(a.x), Y(a.y), 0), q = new XYZ(X(b.x), Y(b.y), 0);
+            DetailCurve dc = D.FamilyCreate.NewDetailCurve(V, Line.CreateBound(p, q));
+            if (hidden != null) try { dc.LineStyle = D.GetElement(hidden); } catch (Exception ex) { log.AppendLine("  invisible style: " + ex.Message); }
+            D.Regenerate();
+            int ends = 0;
+            for (int k = 0; k < 2; k++)
+            {
+                XYZ at = dc.GeometryCurve.GetEndPoint(k);
+                var pt = at.DistanceTo(p) < 1e-5 ? a : b;
+                foreach (ReferencePlane pl in new[] { pt.x, pt.y })
+                {
+                    try { D.FamilyCreate.NewAlignment(V, R(pl), dc.GeometryCurve.GetEndPointReference(k)); ends++; }
+                    catch (Exception ex) { log.AppendLine("  slope end " + P(at) + ": " + ex.Message); }
+                }
+            }
+            Reference er = edges.FirstOrDefault(e => Same(e.c, p, q)).r;
+            if (er == null) { log.AppendLine("  no sloped edge for " + P(p) + "-" + P(q)); return; }
+            try { D.FamilyCreate.NewAlignment(V, dc.GeometryCurve.Reference, er); log.AppendLine($"  slope {P(p)}-{P(q)}: {ends} of 4 end locks, edge locked"); }
+            catch (Exception ex) { log.AppendLine("  slope edge " + P(p) + "-" + P(q) + ": " + ex.Message); }
+        }
+
+        // another AB family inside this one, its two centre planes locked to planes, one length and its visibility driven from here
+        public void Nested(string family, ReferencePlane x, ReferencePlane y, string len, FamilyParameter lenBy, FamilyParameter yesNo)
+        {
+            string file = Path.Combine(Dir ?? "", family + ".rfa");
+            if (!File.Exists(file)) { log.AppendLine("  nested " + family + ": no file"); return; }
+            if (!D.LoadFamily(file, out Family f) || f == null) { log.AppendLine("  nested " + family + ": not loaded"); return; }
+            var s = (FamilySymbol)D.GetElement(f.GetFamilySymbolIds().First());
+            if (!s.IsActive) s.Activate();
+            FamilyInstance fi = D.FamilyCreate.NewFamilyInstance(new XYZ(X(x), Y(y), 0), s, V);
+            D.Regenerate();
+            foreach (var (t, pl) in new[] { (FamilyInstanceReferenceType.CenterLeftRight, x), (FamilyInstanceReferenceType.CenterFrontBack, y) })
+            {
+                Reference r = fi.GetReferences(t).FirstOrDefault();
+                if (r == null) { log.AppendLine("  nested " + family + ": no " + t); continue; }
+                try { D.FamilyCreate.NewAlignment(V, R(pl), r); } catch (Exception ex) { log.AppendLine("  nested " + family + " " + t + ": " + ex.Message); }
+            }
+            try { FM.AssociateElementParameterToFamilyParameter(fi.LookupParameter(len), lenBy); } catch (Exception ex) { log.AppendLine("  nested " + len + ": " + ex.Message); }
+            Vis(fi, yesNo);
         }
 
         public void Vis(Element e, FamilyParameter yesNo)
@@ -326,6 +411,15 @@ namespace ABBridgesRevit
             return k == 0 ? "no regions" : string.Format(CI, "{0} regions, x {1:0.###}..{2:0.###}  y {3:0.###}..{4:0.###}", k, M(x0), M(x1), M(y0), M(y1));
         }
 
+        // the corners of the two concrete regions, to check the slopes
+        private string Corners()
+        {
+            var sb = new StringBuilder();
+            foreach (FilledRegion fr in new FilteredElementCollector(D).OfClass(typeof(FilledRegion)).Cast<FilledRegion>().Where(x => x.GetTypeId() == Concrete || x.GetTypeId() == White))
+                sb.Append("\n      ").Append(string.Join(" ", fr.GetBoundaries()[0].Select(c => P(c.GetEndPoint(0)))));
+            return sb.ToString();
+        }
+
         public void FlexTest(List<(string p, double v)> tests)
         {
             foreach (var (name, val) in tests)
@@ -338,7 +432,7 @@ namespace ABBridgesRevit
                     t.SetFailureHandlingOptions(t.GetFailureHandlingOptions().SetFailuresPreprocessor(q));
                     t.Start();
                     string res;
-                    try { FM.Set(p, F(val)); D.Regenerate(); res = Box(); }
+                    try { FM.Set(p, p.Definition.GetDataType().Equals(SpecTypeId.Length) ? F(val) : val); D.Regenerate(); res = Box() + Corners(); }
                     catch (Exception ex) { res = "FAIL " + ex.Message; }
                     t.RollBack();
                     log.AppendLine(string.Format(CI, "flex {0} = {1}: {2}", name, val, res));

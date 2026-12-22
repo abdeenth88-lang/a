@@ -1128,7 +1128,8 @@ namespace ABBridgesRevit
                         double outward = atStart ? -1 : 1;
                         double deckEnd = atStart ? all.First().Sta : all.Last().Sta;
                         var pile = Families(doc, v, a, Q, sof, capTop, bearing ? abs : "", g.AbutSym, g.AbPileSym, log, abutment: true,
-                                            nibSta: deckEnd + outward * 0.05, mirror: outward * sgn > 0);
+                                            nibSta: deckEnd + outward * 0.05, mirror: outward * sgn > 0,
+                                            deckTop: (atStart ? all.First() : all.Last()).Pgl, slope: EndSlope(all, atStart));
                         if (pile != null) PileNote(doc, v, pile, Q, a.Sta, (axes.IndexOf(a) < axes.Count / 2.0 ? -1 : 1) * (int)sgn, paper, tt, log);
                     }
                     else if (g.UseFamilies)
@@ -1306,10 +1307,18 @@ namespace ABBridgesRevit
         private static List<XYZ> Box(Func<double, double, XYZ> Q, double sta, double w, double z0, double z1) =>
             new List<XYZ> { Q(sta - w / 2, z0), Q(sta + w / 2, z0), Q(sta + w / 2, z1), Q(sta - w / 2, z1) };
 
+        // the slope of the road at an end of the deck, going away from the deck (- = falling), measured over about 5 m
+        private static double EndSlope(List<ProfileRow> all, bool atStart)
+        {
+            ProfileRow e = atStart ? all.First() : all.Last();
+            ProfileRow i = (atStart ? all : Enumerable.Reverse(all)).FirstOrDefault(p => Math.Abs(p.Sta - e.Sta) >= 5 && !double.IsNaN(p.Pgl));
+            return i == null || double.IsNaN(e.Pgl) ? double.NaN : (e.Pgl - i.Pgl) / Math.Abs(e.Sta - i.Sta);
+        }
+
         // the detail families under an axis: each placed by its insertion point at its top centre - the bearing under
         // the soffit, the pier under the bearing (its "Height" / "H" / "Length" set to reach the pile cap), the pile cap
         private static FamilyInstance Families(Document doc, View v, ProfileRow a, Func<double, double, XYZ> Q, double soffit, double capTop, string bs, string ps, string cs, StringBuilder log, bool abutment = false,
-                                               double nibSta = double.NaN, bool mirror = false)
+                                               double nibSta = double.NaN, bool mirror = false, double deckTop = double.NaN, double slope = double.NaN)
         {
             FamilySymbol Sym(string n)
             {
@@ -1395,7 +1404,7 @@ namespace ABBridgesRevit
             if (abutment)
             {
                 // the abutment under the bearing at its own size, the piles under the abutment at their own length
-                double xPile = Q(a.Sta, 0).X;
+                double xPile = Q(a.Sta, 0).X, yFoot = double.NaN;
                 if (p0 != null)
                 {
                     XYZ at = new XYZ(Q(a.Sta, 0).X, y, 0);
@@ -1405,11 +1414,21 @@ namespace ABBridgesRevit
                     {
                         // AB-Abutment Detail: its origin (the top of the nib) at the deck end, the bearing on its seat
                         double Pv(string n, double d) { Parameter q = fa.LookupParameter(n); return q != null && q.StorageType == StorageType.Double ? q.AsDouble() : Ft(d); }
+                        // the backwall up to the top of the deck, the approach slab along the road
+                        double yTop = double.IsNaN(deckTop) ? double.NaN : Q(nibSta, deckTop).Y;
+                        if (yTop - y > Ft(1.3) && yTop - y < Ft(8)) hp.Set(yTop - y);
+                        Parameter asl = fa.LookupParameter("Approach Slope");
+                        if (asl != null && !asl.IsReadOnly && Math.Abs(slope) < 0.12) asl.Set(slope);
+                        // the MSE wall down to 30 cm under the ground
+                        Parameter mh = fa.LookupParameter("MSE_Height");
+                        double wall = double.IsNaN(a.Fgl) ? double.NaN : y - Q(a.Sta, a.Fgl - 0.3).Y;
+                        if (mh != null && !mh.IsReadOnly && wall > Ft(2.3) && wall < Ft(25)) mh.Set(wall);
+                        doc.Regenerate();
+                        yFoot = y - (mh?.AsDouble() ?? 0);
                         XYZ o = new XYZ(Q(nibSta, 0).X, y + hp.AsDouble(), 0);
                         ElementTransformUtils.MoveElement(doc, fa.Id, o - at);
                         if (mirror) ElementTransformUtils.MirrorElements(doc, new List<ElementId> { fa.Id }, Plane.CreateByNormalAndOrigin(XYZ.BasisX, o), false);
-                        xPile = o.X + (mirror ? -1 : 1) * (Pv("Width", 2.85) / 2 - Pv("W1", 0.65));
-                        y -= Pv("Depth", 1.5);
+                        y -= Pv("Depth", 1.5) - Ft(0.15);                // the pile under the bearing, 15 cm into the abutment
                     }
                     else
                     {
@@ -1420,6 +1439,9 @@ namespace ABBridgesRevit
                 }
                 if (c == null) return null;
                 FamilyInstance fpl = doc.Create.NewFamilyInstance(new XYZ(xPile, y, 0), c, v);
+                // the pile goes 1.5 m under the foot of the MSE wall (clear of the pile cap note of the next pier)
+                Parameter pl = fpl.LookupParameter("L");
+                if (pl != null && !pl.IsReadOnly && y - yFoot > 0) { pl.Set(y - yFoot + Ft(1.5)); doc.Regenerate(); }
                 TopAt(fpl, y);
                 return fpl;
             }
@@ -1460,7 +1482,8 @@ namespace ABBridgesRevit
             doc.Regenerate();
             BoundingBoxXYZ bb = pile.get_BoundingBox(v);
             if (bb == null) return;
-            XYZ at = new XYZ(side < 0 ? bb.Min.X : bb.Max.X, (bb.Min.Y + bb.Max.Y) / 2, 0);
+            double yn = Math.Max(bb.Min.Y + (bb.Max.Y - bb.Min.Y) / 5, bb.Min.Y + Ft(0.5));      // under the MSE wall
+            XYZ at = new XYZ(side < 0 ? bb.Min.X : bb.Max.X, Math.Min(yn, (bb.Min.Y + bb.Max.Y) / 2), 0);
             try
             {
                 var tn = TextNote.Create(doc, v.Id, at + new XYZ(side * paper(14), -paper(6), 0), txt,
