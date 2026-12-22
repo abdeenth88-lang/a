@@ -106,6 +106,20 @@ namespace ABBridgesRevit
             return double.NaN;
         }
 
+        // a parameter of the deck family at a station (e.g. "Tts", "Tbs"), by its exact name; NaN when there is none
+        public double ParamAt(int no, string name)
+        {
+            foreach (FamilyGroup fg in Groups.Where(x => x.IsDeckKind).Concat(Groups))
+            {
+                ParamColumn pc = fg.Params.FirstOrDefault(c => c.Name.Trim().Equals(name, StringComparison.OrdinalIgnoreCase));
+                if (pc == null) continue;
+                if (fg.Values.TryGetValue(no, out var vals) && vals.TryGetValue(pc.Name, out string t)
+                    && double.TryParse(t, NumberStyles.Float, CI, out double d)) return d;
+                return double.NaN;
+            }
+            return double.NaN;
+        }
+
         private static readonly XNamespace M = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
         private static readonly XNamespace PR = "http://schemas.openxmlformats.org/package/2006/relationships";

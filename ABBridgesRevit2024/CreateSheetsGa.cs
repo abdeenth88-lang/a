@@ -588,7 +588,7 @@ namespace ABBridgesRevit
 
         // ---------------------------------------------------------------- Create / Update of a page
         internal static string Specs(Document doc, string page, string title, string prefix, string bridge, FamilySymbol tb, string sheetName,
-                                     List<ViewSpec> specs, bool update, Dictionary<string, string> map, StringBuilder log)
+                                     List<ViewSpec> specs, bool update, Dictionary<string, string> map, StringBuilder log, bool oneSheet = false)
         {
             int kept = 0, remade = 0, added = 0, dropped;
             using (var t = new Transaction(doc, "AB Bridges - " + title))
@@ -613,7 +613,18 @@ namespace ABBridgesRevit
                 doc.Regenerate();
                 var rows = fresh.GroupBy(x => x.sp.Row).OrderBy(gr => gr.Key).Select(gr => gr.Select(x => x.v).ToList()).ToList();
                 added = fresh.Count;
-                if (rows.Count > 0 || k.Sheets.Count == 0) k.Sheets = PlaceRows(doc, tb, sheetName, prefix, bridge, rows, log, k.Sheets);
+                if (oneSheet && fresh.Count > 0 && k.Sheets.Count > 0)
+                {
+                    // one sheet: a view without its old place - the whole sheet is laid out again, every view on the first sheet
+                    foreach (ViewSheet sh in k.Sheets)
+                        foreach (ElementId vpId in sh.GetAllViewports().ToList()) { try { doc.Delete(vpId); } catch { } }
+                    foreach (ViewSheet sh in k.Sheets.Skip(1).ToList()) { try { doc.Delete(sh.Id); } catch { } }
+                    k.Sheets = k.Sheets.Take(1).ToList();
+                    doc.Regenerate();
+                    rows = specs.Where(sp => k.Now.ContainsKey(sp.Key)).GroupBy(sp => sp.Row).OrderBy(gr => gr.Key)
+                                .Select(gr => gr.Select(sp => doc.GetElement(k.Now[sp.Key].id) as View).Where(x => x != null).ToList()).ToList();
+                }
+                if (rows.Count > 0 || k.Sheets.Count == 0) k.Sheets = PlaceRows(doc, tb, sheetName, prefix, bridge, rows, log, k.Sheets, oneSheet);
                 k.Save(map, sheetName);
                 AbStore.Save(doc, map);
                 t.Commit();
@@ -644,7 +655,7 @@ namespace ABBridgesRevit
             if (g.SecBearing.On) specs.Add(new ViewSpec { Key = "SECB", Row = 2, Sig = Sig(Sig(g.SecBearing), g.AxisBearing, g.Stamp), Make = () => MakeAxisSection(doc, bx, rows, P, g.AxisBearing, g.SecBearing, log) });
             if (g.SecMono.On) specs.Add(new ViewSpec { Key = "SECM", Row = 2, Sig = Sig(Sig(g.SecMono), g.AxisMono, g.Stamp), Make = () => MakeAxisSection(doc, bx, rows, P, g.AxisMono, g.SecMono, log) });
             if (g.Table.On) specs.Add(new ViewSpec { Key = "TABLE", Row = 2, Sig = Sig(g.Table.Name, g.FromRight, g.Stamp), Make = () => MakeTable(doc, bx, g.Table, g.FromRight, log) });
-            return Specs(doc, "GA", "General Arrangement", "AB-GA", bridge, tb, g.SheetName, specs, update, map, log);
+            return Specs(doc, "GA", "General Arrangement", "AB-GA", bridge, tb, g.SheetName, specs, update, map, log, oneSheet: true);
         }
 
         // a view of the same name and kind is made again
@@ -866,6 +877,7 @@ namespace ABBridgesRevit
             // the deck
             var deck = pr.Where(p => !double.IsNaN(p.Pgl)).ToList();
             Region(deck.Select(p => Q(p.Sta, p.Pgl)).Concat(Enumerable.Reverse(deck).Select(p => Q(p.Sta, Soffit(p)))).ToList());
+            InnerLines(bx, deck, depth, Q, Ln, g.Profile.Name, log);
 
             // the ground (FGL)
             if (g.Ngl)
@@ -885,9 +897,14 @@ namespace ABBridgesRevit
                 string ps = !string.IsNullOrEmpty(over?.PierSym) ? over.PierSym : g.PierSym;
                 string cs = !string.IsNullOrEmpty(over?.CapSym) ? over.CapSym : g.CapSym;
                 double sof = Soffit(a), fgl = double.IsNaN(a.Fgl) ? sof - 8 : a.Fgl, capTop = fgl - g.CapBelow;
+                bool abut = a == axes[0] || a == axes[axes.Count - 1];          // an abutment: the bearing only
                 try
                 {
-                    if (g.UseFamilies) Families(doc, v, a, Q, sof, capTop, bearing ? bs : "", ps, cs, log);
+                    if (g.UseFamilies)
+                    {
+                        var cap = Families(doc, v, a, Q, sof, capTop, bearing ? bs : "", abut ? "" : ps, abut ? "" : cs, log);
+                        if (cap != null) CapNote(doc, v, cap, Q, a.Sta, capTop, paper, tt, log);
+                    }
                     else
                     {
                         double bh = bearing ? 0.35 : 0;
@@ -897,6 +914,38 @@ namespace ABBridgesRevit
                     }
                 }
                 catch (Exception ex) { log.AppendLine($"{g.Profile.Name}, {a.Remark}: {ex.Message}"); }
+            }
+
+            // the deck depth at every pier: a vertical dimension next to the axis
+            for (int i = 1; i + 1 < axes.Count; i++)
+            {
+                ProfileRow a = axes[i];
+                if (double.IsNaN(a.Pgl)) continue;
+                XYZ hi = Q(a.Sta, a.Pgl) + new XYZ(-sgn * paper(4), 0, 0), lo = Q(a.Sta, Soffit(a)) + new XYZ(-sgn * paper(4), 0, 0);
+                Ln(hi, lo);
+                foreach (XYZ e in new[] { hi, lo })
+                {
+                    Ln(e + new XYZ(-paper(1.5), 0, 0), e + new XYZ(paper(1.5), 0, 0));
+                    Ln(e + new XYZ(-paper(1), -paper(1), 0), e + new XYZ(paper(1), paper(1), 0));
+                }
+                if (tt != null)
+                    try { TextNote.Create(doc, v.Id, (hi + lo) / 2 + new XYZ(-sgn * paper(2), 0, 0), depth[a.No].ToString("0.000", CI),
+                              new TextNoteOptions(tt.Id) { HorizontalAlignment = HorizontalTextAlignment.Center, Rotation = Math.PI / 2 }); } catch { }
+            }
+
+            // the FGL mark: a triangle on the ground in the middle of the last span, "FGL" over it
+            if (g.Ngl && axes.Count > 1)
+            {
+                double sm = (axes[axes.Count - 2].Sta + axes[axes.Count - 1].Sta) / 2;
+                var gr = pr.Where(p => !double.IsNaN(p.Fgl)).ToList();
+                ProfileRow near = gr.OrderBy(p => Math.Abs(p.Sta - sm)).FirstOrDefault();
+                if (near != null)
+                {
+                    XYZ t0 = Q(near.Sta, near.Fgl), d = new XYZ(paper(1.6), paper(2.4), 0);
+                    Ln(t0, t0 + new XYZ(-d.X, d.Y, 0)); Ln(t0, t0 + d); Ln(t0 + new XYZ(-d.X, d.Y, 0), t0 + d);
+                    Tx(t0 + new XYZ(0, paper(6), 0), "FGL");
+                    for (int k = -2; k <= 2; k++) Ln(t0 + new XYZ(paper(1.5 * k), 0, 0), t0 + new XYZ(paper(1.5 * k - 1.2), -paper(1.2), 0));
+                }
             }
 
             // the roads below (FRL) and the minimum vertical clearance
@@ -962,12 +1011,67 @@ namespace ABBridgesRevit
             return v;
         }
 
+        // the inside of the box in the profile: a line Tts under the top and a line Tbs over the soffit (both follow the
+        // stations), stopped at the diaphragms (from the "<axis> Before" to the "<axis> After" station), where the deck is solid
+        private static void InnerLines(BridgeExcel bx, List<ProfileRow> deck, Dictionary<int, double> depth, Func<double, double, XYZ> Q,
+                                       Action<XYZ, XYZ> Ln, string view, StringBuilder log)
+        {
+            if (deck.Count < 2) return;
+            var tts = deck.Select(p => bx.ParamAt(p.No, "Tts")).ToList();
+            var tbs = deck.Select(p => bx.ParamAt(p.No, "Tbs")).ToList();
+            if (tts.All(double.IsNaN) || tbs.All(double.IsNaN)) { log.AppendLine(view + ": no \"Tts\" / \"Tbs\" in the Parameters sheet - the inside of the deck is not drawn."); return; }
+            void Fill(List<double> l) { double run = l.First(x => !double.IsNaN(x)); for (int i = 0; i < l.Count; i++) { if (double.IsNaN(l[i])) l[i] = run; else run = l[i]; } }
+            Fill(tts); Fill(tbs);
+            double At(double sta, Func<int, double> f)
+            {
+                if (sta <= deck[0].Sta) return f(0);
+                for (int i = 0; i + 1 < deck.Count; i++)
+                    if (sta <= deck[i + 1].Sta)
+                    {
+                        double k = (sta - deck[i].Sta) / Math.Max(1e-9, deck[i + 1].Sta - deck[i].Sta);
+                        return f(i) + (f(i + 1) - f(i)) * k;
+                    }
+                return f(deck.Count - 1);
+            }
+            double Top(double s) => At(s, i => deck[i].Pgl - tts[i]);
+            double Bot(double s) => At(s, i => deck[i].Pgl - depth[deck[i].No] + tbs[i]);
+
+            // the diaphragms: "<axis> Before" .. "<axis> After" of the Super Structure stations
+            var st = bx.Stations.Values.Where(r => !double.IsNaN(r.Sta) && !string.IsNullOrWhiteSpace(r.Remark)).ToList();
+            var dia = new List<(double a, double b)>();
+            foreach (var bf in st.Where(r => r.Remark.Trim().EndsWith(" Before", StringComparison.OrdinalIgnoreCase)))
+            {
+                string ax = bf.Remark.Trim().Substring(0, bf.Remark.Trim().Length - " Before".Length);
+                StationRow af = st.FirstOrDefault(r => r.Remark.Trim().Equals(ax + " After", StringComparison.OrdinalIgnoreCase));
+                if (af != null) dia.Add((Math.Min(bf.Sta, af.Sta), Math.Max(bf.Sta, af.Sta)));
+            }
+            double s0 = deck[0].Sta, s1 = deck[deck.Count - 1].Sta;
+            // the deck ends are solid up to the first / from the last diaphragm face too
+            var cuts = new SortedSet<double>(deck.Select(p => p.Sta));
+            foreach (var d in dia) { if (d.a > s0 && d.a < s1) cuts.Add(d.a); if (d.b > s0 && d.b < s1) cuts.Add(d.b); }
+            bool Solid(double s) => dia.Any(d => s > d.a - 1e-6 && s < d.b + 1e-6);
+            var xs = cuts.ToList();
+            for (int i = 0; i + 1 < xs.Count; i++)
+            {
+                double a = xs[i], b = xs[i + 1];
+                if (Solid((a + b) / 2)) continue;
+                Ln(Q(a, Top(a)), Q(b, Top(b)));
+                Ln(Q(a, Bot(a)), Q(b, Bot(b)));
+            }
+            // the ends of the void at every diaphragm face (and at the deck ends when there is no diaphragm there)
+            foreach (double s in xs)
+            {
+                bool leftSolid = s <= s0 + 1e-6 || Solid(s - 0.01), rightSolid = s >= s1 - 1e-6 || Solid(s + 0.01);
+                if (leftSolid != rightSolid) Ln(Q(s, Top(s)), Q(s, Bot(s)));
+            }
+        }
+
         private static List<XYZ> Box(Func<double, double, XYZ> Q, double sta, double w, double z0, double z1) =>
             new List<XYZ> { Q(sta - w / 2, z0), Q(sta + w / 2, z0), Q(sta + w / 2, z1), Q(sta - w / 2, z1) };
 
         // the detail families under an axis: each placed by its insertion point at its top centre - the bearing under
         // the soffit, the pier under the bearing (its "Height" / "H" / "Length" set to reach the pile cap), the pile cap
-        private static void Families(Document doc, View v, ProfileRow a, Func<double, double, XYZ> Q, double soffit, double capTop, string bs, string ps, string cs, StringBuilder log)
+        private static FamilyInstance Families(Document doc, View v, ProfileRow a, Func<double, double, XYZ> Q, double soffit, double capTop, string bs, string ps, string cs, StringBuilder log)
         {
             FamilySymbol Sym(string n)
             {
@@ -996,7 +1100,40 @@ namespace ABBridgesRevit
             FamilySymbol b = Sym(bs), p0 = Sym(ps), c = Sym(cs);
             if (b != null) { FamilyInstance fb = doc.Create.NewFamilyInstance(Q(a.Sta, z), b, v); z -= Height(fb); }
             if (p0 != null) { FamilyInstance fp = doc.Create.NewFamilyInstance(Q(a.Sta, z), p0, v); SetH(fp, Math.Max(0.1, z - capTop)); }
-            if (c != null) doc.Create.NewFamilyInstance(Q(a.Sta, capTop), c, v);
+            return c != null ? doc.Create.NewFamilyInstance(Q(a.Sta, capTop), c, v) : null;
+        }
+
+        // the note of a pile cap, with a leader to its side: "PILECAP SIZE (W x L x H m)" / "WITH D(dia) - N PILES",
+        // from the pile cap family (Width / Length / Height / Piles_Diameter / Piles_Number) - its defaults until the
+        // Parameters sheet gives the values
+        private static void CapNote(Document doc, View v, FamilyInstance cap, Func<double, double, XYZ> Q, double sta, double capTop,
+                                    Func<double, double> paper, TextNoteType tt, StringBuilder log)
+        {
+            if (tt == null) return;
+            double P(params string[] names)
+            {
+                foreach (string n in names)
+                {
+                    Parameter p = cap.LookupParameter(n) ?? cap.Symbol.LookupParameter(n);
+                    if (p == null || !p.HasValue) continue;
+                    if (p.StorageType == StorageType.Double) return p.Definition.GetDataType() == SpecTypeId.Length ? M(p.AsDouble()) : p.AsDouble();
+                    if (p.StorageType == StorageType.Integer) return p.AsInteger();
+                }
+                return double.NaN;
+            }
+            double w = P("Width"), l = P("Length"), h = P("Height"), d = P("Piles_Diameter", "Pile_Diameter"), n = P("Piles_Number", "Pile_Number");
+            string F(double x) => double.IsNaN(x) ? "?" : x.ToString("0.00", CI);
+            string txt = $"PILECAP SIZE ({F(w)}x{F(l)}x{F(h)}m)\nWITH {(double.IsNaN(d) ? "?" : d.ToString("0.000", CI))}\u00D8 - {(double.IsNaN(n) ? "?" : n.ToString("0", CI))} PILES";
+            double half = double.IsNaN(w) ? 2.0 : w / 2, hh = double.IsNaN(h) ? 2.0 : h;
+            XYZ edge = Q(sta + half, capTop - hh / 2);
+            try
+            {
+                var tn = TextNote.Create(doc, v.Id, edge + new XYZ(paper(12), -paper(4), 0), txt,
+                                         new TextNoteOptions(tt.Id) { HorizontalAlignment = HorizontalTextAlignment.Left });
+                Leader ld = tn.AddLeader(TextNoteLeaderTypes.TNLT_STRAIGHT_L);
+                ld.End = edge;
+            }
+            catch (Exception ex) { log.AppendLine("Pile cap note not made (" + ex.Message + ")"); }
         }
 
         // ---- the chainage table: a drafting view at 1:1 (sizes on the paper)
@@ -1036,7 +1173,7 @@ namespace ABBridgesRevit
         // ---------------------------------------------------------------- the views on the sheets
         // rows of views, top to bottom, each row spread across the sheet; a row that does not fit goes on a new sheet
         // "<name> (2)" ... The scales are never changed.
-        internal static List<ViewSheet> PlaceRows(Document doc, FamilySymbol tb, string sheetName, string prefix, string bridge, List<List<View>> rows, StringBuilder log, List<ViewSheet> start = null)
+        internal static List<ViewSheet> PlaceRows(Document doc, FamilySymbol tb, string sheetName, string prefix, string bridge, List<List<View>> rows, StringBuilder log, List<ViewSheet> start = null, bool oneSheet = false)
         {
             var sheets = new List<ViewSheet>(start ?? new List<ViewSheet>());
             ViewSheet sheet = null;
@@ -1080,7 +1217,7 @@ namespace ABBridgesRevit
                 }
                 doc.Regenerate();
                 double h = vps.Select(p => { Outline b = p.GetBoxOutline(); return b.MaximumPoint.Y - b.MinimumPoint.Y; }).DefaultIfEmpty(0).Max() + Ft(0.015);
-                if (y - h < yBot && y < yTop - 1e-6)
+                if (y - h < yBot && y < yTop - 1e-6 && !oneSheet)
                 {
                     foreach (Viewport p in vps) { try { doc.Delete(p.Id); } catch { } }
                     NewSheet();
@@ -1088,7 +1225,8 @@ namespace ABBridgesRevit
                     foreach (View v in row) if (Viewport.CanAddViewToSheet(doc, sheet.Id, v.Id)) vps.Add(Viewport.Create(doc, sheet.Id, v.Id, new XYZ(x0, y, 0)));
                     doc.Regenerate();
                 }
-                if (y - h < yBot) log.AppendLine($"{sheet.Name}: a view is larger than the sheet at its scale (the scale is kept).");
+                if (y - h < yBot) log.AppendLine(oneSheet ? $"{sheet.Name}: the views do not all fit on the sheet at their scales - move them or change a scale."
+                                                          : $"{sheet.Name}: a view is larger than the sheet at its scale (the scale is kept).");
                 // the row: each view in its share of the width, by its own width
                 var widths = vps.Select(p => { Outline b = p.GetBoxOutline(); return b.MaximumPoint.X - b.MinimumPoint.X; }).ToList();
                 double sum = widths.Sum(), gap = vps.Count > 1 ? Math.Max(0, (x1 - x0 - sum) / (vps.Count - 1)) : 0, xx = x0;
