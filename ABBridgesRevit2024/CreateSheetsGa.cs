@@ -281,7 +281,11 @@ namespace ABBridgesRevit
                 bool on = n.key == key;
                 n.detail.Visible = on;
                 n.row.BackColor = on ? DarkMode.Cur.Tint : DarkMode.Cur.Card;
-                foreach (Control c in n.row.Controls) if (c is Label l) l.ForeColor = on ? DarkMode.Cur.Title : DarkMode.Cur.Ink;
+                foreach (Control c in n.row.Controls)
+                {
+                    if (c is Label l) { l.ForeColor = on ? DarkMode.Cur.Title : DarkMode.Cur.Ink; l.Font = on ? LinkTheme.Bold : LinkTheme.Body; }
+                    else if (c is Panel bar) { bar.BackColor = DarkMode.Cur.Accent; bar.Visible = on; }
+                }
             }
             _gaMap?.Invalidate();
         }
@@ -345,8 +349,8 @@ namespace ABBridgesRevit
             align.Click += (s, e) => AlignPlan();
             rotRow.Controls.AddRange(new Control[] { _gaRot, new Label { Text = "°", Location = new Point(94, 6), AutoSize = true, ForeColor = Color.DimGray }, align });
             Field(dPlan, "Angle", rotRow, ref y1, 0);
-            dPlan.Controls.Add(new Label { Text = "Align: first axis → last axis level on the sheet. The Foundation Layout plans turn the same.", Location = new Point(0, y1), Size = new Size(540, 34), ForeColor = Color.DimGray });
-            y1 += 34;
+            dPlan.Controls.Add(new Label { Text = "Align: first axis → last axis level on the sheet. The Foundation Layout plans turn the same.", Location = new Point(0, y1), AutoSize = true, MaximumSize = new Size(540, 0), ForeColor = Color.DimGray });
+            y1 += 44;
             _gaRot.ValueChanged += (s, e) => { if (_flRot != null) _flRot.Text = $"Rotation: {_gaRot.Value:0.00}°  (the General Arrangement plan)"; };
             Done(dPlan, y1);
 
@@ -392,8 +396,8 @@ namespace ABBridgesRevit
             _gaCapBelow = Num(0, 0, Get(map, "GA|CAPBELOW", "0.5"));
             capRow.Controls.AddRange(new Control[] { _gaCapBelow, new Label { Text = "m", Location = new Point(86, 5), AutoSize = true, ForeColor = Color.DimGray } });
             Field(dProf, "Pile cap below FGL", capRow, ref y2, 0);
-            dProf.Controls.Add(new Label { Text = "Deck: Depth, Tts and Tbs of the deck family (Parameters sheet), solid at the diaphragms.", Location = new Point(0, y2), Size = new Size(540, 34), ForeColor = Color.DimGray });
-            y2 += 34;
+            dProf.Controls.Add(new Label { Text = "Deck: Depth, Tts and Tbs of the deck family (Parameters sheet), solid at the diaphragms.", Location = new Point(0, y2), AutoSize = true, MaximumSize = new Size(540, 0), ForeColor = Color.DimGray });
+            y2 += 44;
 
             Head(dProf, "Show", ref y2);
             _gaNgl = new CheckBox { Text = "FGL (ground)", Location = new Point(0, y2), AutoSize = true, Checked = Get(map, "GA|NGL", "1") == "1" };
@@ -416,8 +420,8 @@ namespace ABBridgesRevit
 
             // 5 the chainage table
             var dTb = Detail("GA|TABLE", "Setting out table", g.Table, null, false, out int y5);
-            dTb.Controls.Add(new Label { Text = "Location · Station · Easting · Northing · P.G.L · F.G.L of every axis.", Location = new Point(0, y5), Size = new Size(540, 34), ForeColor = Color.DimGray });
-            Done(dTb, y5 + 34);
+            dTb.Controls.Add(new Label { Text = "Location · Station · Easting · Northing · P.G.L · F.G.L of every axis.", Location = new Point(0, y5), AutoSize = true, MaximumSize = new Size(540, 0), ForeColor = Color.DimGray });
+            Done(dTb, y5 + 44);
 
             // the list of views on the left
             int ny = 6;
@@ -432,6 +436,7 @@ namespace ABBridgesRevit
                 row.Click += (s, e) => GaPick(k); lb.Click += (s, e) => GaPick(k);
                 on.CheckedChanged += (s, e) => _gaMap?.Invalidate();
                 row.Controls.Add(on); row.Controls.Add(lb);
+                row.Controls.Add(new Panel { Location = new Point(0, 0), Size = new Size(4, 36), BackColor = Color.Orange, Visible = false });
                 nav.Controls.Add(row);
                 _gaNav.Add((key, row, det));
                 ny += 38;
@@ -462,9 +467,10 @@ namespace ABBridgesRevit
 
             page.Controls.Add(body);
             page.Controls.Add(new Panel { Dock = DockStyle.Top, Height = 6, BackColor = LinkTheme.Page });
-            page.Controls.Add(SheetBar(out _gaSheet, "GA", g.SheetName, map, "the plan, profile, two sections and the setting out table on one sheet"));
+            page.Controls.Add(SheetBar(out _gaSheet, "GA", g.SheetName, map, "5 views on one sheet"));
             _perAxis = AxisFamsFrom(Get(map, "GA|PERAXIS", ""));
             page.HandleCreated += (s, e) => GaPick(_gaSel);
+            page.VisibleChanged += (s, e) => { if (page.Visible) page.BeginInvoke((Action)(() => GaPick(_gaSel))); };
             GaPick(_gaSel);
             return page;
         }
@@ -1182,26 +1188,53 @@ namespace ABBridgesRevit
                 if (s != null && !s.IsActive) { s.Activate(); doc.Regenerate(); }
                 return s;
             }
-            double Height(Element e)
+            // each family is moved so its top sits where it must (whatever its insertion point): the bearing on the
+            // soffit, the pier under the bearing ("L" set down to the pile cap), the pile cap at its level
+            BoundingBoxXYZ BBox(Element e) { doc.Regenerate(); return e.get_BoundingBox(v); }
+            void TopAt(Element e, double yTop)
             {
-                doc.Regenerate();
-                BoundingBoxXYZ bb = e.get_BoundingBox(v);
-                return bb == null ? 0 : M(bb.Max.Y - bb.Min.Y);
+                BoundingBoxXYZ bb = BBox(e);
+                if (bb == null) return;
+                double dy = yTop - bb.Max.Y;
+                if (Math.Abs(dy) > 1e-6) ElementTransformUtils.MoveElement(doc, e.Id, new XYZ(0, dy, 0));
             }
             void SetH(Element e, double h)
             {
-                foreach (string n in new[] { "Height", "H", "Length", "Pier Height", "Pier_Height" })
+                foreach (string n in new[] { "L", "Height", "H", "Length", "Pier Height", "Pier_Height" })
                 {
                     Parameter p = e.LookupParameter(n);
                     if (p != null && !p.IsReadOnly && p.StorageType == StorageType.Double) { try { p.Set(Ft(h)); return; } catch { } }
                 }
-                log.AppendLine($"{a.Remark}: the pier family has no Height / H / Length parameter - its own height is kept.");
+                log.AppendLine($"{a.Remark}: the pier family has no L / Height parameter - its own height is kept.");
             }
-            double z = soffit;
+            double y = Q(a.Sta, soffit).Y, yCap = Q(a.Sta, capTop).Y;
             FamilySymbol b = Sym(bs), p0 = Sym(ps), c = Sym(cs);
-            if (b != null) { FamilyInstance fb = doc.Create.NewFamilyInstance(Q(a.Sta, z), b, v); z -= Height(fb); }
-            if (p0 != null) { FamilyInstance fp = doc.Create.NewFamilyInstance(Q(a.Sta, z), p0, v); SetH(fp, Math.Max(0.1, z - capTop)); }
-            return c != null ? doc.Create.NewFamilyInstance(Q(a.Sta, capTop), c, v) : null;
+            if (b != null)
+            {
+                FamilyInstance fb = doc.Create.NewFamilyInstance(Q(a.Sta, soffit), b, v);
+                TopAt(fb, y);
+                BoundingBoxXYZ bb = BBox(fb);
+                if (bb != null) y = bb.Min.Y;
+            }
+            if (p0 != null)
+            {
+                FamilyInstance fp = doc.Create.NewFamilyInstance(new XYZ(Q(a.Sta, 0).X, y, 0), p0, v);
+                SetH(fp, Math.Max(0.1, M(y - yCap)));
+                TopAt(fp, y);
+                // the pier's own drawing may not reach its L: the bottom is brought to the pile cap
+                BoundingBoxXYZ pb = BBox(fp);
+                if (pb != null && Math.Abs(pb.Min.Y - yCap) > Ft(0.01) && pb.Max.Y - pb.Min.Y > Ft(0.05))
+                {
+                    double want = M(y - yCap), has = M(pb.Max.Y - pb.Min.Y);
+                    Parameter lp = fp.LookupParameter("L");
+                    if (lp != null && !lp.IsReadOnly && lp.StorageType == StorageType.Double && has > 1e-3)
+                    { try { lp.Set(lp.AsDouble() * want / has); TopAt(fp, y); } catch { } }
+                }
+            }
+            if (c == null) return null;
+            FamilyInstance fc = doc.Create.NewFamilyInstance(Q(a.Sta, capTop), c, v);
+            TopAt(fc, yCap);
+            return fc;
         }
 
         // the note of a pile cap, with a leader to its side: "PILECAP SIZE (W x L x H m)" / "WITH D(dia) - N PILES",
@@ -1328,16 +1361,32 @@ namespace ABBridgesRevit
                 }
                 if (y - h < yBot) log.AppendLine(oneSheet ? $"{sheet.Name}: the views do not all fit on the sheet at their scales - move them or change a scale."
                                                           : $"{sheet.Name}: a view is larger than the sheet at its scale (the scale is kept).");
-                // the row: each view in its share of the width, by its own width
-                var widths = vps.Select(p => { Outline b = p.GetBoxOutline(); return b.MaximumPoint.X - b.MinimumPoint.X; }).ToList();
-                double sum = widths.Sum(), gap = vps.Count > 1 ? Math.Max(0, (x1 - x0 - sum) / (vps.Count - 1)) : 0, xx = x0;
-                for (int k = 0; k < vps.Count; k++)
+                // the row: each view in its share of the width, by its own width; views that do not fit next to
+                // each other (left of the title block) go on a line under them
+                Outline Ob(Viewport p) => p.GetBoxOutline();
+                var lines = new List<List<Viewport>> { new List<Viewport>() };
+                double used = 0, minGap = Ft(0.008);
+                foreach (Viewport p in vps)
                 {
-                    double cx = vps.Count == 1 ? (x0 + x1) / 2 : xx + widths[k] / 2;
-                    vps[k].SetBoxCenter(new XYZ(cx, y - h / 2, 0));
-                    xx += widths[k] + gap;
+                    double w = Ob(p).MaximumPoint.X - Ob(p).MinimumPoint.X;
+                    if (lines[lines.Count - 1].Count > 0 && used + minGap + w > x1 - x0) { lines.Add(new List<Viewport>()); used = 0; }
+                    used += (lines[lines.Count - 1].Count > 0 ? minGap : 0) + w;
+                    lines[lines.Count - 1].Add(p);
                 }
-                y -= h;
+                foreach (List<Viewport> ln in lines)
+                {
+                    var widths = ln.Select(p => Ob(p).MaximumPoint.X - Ob(p).MinimumPoint.X).ToList();
+                    double lh = ln.Select(p => Ob(p).MaximumPoint.Y - Ob(p).MinimumPoint.Y).DefaultIfEmpty(0).Max() + Ft(0.015);
+                    double sum = widths.Sum(), gap = ln.Count > 1 ? Math.Max(0, (x1 - x0 - sum) / (ln.Count - 1)) : 0, xx = x0;
+                    for (int k = 0; k < ln.Count; k++)
+                    {
+                        double cx = ln.Count == 1 ? (x0 + x1) / 2 : xx + widths[k] / 2;
+                        ln[k].SetBoxCenter(new XYZ(cx, y - lh / 2, 0));
+                        xx += widths[k] + gap;
+                    }
+                    y -= lh;
+                }
+                if (y < yBot && lines.Count > 1) log.AppendLine($"{sheet.Name}: the views do not all fit on the sheet at their scales - move them or change a scale.");
             }
             if (sheet == null) NewSheet();
             return sheets;
