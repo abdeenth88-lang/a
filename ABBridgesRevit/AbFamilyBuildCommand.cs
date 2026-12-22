@@ -22,6 +22,12 @@ namespace ABBridgesRevit
             foreach (string s in new[] { "Sub", "Super", "Details" }) Directory.CreateDirectory(Path.Combine(root, s));
             string det = Path.Combine(root, "Details");
             Document doc = data.Application.ActiveUIDocument?.Document;
+            var ask = new TaskDialog("AB Bridges") { MainInstruction = "Which AB families should be built?", MainContent = "They are made from the families of the open project and saved to Desktop\\claude\\Families. The project is not changed.", CommonButtons = TaskDialogCommonButtons.Cancel };
+            ask.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, "Super structure", "AB-Box-1Vent, 2Vent, 3Vent and 4Vent");
+            ask.AddCommandLink(TaskDialogCommandLinkId.CommandLink2, "Details", "The families of the view \"" + AbFamilyCopy.ViewName + "\" and the abutment");
+            TaskDialogResult what = ask.Show();
+            if (what == TaskDialogResult.CommandLink1) return Super(app, doc, root);
+            if (what != TaskDialogResult.CommandLink2) return Result.Cancelled;
             List<Family> fams = doc == null || doc.IsFamilyDocument ? null : AbFamilyCopy.InView(doc);
             if (fams == null || fams.Count == 0)
             {
@@ -48,6 +54,34 @@ namespace ABBridgesRevit
             }
             File.WriteAllText(Path.Combine(root, "_build log.txt"), log.ToString());
             TaskDialog.Show("AB Bridges", $"{ok} of {n} families saved (Revit {app.VersionNumber} files) to {root}\\Details.\n\nLog: {root}\\_build log.txt");
+            return Result.Succeeded;
+        }
+
+        private static Result Super(Autodesk.Revit.ApplicationServices.Application app, Document doc, string root)
+        {
+            if (doc == null || doc.IsFamilyDocument || AbBoxFamily.Original(doc, 1) == null)
+            {
+                TaskDialog.Show("AB Bridges", "Open the project that has the family \"Box-1Vent\" first: the AB boxes are made from it.");
+                return Result.Cancelled;
+            }
+            string dir = Path.Combine(root, "Super"), tpl = DeckBuilder.FindTemplate(app);
+            var log = new StringBuilder();
+            int ok = 0;
+            for (int n = 1; n <= 4; n++)
+            {
+                try
+                {
+                    string f = AbBoxFamily.Make(doc, n, dir, log);
+                    ok++;
+                    log.AppendLine("SAVED " + f);
+                    if (tpl != null) AbBoxFamily.Check(app, doc, tpl, n, f, Path.Combine(dir, "_preview"), log);
+                    else log.AppendLine("  not checked: no adaptive family template");
+                }
+                catch (Exception ex) { log.AppendLine("  FAILED " + ex); }
+                log.AppendLine();
+            }
+            File.WriteAllText(Path.Combine(root, "_build log super.txt"), log.ToString());
+            TaskDialog.Show("AB Bridges", $"{ok} of 4 box families saved (Revit {app.VersionNumber} files) to {dir}.\n\nLog: {root}\\_build log super.txt");
             return Result.Succeeded;
         }
     }
