@@ -202,7 +202,7 @@ namespace ABBridgesRevit
                 {
                     try { foreach (SubRow r in SubAxis.Decode(k.Substring(7), v).Rows) Fam(r.Family); } catch { }
                 }
-                else if (k == "GA|BEAR" || k == "GA|PIER" || k == "GA|CAP" || k == "SHEETS|TB") Fam(v);
+                else if (k == "GA|BEAR" || k == "GA|PIER" || k == "GA|CAP" || k == "GA|ABEAR" || k == "GA|ABUT" || k == "GA|APILE" || k == "SHEETS|TB") Fam(v);
                 else if (k == "GA|PERAXIS") foreach (string line in v.Split('\n')) { string[] p = line.Split('|'); for (int i = 2; i < p.Length; i++) Fam(p[i]); }
                 else if (k == "DECK|FAMS") foreach (string f in v.Split('|')) Fam(f);
                 else if (k == "TEN|TABLEFAM") Fam(v);

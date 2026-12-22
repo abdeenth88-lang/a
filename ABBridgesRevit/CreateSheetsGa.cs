@@ -57,6 +57,7 @@ namespace ABBridgesRevit
         public string AxisBearing = "", AxisMono = "";
         public bool UseFamilies = true;                       // false: the tool draws the bearing, pier and pile cap
         public string BearingSym = "", PierSym = "", CapSym = "", Fill = "";
+        public string AbBearingSym = "", AbutSym = "", AbPileSym = "";       // the abutments: bearing, abutment, piles
         public List<AxisFam> PerAxis = new List<AxisFam>();   // changes for single axes (empty: the same for all)
         public double CapBelow = 0.5;                         // pile cap top below the FGL (m)
         public bool Ngl = true, Roads = true, Bubbles = true, Spans = true, Clearance = true;
@@ -160,6 +161,7 @@ namespace ABBridgesRevit
         private Label _flRot;
         private TextBox _gaSheet, _flSheet;
         private readonly Dictionary<string, (CheckBox on, TextBox name, ComboBox vt, ComboBox scale)> _vp = new Dictionary<string, (CheckBox, TextBox, ComboBox, ComboBox)>();
+        private ComboBox _gaABear, _gaAbut, _gaAPile;
         private ComboBox _gaAxB, _gaAxM, _gaBear, _gaPier, _gaCap, _gaFill, _flSpot, _flCapFam, _flPileFam;
         private RadioButton _gaFam, _gaDraw;
         private NumericUpDown _gaCapBelow;
@@ -375,15 +377,23 @@ namespace ABBridgesRevit
             startRow.Controls.AddRange(new Control[] { _gaLeft, _gaRight });
             Field(dProf, "First axis on the", startRow, ref y2, 0);
 
-            Head(dProf, "Under each axis", ref y2);
+            // a family by name when the project has it (the default of a family field with nothing chosen yet)
+            string Pref(string key, params string[] names) =>
+                Get(map, key, names.Select(n => _detailSyms.FirstOrDefault(x => x.Equals(n, StringComparison.OrdinalIgnoreCase))).FirstOrDefault(x => x != null) ?? "");
+            Head(dProf, "Under the axes", ref y2);
             var howRow = new Panel { Size = new Size(400, 28), BackColor = Color.Transparent };
             _gaFam = new RadioButton { Text = "Detail families", Location = new Point(0, 4), AutoSize = true, Checked = Get(map, "GA|FAM", "1") == "1" };
             _gaDraw = new RadioButton { Text = "Draw the geometry", Location = new Point(140, 4), AutoSize = true, Checked = Get(map, "GA|FAM", "1") != "1" };
             howRow.Controls.AddRange(new Control[] { _gaFam, _gaDraw });
             Field(dProf, "Made with", howRow, ref y2, 0);
-            _gaBear = Combo(0, 0, 320, none.Concat(_detailSyms), Get(map, "GA|BEAR", "")); Field(dProf, "Bearing", _gaBear, ref y2);
-            _gaPier = Combo(0, 0, 320, none.Concat(_detailSyms), Get(map, "GA|PIER", "")); Field(dProf, "Pier", _gaPier, ref y2);
-            _gaCap = Combo(0, 0, 320, none.Concat(_detailSyms), Get(map, "GA|CAP", "")); Field(dProf, "Pile cap", _gaCap, ref y2);
+            Head(dProf, "Piers", ref y2);
+            _gaBear = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|BEAR", "PAR-Bearing-Annotation : PAR-Bearing Elevation-Annotation")); Field(dProf, "Bearing", _gaBear, ref y2);
+            _gaPier = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|PIER", "Pier SideView : Pier SideView")); Field(dProf, "Pier", _gaPier, ref y2);
+            _gaCap = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|CAP", "PAR-PileCap Detail : PAR-Pile Conc.-Annotation")); Field(dProf, "Pile cap", _gaCap, ref y2);
+            Head(dProf, "Abutments", ref y2);
+            _gaABear = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|ABEAR", "PAR-Bearing-Annotation : PAR-Bearing Elevation-Annotation")); Field(dProf, "Bearing", _gaABear, ref y2);
+            _gaAbut = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|ABUT", "Abutment Detail : Abutment Detail")); Field(dProf, "Abutment", _gaAbut, ref y2);
+            _gaAPile = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|APILE", "PAR-Pile-Annotation : PAR-Pile Conc.-Annotation")); Field(dProf, "Piles", _gaAPile, ref y2);
             var per = new LinkButton("Per axis…", 0, 0, 120);
             per.Click += (s, e) => EditPerAxis();
             Field(dProf, "Other per axis", per, ref y2, 120);
@@ -560,6 +570,7 @@ namespace ABBridgesRevit
             g.UseFamilies = _gaFam.Checked;
             string S(ComboBox c) => c.SelectedItem as string == "<None>" ? "" : c.SelectedItem as string ?? "";
             g.BearingSym = S(_gaBear); g.PierSym = S(_gaPier); g.CapSym = S(_gaCap); g.Fill = _gaFill.SelectedItem as string ?? "";
+            g.AbBearingSym = S(_gaABear); g.AbutSym = S(_gaAbut); g.AbPileSym = S(_gaAPile);
             g.PerAxis = _perAxis; g.CapBelow = (double)_gaCapBelow.Value;
             g.Ngl = _gaNgl.Checked; g.Roads = _gaRoads.Checked; g.Bubbles = _gaBub.Checked; g.Spans = _gaSpans.Checked; g.Clearance = _gaClr.Checked;
             return g;
@@ -635,6 +646,7 @@ namespace ABBridgesRevit
             g.AxisBearing = G("GA|AXB", ax.Count > 1 ? ax[1] : ax.FirstOrDefault() ?? ""); g.AxisMono = G("GA|AXM", ax.Count > 2 ? ax[2] : ax.LastOrDefault() ?? "");
             g.UseFamilies = B("GA|FAM", true);
             g.BearingSym = G("GA|BEAR", ""); g.PierSym = G("GA|PIER", ""); g.CapSym = G("GA|CAP", ""); g.Fill = G("GA|FILL", "");
+            g.AbBearingSym = G("GA|ABEAR", g.BearingSym); g.AbutSym = G("GA|ABUT", ""); g.AbPileSym = G("GA|APILE", "");
             g.PerAxis = AxisFamsFrom(G("GA|PERAXIS", "")); g.CapBelow = D("GA|CAPBELOW", 0.5);
             g.Ngl = B("GA|NGL", true); g.Roads = B("GA|ROADS", true); g.Bubbles = B("GA|BUB", true); g.Spans = B("GA|SPANS", true); g.Clearance = B("GA|CLR", true);
             g.FromRight = B("GA|RIGHT", false); g.Rotation = D("GA|ROT", 0);
@@ -679,6 +691,7 @@ namespace ABBridgesRevit
                 V("GA|PLAN", g.Plan); V("GA|PROF", g.Profile); V("GA|SECB", g.SecBearing); V("GA|SECM", g.SecMono); V("GA|TABLE", g.Table);
                 map["GA|AXB"] = g.AxisBearing; map["GA|AXM"] = g.AxisMono; map["GA|FAM"] = g.UseFamilies ? "1" : "0";
                 map["GA|BEAR"] = g.BearingSym; map["GA|PIER"] = g.PierSym; map["GA|CAP"] = g.CapSym; map["GA|FILL"] = g.Fill;
+                map["GA|ABEAR"] = g.AbBearingSym; map["GA|ABUT"] = g.AbutSym; map["GA|APILE"] = g.AbPileSym;
                 map["GA|PERAXIS"] = AxisFamsText(g.PerAxis); map["GA|CAPBELOW"] = g.CapBelow.ToString(CI);
                 map["GA|NGL"] = g.Ngl ? "1" : "0"; map["GA|ROADS"] = g.Roads ? "1" : "0"; map["GA|BUB"] = g.Bubbles ? "1" : "0"; map["GA|SPANS"] = g.Spans ? "1" : "0"; map["GA|CLR"] = g.Clearance ? "1" : "0";
             }
@@ -787,7 +800,7 @@ namespace ABBridgesRevit
             var specs = new List<ViewSpec>();
             if (g.Plan.On) specs.Add(new ViewSpec { Key = "PLAN", Row = 0, Sig = Sig(Sig(g.Plan), g.Rotation, g.Stamp), Make = () => MakePlan(doc, rows, P, g.Plan, g.Rotation, log) });
             if (g.Profile.On) specs.Add(new ViewSpec { Key = "PROFILE", Row = 1,
-                Sig = Sig(Sig(g.Profile), g.FromRight, g.UseFamilies, g.BearingSym, g.PierSym, g.CapSym, g.Fill, g.CapBelow, g.Ngl, g.Roads, g.Bubbles, g.Spans, g.Clearance,
+                Sig = Sig(Sig(g.Profile), g.FromRight, g.UseFamilies, g.BearingSym, g.PierSym, g.CapSym, g.AbBearingSym, g.AbutSym, g.AbPileSym, g.Fill, g.CapBelow, "corbel2", g.Ngl, g.Roads, g.Bubbles, g.Spans, g.Clearance,
                           string.Join(";", g.PerAxis.Select(x => x.Axis + x.Bearing + x.BearingSym + x.PierSym + x.CapSym)), g.Stamp),
                 Make = () => MakeProfile(doc, bx, g, log) });
             if (g.SecBearing.On) specs.Add(new ViewSpec { Key = "SECB", Row = 2, Sig = Sig(Sig(g.SecBearing), g.AxisBearing, g.Stamp), Make = () => MakeAxisSection(doc, bx, rows, P, g.AxisBearing, g.SecBearing, log) });
@@ -1013,9 +1026,29 @@ namespace ABBridgesRevit
             }
 
             // the deck
-            var deck = pr.Where(p => !double.IsNaN(p.Pgl)).ToList();
+            // the deck without the corbels (no deck over the corbels), then each corbel: from the diaphragm face (its
+            // next deck station) out to the corbel station, the PGL on top and a straight sloped soffit - the larger depth
+            // at the diaphragm, the smaller outside ("at start" / "at end" of the corbel family in the Parameters sheet;
+            // else 0.40 / 0.30 m at an abutment, 1.05 / 0.75 m elsewhere)
+            bool IsCorbel(ProfileRow p) => p.Type.Equals("Corbel", StringComparison.OrdinalIgnoreCase);
+            var all = pr.Where(p => !double.IsNaN(p.Pgl)).ToList();
+            var deck = all.Where(p => !IsCorbel(p)).ToList();
+            if (deck.Count < 2) deck = all;
             Region(deck.Select(p => Q(p.Sta, p.Pgl)).Concat(Enumerable.Reverse(deck).Select(p => Q(p.Sta, Soffit(p)))).ToList());
             InnerLines(bx, deck, depth, Q, Ln, g.Profile.Name, log);
+            foreach (ProfileRow c in all.Where(IsCorbel))
+            {
+                ProfileRow d = deck.Where(x => !IsCorbel(x)).OrderBy(x => Math.Abs(x.Sta - c.Sta)).FirstOrDefault();
+                if (d == null || Math.Abs(d.Sta - c.Sta) < 1e-4) continue;
+                bool atEnd = c == all[0] || c == all[all.Count - 1];
+                double v1 = double.NaN, v2 = double.NaN;
+                foreach (string n in new[] { "at start", "At_Start", "at_start", "AtStart", "At Start" }) { if (!double.IsNaN(v1)) break; v1 = bx.ParamAt(c.No, n); }
+                foreach (string n in new[] { "at end", "At_End", "at_end", "AtEnd", "At End" }) { if (!double.IsNaN(v2)) break; v2 = bx.ParamAt(c.No, n); }
+                double big, small;
+                if (!double.IsNaN(v1) && !double.IsNaN(v2)) { big = Math.Max(v1, v2); small = Math.Min(v1, v2); }
+                else { big = atEnd ? 0.40 : 1.05; small = atEnd ? 0.30 : 0.75; }
+                Region(new List<XYZ> { Q(d.Sta, d.Pgl), Q(c.Sta, c.Pgl), Q(c.Sta, c.Pgl - small), Q(d.Sta, d.Pgl - big) });
+            }
 
             // the ground (FGL)
             if (g.Ngl)
@@ -1035,12 +1068,18 @@ namespace ABBridgesRevit
                 string ps = !string.IsNullOrEmpty(over?.PierSym) ? over.PierSym : g.PierSym;
                 string cs = !string.IsNullOrEmpty(over?.CapSym) ? over.CapSym : g.CapSym;
                 double sof = Soffit(a), fgl = double.IsNaN(a.Fgl) ? sof - 8 : a.Fgl, capTop = fgl - g.CapBelow;
-                bool abut = a == axes[0] || a == axes[axes.Count - 1];          // an abutment: the bearing only
+                bool abut = a == axes[0] || a == axes[axes.Count - 1];          // an abutment: bearing, abutment, piles
                 try
                 {
-                    if (g.UseFamilies)
+                    if (g.UseFamilies && abut)
                     {
-                        var cap = Families(doc, v, a, Q, sof, capTop, bearing ? bs : "", abut ? "" : ps, abut ? "" : cs, log);
+                        string abs = !string.IsNullOrEmpty(over?.BearingSym) ? over.BearingSym : g.AbBearingSym;
+                        var pile = Families(doc, v, a, Q, sof, capTop, bearing ? abs : "", g.AbutSym, g.AbPileSym, log, abutment: true);
+                        if (pile != null) PileNote(doc, v, pile, Q, a.Sta, (a == axes[0] ? -1 : 1) * (int)sgn, paper, tt, log);
+                    }
+                    else if (g.UseFamilies)
+                    {
+                        var cap = Families(doc, v, a, Q, sof, capTop, bearing ? bs : "", ps, cs, log);
                         if (cap != null) CapNote(doc, v, cap, Q, a.Sta, capTop, paper, tt, log);
                     }
                     else
@@ -1209,7 +1248,7 @@ namespace ABBridgesRevit
 
         // the detail families under an axis: each placed by its insertion point at its top centre - the bearing under
         // the soffit, the pier under the bearing (its "Height" / "H" / "Length" set to reach the pile cap), the pile cap
-        private static FamilyInstance Families(Document doc, View v, ProfileRow a, Func<double, double, XYZ> Q, double soffit, double capTop, string bs, string ps, string cs, StringBuilder log)
+        private static FamilyInstance Families(Document doc, View v, ProfileRow a, Func<double, double, XYZ> Q, double soffit, double capTop, string bs, string ps, string cs, StringBuilder log, bool abutment = false)
         {
             FamilySymbol Sym(string n)
             {
@@ -1267,6 +1306,21 @@ namespace ABBridgesRevit
                 BoundingBoxXYZ bb = BBox(fb);
                 if (bb != null) y = bb.Min.Y;
             }
+            if (abutment)
+            {
+                // the abutment under the bearing at its own size, the piles under the abutment at their own length
+                if (p0 != null)
+                {
+                    FamilyInstance fa = doc.Create.NewFamilyInstance(new XYZ(Q(a.Sta, 0).X, y, 0), p0, v);
+                    TopAt(fa, y);
+                    BoundingBoxXYZ ab = BBox(fa);
+                    if (ab != null) y = ab.Min.Y;
+                }
+                if (c == null) return null;
+                FamilyInstance fpl = doc.Create.NewFamilyInstance(new XYZ(Q(a.Sta, 0).X, y, 0), c, v);
+                TopAt(fpl, y);
+                return fpl;
+            }
             if (p0 != null)
             {
                 FamilyInstance fp = doc.Create.NewFamilyInstance(new XYZ(Q(a.Sta, 0).X, y, 0), p0, v);
@@ -1282,6 +1336,39 @@ namespace ABBridgesRevit
         // the note of a pile cap, with a leader to its side: "PILECAP SIZE (W x L x H m)" / "WITH D(dia) - N PILES",
         // from the pile cap family (Width / Length / Height / Piles_Diameter / Piles_Number) - its defaults until the
         // Parameters sheet gives the values
+        // the note of the abutment piles, with a leader: "ABUTMENT PILES" / "D(dia) - N PILES" from the pile family
+        // (D / Piles_Diameter, Piles_Number / N); on the outer side of the abutment
+        private static void PileNote(Document doc, View v, FamilyInstance pile, Func<double, double, XYZ> Q, double sta, int side,
+                                     Func<double, double> paper, TextNoteType tt, StringBuilder log)
+        {
+            if (tt == null) return;
+            double P(params string[] names)
+            {
+                foreach (string n in names)
+                {
+                    Parameter p = pile.LookupParameter(n) ?? pile.Symbol.LookupParameter(n);
+                    if (p == null || !p.HasValue) continue;
+                    if (p.StorageType == StorageType.Double) return p.Definition.GetDataType() == SpecTypeId.Length ? M(p.AsDouble()) : p.AsDouble();
+                    if (p.StorageType == StorageType.Integer) return p.AsInteger();
+                }
+                return double.NaN;
+            }
+            double d = P("D", "Piles_Diameter", "Pile_Diameter"), n = P("Piles_Number", "Pile_Number", "N");
+            string txt = $"ABUTMENT PILES\n{(double.IsNaN(d) ? "?" : (d * 1000).ToString("0", CI))}\u00D8 - {(double.IsNaN(n) ? "?" : n.ToString("0", CI))} PILES";
+            doc.Regenerate();
+            BoundingBoxXYZ bb = pile.get_BoundingBox(v);
+            if (bb == null) return;
+            XYZ at = new XYZ(side < 0 ? bb.Min.X : bb.Max.X, (bb.Min.Y + bb.Max.Y) / 2, 0);
+            try
+            {
+                var tn = TextNote.Create(doc, v.Id, at + new XYZ(side * paper(14), -paper(6), 0), txt,
+                                         new TextNoteOptions(tt.Id) { HorizontalAlignment = side < 0 ? HorizontalTextAlignment.Right : HorizontalTextAlignment.Left });
+                Leader ld = tn.AddLeader(side < 0 ? TextNoteLeaderTypes.TNLT_STRAIGHT_R : TextNoteLeaderTypes.TNLT_STRAIGHT_L);
+                ld.End = at;
+            }
+            catch (Exception ex) { log.AppendLine("Abutment piles note not made (" + ex.Message + ")"); }
+        }
+
         private static void CapNote(Document doc, View v, FamilyInstance cap, Func<double, double, XYZ> Q, double sta, double capTop,
                                     Func<double, double> paper, TextNoteType tt, StringBuilder log)
         {
