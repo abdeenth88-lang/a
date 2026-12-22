@@ -710,9 +710,9 @@ namespace ABBridgesRevit
             {
                 // the crop region element: the one that shows in the view only while the crop is visible
                 v.CropBoxVisible = true; doc.Regenerate();
-                var on = new FilteredElementCollector(doc, v.Id).OfCategory(BuiltInCategory.OST_CropBoundaries).ToElementIds().ToList();
+                var on = new FilteredElementCollector(doc, v.Id).OfCategory(BuiltInCategory.OST_CropBoundary).ToElementIds().ToList();
                 v.CropBoxVisible = false; doc.Regenerate();
-                var off = new HashSet<ElementId>(new FilteredElementCollector(doc, v.Id).OfCategory(BuiltInCategory.OST_CropBoundaries).ToElementIds());
+                var off = new HashSet<ElementId>(new FilteredElementCollector(doc, v.Id).OfCategory(BuiltInCategory.OST_CropBoundary).ToElementIds());
                 ElementId crop = on.FirstOrDefault(i => !off.Contains(i)) ?? on.FirstOrDefault();
                 if (crop == null) { log.AppendLine(v.Name + ": the crop region was not found - the view is not turned."); return; }
                 ElementTransformUtils.RotateElement(doc, crop, Line.CreateBound(c, c + XYZ.BasisZ), a);
