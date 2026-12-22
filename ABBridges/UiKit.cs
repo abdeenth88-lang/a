@@ -71,7 +71,7 @@ namespace ABBridges
             Font = new Font("Segoe UI", 9f);
             Controls.Add(new PictureBox { Image = Brand.Logo(72), Size = new Size(72, 72), Location = new Point(20, 20), SizeMode = PictureBoxSizeMode.Zoom });
             Controls.Add(new Label { Text = "AB Bridges", Font = new Font("Segoe UI Semibold", 16f), ForeColor = Color.FromArgb(31, 58, 95), AutoSize = true, Location = new Point(106, 22) });
-            Controls.Add(new Label { Text = "for Civil 3D   ·   version " + Brand.Version, ForeColor = Color.DimGray, AutoSize = true, Location = new Point(108, 56) });
+            Controls.Add(new Label { Text = "for Civil 3D   ·   version " + Brand.Version, ForeColor = Color.DimGray, AutoSize = true, Location = new Point(108, 62) });
             Controls.Add(new Label { Text = "Created by " + Brand.Author, ForeColor = Color.FromArgb(31, 58, 95), Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 112) });
             var mail = new LinkLabel { Text = Brand.Email, AutoSize = true, Location = new Point(20, 134) };
             mail.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mailto:" + Brand.Email) { UseShellExecute = true }); } catch { } };

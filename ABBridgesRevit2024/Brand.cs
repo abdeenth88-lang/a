@@ -127,7 +127,7 @@ namespace ABBridgesRevit
             Brand.SetIcon(this);
             Controls.Add(new PictureBox { Image = Brand.Logo(72), Size = new Size(72, 72), Location = new Point(20, 20) });
             Controls.Add(new Label { Text = "AB Bridges", Font = new Font("Segoe UI Semibold", 16f), ForeColor = Brand.Navy, AutoSize = true, Location = new Point(106, 22) });
-            Controls.Add(new Label { Text = "for Revit 2024   ·   version " + Brand.Version, ForeColor = Color.DimGray, AutoSize = true, Location = new Point(108, 56) });
+            Controls.Add(new Label { Text = "for Revit 2024   ·   version " + Brand.Version, ForeColor = Color.DimGray, AutoSize = true, Location = new Point(108, 62) });
             Controls.Add(new Label { Text = "Created by " + Brand.Author, ForeColor = Brand.Navy, Font = new Font("Segoe UI Semibold", 9.5f), AutoSize = true, Location = new Point(20, 112) });
             var mail = new LinkLabel { Text = Brand.Email, AutoSize = true, Location = new Point(20, 134), LinkColor = Brand.Accent };
             mail.LinkClicked += (s, e) => { try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("mailto:" + Brand.Email) { UseShellExecute = true }); } catch { } };

@@ -320,14 +320,18 @@ namespace ABBridgesRevit
             string[] none = { "<None>" };
             prof.Controls.Add(new Label { Text = "Bearing", Location = new Point(30, y + 4), AutoSize = true, ForeColor = Color.DimGray });
             _gaBear = Combo(100, y, 260, none.Concat(_detailSyms), Get(map, "GA|BEAR", ""));
+            prof.Controls.Add(_gaBear);
             prof.Controls.Add(new Label { Text = "Pier", Location = new Point(380, y + 4), AutoSize = true, ForeColor = Color.DimGray });
             _gaPier = Combo(430, y, 260, none.Concat(_detailSyms), Get(map, "GA|PIER", ""));
+            prof.Controls.Add(_gaPier);
             y += 32;
             prof.Controls.Add(new Label { Text = "Pile cap", Location = new Point(30, y + 4), AutoSize = true, ForeColor = Color.DimGray });
             _gaCap = Combo(100, y, 260, none.Concat(_detailSyms), Get(map, "GA|CAP", ""));
+            prof.Controls.Add(_gaCap);
             prof.Controls.Add(new Label { Text = "Fill", Location = new Point(380, y + 4), AutoSize = true, ForeColor = Color.DimGray });
             List<string> fills = new FilteredElementCollector(doc).OfClass(typeof(FilledRegionType)).Cast<FilledRegionType>().Select(f => f.Name).OrderBy(n => n).ToList();
             _gaFill = Combo(430, y, 260, fills, Get(map, "GA|FILL", fills.FirstOrDefault(n => n.IndexOf("Solid", StringComparison.OrdinalIgnoreCase) >= 0) ?? ""));
+            prof.Controls.Add(_gaFill);
             y += 32;
             prof.Controls.Add(new Label { Text = "Pile cap top below FGL", Location = new Point(30, y + 4), AutoSize = true, ForeColor = Color.DimGray });
             _gaCapBelow = Num(190, y, Get(map, "GA|CAPBELOW", "0.5"));
@@ -335,10 +339,10 @@ namespace ABBridgesRevit
             prof.Controls.Add(new Label { Text = "m   ·   deck depth: the \"Depth\" of the deck family (Parameters sheet)", Location = new Point(276, y + 4), AutoSize = true, ForeColor = Color.DimGray });
             y += 32;
             _gaNgl = new CheckBox { Text = "NGL (FGL)", Location = new Point(30, y), AutoSize = true, Checked = Get(map, "GA|NGL", "1") == "1" };
-            _gaRoads = new CheckBox { Text = "Roads below (FRL)", Location = new Point(130, y), AutoSize = true, Checked = Get(map, "GA|ROADS", "1") == "1" };
-            _gaBub = new CheckBox { Text = "Bubbles", Location = new Point(270, y), AutoSize = true, Checked = Get(map, "GA|BUB", "1") == "1" };
-            _gaSpans = new CheckBox { Text = "Spans", Location = new Point(360, y), AutoSize = true, Checked = Get(map, "GA|SPANS", "1") == "1" };
-            _gaClr = new CheckBox { Text = "Min vertical clearance", Location = new Point(440, y), AutoSize = true, Checked = Get(map, "GA|CLR", "1") == "1" };
+            _gaRoads = new CheckBox { Text = "Roads below (FRL)", Location = new Point(140, y), AutoSize = true, Checked = Get(map, "GA|ROADS", "1") == "1" };
+            _gaBub = new CheckBox { Text = "Bubbles", Location = new Point(310, y), AutoSize = true, Checked = Get(map, "GA|BUB", "1") == "1" };
+            _gaSpans = new CheckBox { Text = "Spans", Location = new Point(410, y), AutoSize = true, Checked = Get(map, "GA|SPANS", "1") == "1" };
+            _gaClr = new CheckBox { Text = "Min vertical clearance", Location = new Point(500, y), AutoSize = true, Checked = Get(map, "GA|CLR", "1") == "1" };
             prof.Controls.AddRange(new Control[] { _gaNgl, _gaRoads, _gaBub, _gaSpans, _gaClr });
             flow.Controls.Add(prof);
 

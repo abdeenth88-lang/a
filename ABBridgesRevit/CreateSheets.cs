@@ -223,7 +223,7 @@ namespace ABBridgesRevit
 
             // ---- footer
             var foot = new Panel { Dock = DockStyle.Bottom, Height = 46, BackColor = Color.White };
-            _msg = new Label { Location = new Point(14, 15), AutoSize = true, ForeColor = Color.DimGray };
+            _msg = new Label { Location = new Point(14, 6), AutoSize = false, Height = 40, AutoEllipsis = true, ForeColor = Color.DimGray, TextAlign = ContentAlignment.MiddleLeft };
             var close = new LinkButton("Close", 0, 9, 90) { Anchor = AnchorStyles.Top | AnchorStyles.Right, DialogResult = DialogResult.Cancel };
             _bBack = new LinkButton("‹  Back", 0, 9, 90) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
             _bGo = new LinkButton("Create", 0, 9, 100, LinkLook.Primary) { Anchor = AnchorStyles.Top | AnchorStyles.Right };
@@ -242,6 +242,9 @@ namespace ABBridgesRevit
             {
                 close.Left = foot.Width - 102; _bGo.Left = close.Left - 108; _bUpd.Left = _bGo.Left - 108;
                 _bNext.Left = _bUpd.Left - 104; _bBack.Left = _bNext.Left - 98; _bPrev.Left = _bBack.Left - 108;
+                // the message takes what is left of the bar, never over the buttons
+                int left = _bPrev.Visible ? _bPrev.Left : _bBack.Left;
+                _msg.Width = Math.Max(60, left - 24);
             };
 
             // ---- the plan (Preview): the deck family, the axes and the checked sections
