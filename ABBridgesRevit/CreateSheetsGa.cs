@@ -1013,16 +1013,27 @@ namespace ABBridgesRevit
             void Ln(XYZ a, XYZ b) { if (a.DistanceTo(b) < 1e-4) return; try { doc.Create.NewDetailCurve(v, Line.CreateBound(a, b)); } catch { } }
             void Tx(XYZ at, string s, HorizontalTextAlignment ha = HorizontalTextAlignment.Center)
             { if (tt == null) return; try { TextNote.Create(doc, v.Id, at, s, new TextNoteOptions(tt.Id) { HorizontalAlignment = ha }); } catch { } }
-            void Region(List<XYZ> poly)
+            List<XYZ> Clean(List<XYZ> poly)
             {
                 var pts = new List<XYZ>();
                 foreach (XYZ q in poly) if (pts.Count == 0 || pts[pts.Count - 1].DistanceTo(q) > 1e-4) pts.Add(q);
                 if (pts.Count > 2 && pts[0].DistanceTo(pts[pts.Count - 1]) < 1e-4) pts.RemoveAt(pts.Count - 1);
-                if (pts.Count < 3) return;
-                var loop = new CurveLoop();
-                for (int i = 0; i < pts.Count; i++) loop.Append(Line.CreateBound(pts[i], pts[(i + 1) % pts.Count]));
-                try { if (fill != null) FilledRegion.Create(doc, fill.Id, v.Id, new List<CurveLoop> { loop }); else for (int i = 0; i < pts.Count; i++) Ln(pts[i], pts[(i + 1) % pts.Count]); }
-                catch (Exception ex) { log.AppendLine(g.Profile.Name + ": a filled region was not made (" + ex.Message + ")"); for (int i = 0; i < pts.Count; i++) Ln(pts[i], pts[(i + 1) % pts.Count]); }
+                return pts;
+            }
+            // a filled region; the holes (the voids of the box) are left empty inside it
+            void Region(List<XYZ> poly, List<List<XYZ>> holes = null)
+            {
+                var loops = new List<List<XYZ>> { Clean(poly) }.Concat((holes ?? new List<List<XYZ>>()).Select(Clean)).Where(l => l.Count >= 3).ToList();
+                if (loops.Count == 0 || Clean(poly).Count < 3) return;
+                void Lines() { foreach (var l in loops) for (int i = 0; i < l.Count; i++) Ln(l[i], l[(i + 1) % l.Count]); }
+                var cl = loops.Select(l => { var c = new CurveLoop(); for (int i = 0; i < l.Count; i++) c.Append(Line.CreateBound(l[i], l[(i + 1) % l.Count])); return c; }).ToList();
+                try { if (fill != null) FilledRegion.Create(doc, fill.Id, v.Id, cl); else Lines(); }
+                catch (Exception ex)
+                {
+                    // the holes may not fit (a crossing): the region without them, the voids as lines
+                    try { if (fill != null) FilledRegion.Create(doc, fill.Id, v.Id, new List<CurveLoop> { cl[0] }); for (int k = 1; k < loops.Count; k++) for (int i = 0; i < loops[k].Count; i++) Ln(loops[k][i], loops[k][(i + 1) % loops[k].Count]); }
+                    catch { log.AppendLine(g.Profile.Name + ": a filled region was not made (" + ex.Message + ")"); Lines(); }
+                }
             }
 
             // the deck
@@ -1034,8 +1045,9 @@ namespace ABBridgesRevit
             var all = pr.Where(p => !double.IsNaN(p.Pgl)).ToList();
             var deck = all.Where(p => !IsCorbel(p)).ToList();
             if (deck.Count < 2) deck = all;
-            Region(deck.Select(p => Q(p.Sta, p.Pgl)).Concat(Enumerable.Reverse(deck).Select(p => Q(p.Sta, Soffit(p)))).ToList());
-            InnerLines(bx, deck, depth, Q, Ln, g.Profile.Name, log);
+            // the box is hollow: its voids (Tts under the top, Tbs over the soffit, stopped at the diaphragms) are holes
+            List<List<XYZ>> voids = Voids(bx, deck, depth, Q, g.Profile.Name, log);
+            Region(deck.Select(p => Q(p.Sta, p.Pgl)).Concat(Enumerable.Reverse(deck).Select(p => Q(p.Sta, Soffit(p)))).ToList(), voids);
             foreach (ProfileRow c in all.Where(IsCorbel))
             {
                 ProfileRow d = deck.Where(x => !IsCorbel(x)).OrderBy(x => Math.Abs(x.Sta - c.Sta)).FirstOrDefault();
@@ -1190,13 +1202,14 @@ namespace ABBridgesRevit
 
         // the inside of the box in the profile: a line Tts under the top and a line Tbs over the soffit (both follow the
         // stations), stopped at the diaphragms (from the "<axis> Before" to the "<axis> After" station), where the deck is solid
-        private static void InnerLines(BridgeExcel bx, List<ProfileRow> deck, Dictionary<int, double> depth, Func<double, double, XYZ> Q,
-                                       Action<XYZ, XYZ> Ln, string view, StringBuilder log)
+        private static List<List<XYZ>> Voids(BridgeExcel bx, List<ProfileRow> deck, Dictionary<int, double> depth, Func<double, double, XYZ> Q,
+                                             string view, StringBuilder log)
         {
-            if (deck.Count < 2) return;
+            var res = new List<List<XYZ>>();
+            if (deck.Count < 2) return res;
             var tts = deck.Select(p => bx.ParamAt(p.No, "Tts")).ToList();
             var tbs = deck.Select(p => bx.ParamAt(p.No, "Tbs")).ToList();
-            if (tts.All(double.IsNaN) || tbs.All(double.IsNaN)) { log.AppendLine(view + ": no \"Tts\" / \"Tbs\" in the Parameters sheet - the inside of the deck is not drawn."); return; }
+            if (tts.All(double.IsNaN) || tbs.All(double.IsNaN)) { log.AppendLine(view + ": no \"Tts\" / \"Tbs\" in the Parameters sheet - the inside of the deck is not drawn."); return res; }
             void Fill(List<double> l) { double run = l.First(x => !double.IsNaN(x)); for (int i = 0; i < l.Count; i++) { if (double.IsNaN(l[i])) l[i] = run; else run = l[i]; } }
             Fill(tts); Fill(tbs);
             double At(double sta, Func<int, double> f)
@@ -1228,19 +1241,23 @@ namespace ABBridgesRevit
             foreach (var d in dia) { if (d.a > s0 && d.a < s1) cuts.Add(d.a); if (d.b > s0 && d.b < s1) cuts.Add(d.b); }
             bool Solid(double s) => dia.Any(d => s > d.a - 1e-6 && s < d.b + 1e-6);
             var xs = cuts.ToList();
+            // segs of hollow segments between solid parts: each seg is one void (top inner line, then bottom back)
+            List<double> seg = null;
+            void Close()
+            {
+                if (seg == null || seg.Count < 2) { seg = null; return; }
+                res.Add(seg.Select(x => Q(x, Top(x))).Concat(Enumerable.Reverse(seg).Select(x => Q(x, Bot(x)))).ToList());
+                seg = null;
+            }
             for (int i = 0; i + 1 < xs.Count; i++)
             {
                 double a = xs[i], b = xs[i + 1];
-                if (Solid((a + b) / 2)) continue;
-                Ln(Q(a, Top(a)), Q(b, Top(b)));
-                Ln(Q(a, Bot(a)), Q(b, Bot(b)));
+                if (Solid((a + b) / 2)) { Close(); continue; }
+                if (seg == null) seg = new List<double> { a };
+                seg.Add(b);
             }
-            // the ends of the void at every diaphragm face (and at the deck ends when there is no diaphragm there)
-            foreach (double s in xs)
-            {
-                bool leftSolid = s <= s0 + 1e-6 || Solid(s - 0.01), rightSolid = s >= s1 - 1e-6 || Solid(s + 0.01);
-                if (leftSolid != rightSolid) Ln(Q(s, Top(s)), Q(s, Bot(s)));
-            }
+            Close();
+            return res;
         }
 
         private static List<XYZ> Box(Func<double, double, XYZ> Q, double sta, double w, double z0, double z1) =>
