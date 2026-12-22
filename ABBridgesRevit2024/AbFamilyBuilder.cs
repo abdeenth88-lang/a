@@ -89,7 +89,7 @@ namespace ABBridgesRevit
         // ------------------------------------------------------------------ AB-Abutment Detail
         // The section of the 3D abutment family (Abutment-Profile: sloped nib, sloped corbel) with the details of the GA
         // drawing: approach slab with its slope and bearing strip, 150 mm drain pipe, MSE wall (the AB-MSE-Annotation
-        // family itself) with its straps. Origin: the top of the backwall at the nib face; the deck is on +x, the
+        // family itself). Origin: the top of the backwall at the nib face; the deck is on +x, the
         // approach slab on -x. Sizes named and set as in the 3D family.
         private static AbFam Abutment() => new AbFam
         {
@@ -136,16 +136,6 @@ namespace ABBridgesRevit
                 var xM = b.PX(2.475); var yM = b.PY(-5.3);
                 b.DX(xR, xM, lk: true); b.DY(yH, yM, MH);
                 b.Nested("AB-MSE-Annotation", xM, yH, "L", MH, mse);
-                // its straps, behind the panel
-                var xS0 = b.PX(-1.15); var xS1 = b.PX(2.35);
-                b.DX(xS1, xM, lk: true); b.DX(xS0, xS1, lk: true);
-                foreach (double h in new[] { 0.22, 0.58, 1.24 })
-                {
-                    var ya = b.PY(-5.3 + h + 0.015); var yb = b.PY(-5.3 + h - 0.015);
-                    b.DY(ya, yM, lk: true); b.DY(yb, yM, lk: true);
-                    b.Vis(b.Reg(b.Black, (xS0, ya), (xS1, ya), (xS1, yb), (xS0, yb)), mse);
-                }
-
                 // the drain pipe: from the seat through the backwall foot, down its back and out through the wall
                 var xP0 = b.PX(-0.05); var xPo = b.PX(-0.8); var xE = b.PX(0.6); var xO = b.PX(2.9);
                 var yU = b.PY(-2.95); var yL = b.PY(-3.0); var yi = b.PY(-3.87); var yo = b.PY(-3.94); var yT = b.PY(-4.78); var yBt = b.PY(-4.93);

@@ -1404,7 +1404,7 @@ namespace ABBridgesRevit
             if (abutment)
             {
                 // the abutment under the bearing at its own size, the piles under the abutment at their own length
-                double xPile = Q(a.Sta, 0).X, yFoot = double.NaN;
+                double xPile = Q(a.Sta, 0).X;
                 if (p0 != null)
                 {
                     XYZ at = new XYZ(Q(a.Sta, 0).X, y, 0);
@@ -1424,7 +1424,6 @@ namespace ABBridgesRevit
                         double wall = double.IsNaN(a.Fgl) ? double.NaN : y - Q(a.Sta, a.Fgl - 0.3).Y;
                         if (mh != null && !mh.IsReadOnly && wall > Ft(2.3) && wall < Ft(25)) mh.Set(wall);
                         doc.Regenerate();
-                        yFoot = y - (mh?.AsDouble() ?? 0);
                         XYZ o = new XYZ(Q(nibSta, 0).X, y + hp.AsDouble(), 0);
                         ElementTransformUtils.MoveElement(doc, fa.Id, o - at);
                         if (mirror) ElementTransformUtils.MirrorElements(doc, new List<ElementId> { fa.Id }, Plane.CreateByNormalAndOrigin(XYZ.BasisX, o), false);
@@ -1439,9 +1438,10 @@ namespace ABBridgesRevit
                 }
                 if (c == null) return null;
                 FamilyInstance fpl = doc.Create.NewFamilyInstance(new XYZ(xPile, y, 0), c, v);
-                // the pile goes 1.5 m under the foot of the MSE wall (clear of the pile cap note of the next pier)
+                // the pile ends 0.5 m under the ground (NGL)
                 Parameter pl = fpl.LookupParameter("L");
-                if (pl != null && !pl.IsReadOnly && y - yFoot > 0) { pl.Set(y - yFoot + Ft(1.5)); doc.Regenerate(); }
+                double len = double.IsNaN(a.Fgl) ? double.NaN : y - Q(a.Sta, a.Fgl - 0.5).Y;
+                if (pl != null && !pl.IsReadOnly && len > Ft(0.5)) { pl.Set(len); doc.Regenerate(); }
                 TopAt(fpl, y);
                 return fpl;
             }
@@ -1482,7 +1482,7 @@ namespace ABBridgesRevit
             doc.Regenerate();
             BoundingBoxXYZ bb = pile.get_BoundingBox(v);
             if (bb == null) return;
-            double yn = Math.Max(bb.Min.Y + (bb.Max.Y - bb.Min.Y) / 5, bb.Min.Y + Ft(0.5));      // under the MSE wall
+            double yn = bb.Min.Y + Ft(0.25);                                                    // the part under the ground
             XYZ at = new XYZ(side < 0 ? bb.Min.X : bb.Max.X, Math.Min(yn, (bb.Min.Y + bb.Max.Y) / 2), 0);
             try
             {
