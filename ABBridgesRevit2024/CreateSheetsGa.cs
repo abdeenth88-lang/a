@@ -383,7 +383,9 @@ namespace ABBridgesRevit
 
             Head(dProf, "Deck and ground", ref y2);
             List<string> fills = new FilteredElementCollector(doc).OfClass(typeof(FilledRegionType)).Cast<FilledRegionType>().Select(f => f.Name).OrderBy(n => n).ToList();
-            _gaFill = Combo(0, 0, 320, fills, Get(map, "GA|FILL", fills.FirstOrDefault(n => n.IndexOf("White", StringComparison.OrdinalIgnoreCase) >= 0)
+            _gaFill = Combo(0, 0, 320, fills, Get(map, "GA|FILL", fills.FirstOrDefault(n => n.Equals("PAR-Concrete Masking 2", StringComparison.OrdinalIgnoreCase))
+                                                                  ?? fills.FirstOrDefault(n => n.IndexOf("Concrete Masking", StringComparison.OrdinalIgnoreCase) >= 0)
+                                                                  ?? fills.FirstOrDefault(n => n.IndexOf("White", StringComparison.OrdinalIgnoreCase) >= 0)
                                                                   ?? fills.FirstOrDefault(n => n.IndexOf("Solid", StringComparison.OrdinalIgnoreCase) >= 0) ?? ""));
             Field(dProf, "Deck fill", _gaFill, ref y2);
             var capRow = new Panel { Size = new Size(320, 28), BackColor = Color.Transparent };
