@@ -693,6 +693,26 @@ namespace ABBridgesRevit
     }
 
     // ================================================================ making the views and the sheets
+    // errors of detail family instances (a size their family cannot take): those instances are deleted
+    internal sealed class DropBadDetails : IFailuresPreprocessor
+    {
+        public readonly List<string> Dropped = new List<string>();
+        public FailureProcessingResult PreprocessFailures(FailuresAccessor fa)
+        {
+            Document doc = fa.GetDocument();
+            foreach (FailureMessageAccessor f in fa.GetFailureMessages())
+            {
+                if (f.GetSeverity() == FailureSeverity.Warning) { fa.DeleteWarning(f); continue; }
+                var ids = f.GetFailingElementIds().Where(id => doc.GetElement(id) is FamilyInstance fi && fi.Category != null
+                                                               && fi.Category.Id.Value == (long)BuiltInCategory.OST_DetailComponents).ToList();
+                if (ids.Count == 0) continue;
+                foreach (ElementId id in ids) if (doc.GetElement(id) is FamilyInstance fi) Dropped.Add(fi.Symbol.FamilyName);
+                try { fa.DeleteElements(ids); } catch { }
+            }
+            return FailureProcessingResult.Continue;
+        }
+    }
+
     internal static class GaRun
     {
         private static double Ft(double m) => UnitUtils.ConvertToInternalUnits(m, UnitTypeId.Meters);
@@ -707,6 +727,10 @@ namespace ABBridgesRevit
             using (var t = new Transaction(doc, "AB Bridges - " + title))
             {
                 t.Start();
+                // a detail family that cannot be made at its size is taken away (with a note) instead of stopping the page
+                var drop = new DropBadDetails();
+                FailureHandlingOptions fho = t.GetFailureHandlingOptions();
+                fho.SetFailuresPreprocessor(drop); t.SetFailureHandlingOptions(fho);
                 var k = new SheetKeep(doc, map, page, bridge, update);
                 var fresh = new List<(ViewSpec sp, View v)>();
                 foreach (ViewSpec sp in specs)
@@ -741,6 +765,7 @@ namespace ABBridgesRevit
                 k.Save(map, sheetName);
                 AbStore.Save(doc, map);
                 t.Commit();
+                if (drop.Dropped.Count > 0) log.AppendLine("Detail families taken away (they could not be made at their size): " + string.Join(", ", drop.Dropped.Distinct()));
                 string what = k.Update
                     ? $"{title} updated: {kept} view(s) kept, {remade} made again, {added} added, {dropped} taken away; {k.Sheets.Count} sheet(s)."
                     : $"{title} created: {added} view(s) on {k.Sheets.Count} sheet(s).";
@@ -1225,17 +1250,8 @@ namespace ABBridgesRevit
             if (p0 != null)
             {
                 FamilyInstance fp = doc.Create.NewFamilyInstance(new XYZ(Q(a.Sta, 0).X, y, 0), p0, v);
-                SetH(fp, Math.Max(0.1, M(y - yCap)));
+                SetH(fp, Math.Min(60, Math.Max(1.0, M(y - yCap))));
                 TopAt(fp, y);
-                // the pier's own drawing may not reach its L: the bottom is brought to the pile cap
-                BoundingBoxXYZ pb = BBox(fp);
-                if (pb != null && Math.Abs(pb.Min.Y - yCap) > Ft(0.01) && pb.Max.Y - pb.Min.Y > Ft(0.05))
-                {
-                    double want = M(y - yCap), has = M(pb.Max.Y - pb.Min.Y);
-                    Parameter lp = fp.LookupParameter("L");
-                    if (lp != null && !lp.IsReadOnly && lp.StorageType == StorageType.Double && has > 1e-3)
-                    { try { lp.Set(lp.AsDouble() * want / has); TopAt(fp, y); } catch { } }
-                }
             }
             if (c == null) return null;
             FamilyInstance fc = doc.Create.NewFamilyInstance(Q(a.Sta, capTop), c, v);
