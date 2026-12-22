@@ -1,4 +1,5 @@
-// AB Bridges - the AB box girder profiles (AB-Box-1Vent ... AB-Box-4Vent), saved to Desktop\claude\Families\Super.
+// AB Bridges - the AB super structure profiles (AB-Box-1Vent ... 4Vent, AB-Corbel, AB-Outrigger, AB-Asphalt, AB-Barrier-Left
+// and Right), saved to Desktop\claude\Families\Super. The boxes:
 // They start from the project's Box-1Vent (same two adaptive points, category, inputs, line subcategories) but the shape is
 // built again without locked dimensions - those are what breaks the original when the deck has a crossfall or a size changes:
 //   - a level line for every depth (edge, cantilever root, slab, haunch, soffit): its two ends hang under the two adaptive points
@@ -21,18 +22,22 @@ namespace ABBridgesRevit
     internal static class AbBoxFamily
     {
         private static readonly CultureInfo CI = CultureInfo.InvariantCulture;
-        private const string Source = "Box-1Vent";
-        public static string NameOf(int n) => "AB-Box-" + n.ToString(CI) + "Vent";
+        // the original families: each gets an AB one of the same name
+        public static readonly string[] Kinds = { "Box-1Vent", "Box-2Vent", "Box-3Vent", "Box-4Vent", "Corbel", "Outrigger", "Asphalt", "Barrier-Left", "Barrier-Right" };
+        private static string NameOf(string kind) => "AB-" + kind;
+        private static int Vents(string kind) => kind.StartsWith("Box-") ? kind[4] - '0' : 0;
+        // the boxes are all made from the 1 vent; the others from their own original
+        private static string SourceOf(string kind) => Vents(kind) > 0 ? "Box-1Vent" : kind;
 
-        public static Family Original(Document doc, int n) => new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>()
-            .FirstOrDefault(f => f.Name.Equals("Box-" + n.ToString(CI) + "Vent", StringComparison.OrdinalIgnoreCase));
+        public static Family Original(Document doc, string kind) => new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>()
+            .FirstOrDefault(f => f.Name.Equals(kind, StringComparison.OrdinalIgnoreCase));
 
         // returns the file; throws when the family could not be made
-        public static string Make(Document host, int n, string dir, StringBuilder log)
+        public static string Make(Document host, string kind, string dir, StringBuilder log)
         {
-            string name = NameOf(n);
+            string name = NameOf(kind);
             log.AppendLine("==== " + name);
-            Family src = Original(host, 1) ?? throw new InvalidOperationException("the family " + Source + " is not in this project");
+            Family src = Original(host, SourceOf(kind)) ?? throw new InvalidOperationException("the family " + SourceOf(kind) + " is not in this project");
             Document d = host.EditFamily(src);
             try
             {
@@ -40,7 +45,7 @@ namespace ABBridgesRevit
                 {
                     t.SetFailureHandlingOptions(t.GetFailureHandlingOptions().SetFailuresPreprocessor(new AbQuiet(log)));
                     t.Start();
-                    new Rig(d, n, log).Build();
+                    new Rig(d, kind, log).Build();
                     if (t.Commit() != TransactionStatus.Committed) throw new InvalidOperationException("the family was not accepted (see the lines above)");
                 }
                 string file = Path.Combine(dir, name + ".rfa");
@@ -60,12 +65,13 @@ namespace ABBridgesRevit
         {
             private readonly Document D;
             private readonly FamilyManager FM;
-            private readonly int N;
+            private readonly int N;                                       // vents (0: not a box)
+            private readonly string K;
             private readonly StringBuilder log;
             private ReferencePoint A1, A2;
             private readonly Dictionary<string, FamilyParameter> par = new Dictionary<string, FamilyParameter>();
 
-            public Rig(Document d, int n, StringBuilder log) { D = d; FM = d.FamilyManager; N = n; this.log = log; }
+            public Rig(Document d, string kind, StringBuilder log) { D = d; FM = d.FamilyManager; K = kind; N = Vents(kind); this.log = log; }
 
             private static string S(double v) => v.ToString("0.####", CI);
 
@@ -88,12 +94,85 @@ namespace ABBridgesRevit
                 gone.AddRange(pts.Where(p => !keep.Contains(p.Id) && p.GetPointElementReference() != null).Select(p => p.Id));
                 foreach (ElementId id in gone) try { if (D.GetElement(id) != null) D.Delete(id); } catch (Exception ex) { log.AppendLine("  delete: " + ex.Message); }
                 D.Regenerate();
-                foreach (var a in new[] { A1, A2 })
+                if (!K.StartsWith("Barrier"))                                  // the barrier needs the direction of the section (its own points have it)
+                  foreach (var a in new[] { A1, A2 })
                     AdaptiveComponentFamilyUtils.SetPointOrientationType(D, a.Id, AdaptivePointOrientationType.ToGlobalXYZ);
                 D.Regenerate();
 
-                Parameters();
-                Shape();
+                if (N > 0) { Parameters(); Shape(); } else Simple();
+            }
+
+            // ---- corbel, outrigger, asphalt, barriers
+            private void Simple()
+            {
+                string[] input = K == "Corbel" ? new[] { "Depth" } : K == "Outrigger" ? new[] { "Depth", "Left_Offset", "Right_Offset" }
+                    : K == "Asphalt" ? new[] { "Asphalt Layer", "W1", "Skew_Angle" } : new[] { "Height", "h1", "h2", "W1", "W2", "W3", "Skew_Angle" };
+                Inputs(new HashSet<string>(input));
+                FamilyParameter yes = FM.AddParameter("Solid1", GroupTypeId.Visibility, SpecTypeId.Boolean.YesNo, true);
+                FM.Set(yes, 1); par["Solid1"] = yes;
+                CurveByPoints road = Ref(A1, A2);
+
+                if (K == "Corbel")
+                {
+                    Fx("z_Depth", "0 m - (" + Min5("Depth") + ")");
+                    ReferencePoint a = Under(A1, "z_Depth"), b = Under(A2, "z_Depth");
+                    Loop(A1, A2, b, a);
+                }
+                else if (K == "Asphalt")
+                {
+                    Fx("x_W1", "W1 / cos(Skew_Angle)");
+                    Fx("z_Top", Min5("[Asphalt Layer]"));
+                    CurveByPoints top = Level("z_Top");
+                    Loop(On(road, "x_W1", true), On(road, "x_W1", false), On(top, "x_W1", false), On(top, "x_W1", true));
+                }
+                else if (K == "Outrigger")
+                {
+                    In("Top_h", 0.1); In("Gap", 0.001);                     // were fixed numbers: under the road line, above the deck soffit
+                    Fx("z_Top", "0 m - Top_h");
+                    Fx("z_Bottom", "if(Depth - Gap < Top_h + 0.05 m, 0 m - Top_h - 0.05 m, Gap - Depth)");
+                    CurveByPoints top = Level("z_Top"), bot = Level("z_Bottom");
+                    Loop(On(top, "Left_Offset", true), On(top, "Right_Offset", false), On(bot, "Right_Offset", false), On(bot, "Left_Offset", true));
+                }
+                else
+                {
+                    bool left = K == "Barrier-Left";
+                    ReferencePoint a = left ? A1 : A2;                       // the outer edge
+                    In("C", 0.025);                                          // the chamfer (was fixed)
+                    Fx("c_C", "if(C > 0.45 * W3, 0.45 * W3, if(C < 0.005 m, 0.005 m, C))");
+                    Fx("c_h1", Min5("h1")); Fx("c_h2", "if(h2 < c_h1 + 0.005 m, c_h1 + 0.005 m, h2)");
+                    Fx("c_H", "if(Height < c_h2 + c_C + 0.005 m, c_h2 + c_C + 0.005 m, Height)");
+                    Fx("z_HC", "c_H - c_C");
+                    foreach (string w in new[] { "W1", "W2", "W3" }) Fx("x_" + w, w + " / cos(Skew_Angle)");
+                    Fx("x_C", "c_C / cos(Skew_Angle)"); Fx("x_W3C", "(W3 - c_C) / cos(Skew_Angle)");
+                    ReferencePoint t = Under(a, "z_HC"), u = Under(a, "c_H");
+                    Loop(a, On(road, "x_W1", left), On(Level("c_h1"), "x_W1", left), On(Level("c_h2"), "x_W2", left),
+                         Beside(t, "x_W3", left), Beside(u, "x_W3C", left), Beside(u, "x_C", left), t);
+                }
+            }
+
+            private static string Min5(string p) => "if(" + p + " < 0.005 m, 0.005 m, " + p + ")";
+
+            private void Loop(params ReferencePoint[] p) { for (int i = 0; i < p.Length; i++) Line("Solid1", p[i], p[(i + 1) % p.Length]); }
+
+            // a point beside another one, level, towards the inside of the deck
+            private ReferencePoint Beside(ReferencePoint h, string x, bool left)
+            {
+                D.Regenerate();
+                ReferencePoint Put(string f)
+                {
+                    ReferencePoint q = D.FamilyCreate.NewReferencePoint(D.Application.Create.NewPointOnPlane(h.GetCoordinatePlaneReferenceYZ(), UV.Zero, UV.BasisU, Val(f)));
+                    Bind(q, "Offset", f);
+                    q.Visible = false;
+                    D.Regenerate();
+                    return q;
+                }
+                ReferencePoint p = Put(x);
+                double dx = p.Position.X - h.Position.X;
+                if (left ? dx < 0 : dx > 0) return p;                        // the deck is at -X of the left edge, at +X of the right one
+                D.Delete(p.Id);
+                string neg = "m_" + x;
+                if (!par.ContainsKey(neg)) Fx(neg, "0 m - " + x);
+                return Put(neg);
             }
 
             private static string Sty(CurveByPoints c) { try { return c.Subcategory?.Name ?? "-"; } catch { return "?"; } }
@@ -101,14 +180,10 @@ namespace ABBridgesRevit
             // ---- inputs keep the names of the original (the Excel fills them by name)
             private void Parameters()
             {
-                if (FM.CurrentType == null) FM.CurrentType = FM.NewType(NameOf(N));
                 string[] input = { "Depth", "Lc", "Tts", "Tbs", "th", "tw", "Th_h", "Th_w", "Bh_h", "Bh_w", "Skew_Angle" };
                 var stay = new HashSet<string>(input) { "Solid1" };
                 for (int k = 1; k <= N; k++) stay.Add("Void" + k);
-                var drop = FM.GetParameters().Where(p => !stay.Contains(p.Definition.Name) && p.Id.Value > 0 && !p.IsShared).ToList();
-                foreach (var p in drop) try { if (p.IsDeterminedByFormula) FM.SetFormula(p, null); } catch { }
-                foreach (var p in drop) try { FM.RemoveParameter(p); } catch (Exception ex) { log.AppendLine("  parameter " + p.Definition.Name + ": " + ex.Message); }
-                foreach (string s in stay) par[s] = FM.get_Parameter(s) ?? throw new InvalidOperationException("no parameter " + s + " in " + Source);
+                Inputs(stay);
 
                 double[] def = N == 1 || N == 4 ? new[] { 0.6, 0.55 } : new[] { 0.5, 0.45 };       // th, tw as in the project's families
                 FM.Set(par["Lc"], AbFB.F(N == 1 ? 2.0 : 2.25)); FM.Set(par["th"], AbFB.F(def[0])); FM.Set(par["tw"], AbFB.F(def[1]));
@@ -121,7 +196,6 @@ namespace ABBridgesRevit
                 Fx("No.Of Cells", S(N), SpecTypeId.Number);
 
                 // helpers (a haunch of 0 would make a line of no length: 5 mm at least)
-                string Min5(string p) => "if(" + p + " < 0.005 m, 0.005 m, " + p + ")";
                 string Sk(string p) => p + " / cos(Skew_Angle)";
                 Fx("x_Lc", Sk("Lc")); Fx("x_th", Sk("th"));
                 Fx("x_tw", Sk("tw"));
@@ -157,6 +231,16 @@ namespace ABBridgesRevit
                     for (int k = 1; k < N; k++) Fx("n_" + k, S(k) + " / " + S(N), SpecTypeId.Number);
                 }
                 foreach (string z in new[] { "Edge_h", "Cant_h", "Depth", "Tts", "d_Top2", "d_Web", "d_Bot1", "d_Bot2" }) Fx("z_" + z.Replace("d_", ""), "0 m - " + z);
+            }
+
+            // the inputs keep their names and values; every other parameter of the original goes
+            private void Inputs(HashSet<string> stay)
+            {
+                if (FM.CurrentType == null) FM.CurrentType = FM.NewType(NameOf(K));
+                var drop = FM.GetParameters().Where(p => !stay.Contains(p.Definition.Name) && p.Id.Value > 0 && !p.IsShared).ToList();
+                foreach (var p in drop) try { if (p.IsDeterminedByFormula) FM.SetFormula(p, null); } catch { }
+                foreach (var p in drop) try { FM.RemoveParameter(p); } catch (Exception ex) { log.AppendLine("  parameter " + p.Definition.Name + ": " + ex.Message); }
+                foreach (string s in stay) par[s] = FM.get_Parameter(s) ?? throw new InvalidOperationException("no parameter " + s + " in the original");
             }
 
             private void In(string name, double v, ForgeTypeId spec = null)
@@ -329,10 +413,11 @@ namespace ABBridgesRevit
 
         // ------------------------------------------------------------------------------------------------ the check
         // places the new profile and the original at the same two points, with the same values, and compares the corners
-        public static void Check(Application app, Document host, string adaptiveTemplate, int n, string file, string pics, StringBuilder log)
+        public static void Check(Application app, Document host, string adaptiveTemplate, string kind, string file, string pics, StringBuilder log)
         {
             string tmpDir = Path.Combine(Path.GetTempPath(), "AB families");
-            Family of = Original(host, n);
+            int n = Vents(kind);
+            Family of = Original(host, kind);
             string oldFile = null;
             if (of != null)
             {
@@ -360,6 +445,7 @@ namespace ABBridgesRevit
                     ("Tts 0.35", W, 0, 0, new[] { ("Tts", 0.35) }), ("Lc 1.2", W, 0, 0, new[] { ("Lc", 1.2) }), ("Lc 3", W, 0, 0, new[] { ("Lc", 3.0) }),
                     ("skew 20", W, 0, 0, new[] { ("Skew_Angle", 20.0) }), ("no haunches", W, 0, 0, new[] { ("Th_w", 0.0), ("Th_h", 0.0), ("Bh_w", 0.0), ("Bh_h", 0.0) })
                 };
+                if (n == 0) tests = SimpleTests(kind);
                 foreach (var ts in tests)
                 {
                     var a = Place(d, sNew, ts.w, ts.dz, ts.rot, ts.set, n);
@@ -379,11 +465,27 @@ namespace ABBridgesRevit
                     if (a.warn.Length > 0) line += "   | WARNING: " + a.warn;
                     log.AppendLine(line);
                 }
-                Picture(d, sNew, n, pics, log);
+                Picture(d, sNew, kind, pics, log);
             }
             finally { d.Close(false); }
 
             string S(double v) => v.ToString("0.#", CI);
+        }
+
+        private static List<(string name, double w, double dz, double rot, (string p, double v)[] set)> SimpleTests(string kind)
+        {
+            var none = new (string, double)[0];
+            var t = new List<(string name, double w, double dz, double rot, (string p, double v)[] set)>
+            {
+                ("as it is", 16, 0, 0, none), ("narrow", 10, 0, 0, none), ("crossfall +5%", 16, 0.8, 0, none), ("crossfall -5%", 16, -0.8, 0, none), ("turned 37 deg, crossfall 3%", 16, 0.48, 37, none),
+                ("turned 200 deg, crossfall -4%", 16, -0.64, 200, none)
+            };
+            void Add(string n, params (string, double)[] set) { t.Add((n, 16, 0, 0, set)); t.Add((n + ", crossfall 5%", 16, 0.8, 0, set)); }
+            if (kind == "Corbel") { Add("Depth 1", ("Depth", 1)); Add("Depth 0", ("Depth", 0)); }
+            else if (kind == "Outrigger") { Add("Depth 1.5", ("Depth", 1.5)); Add("offsets 1 / 3", ("Left_Offset", 1), ("Right_Offset", 3)); Add("offsets 0", ("Left_Offset", 0), ("Right_Offset", 0)); }
+            else if (kind == "Asphalt") { Add("0.1 thick", ("Asphalt Layer", 0.1)); Add("W1 0.6", ("W1", 0.6)); Add("skew 25", ("Skew_Angle", 25)); Add("W1 0", ("W1", 0)); }
+            else { Add("Height 1.0", ("Height", 1.0)); Add("W1 0.5 W2 0.3 W3 0.2", ("W1", 0.5), ("W2", 0.3), ("W3", 0.2)); Add("h1 0.2 h2 0.45", ("h1", 0.2), ("h2", 0.45)); Add("skew 25", ("Skew_Angle", 25)); Add("W3 0.05", ("W3", 0.05)); }
+            return t;
         }
 
         private sealed class Q : IFailuresPreprocessor
@@ -471,7 +573,7 @@ namespace ABBridgesRevit
         }
 
         // a picture of the profile (level, and with a crossfall under it)
-        private static void Picture(Document d, FamilySymbol s, int n, string dir, StringBuilder log)
+        private static void Picture(Document d, FamilySymbol s, string kind, string dir, StringBuilder log)
         {
             try
             {
@@ -484,18 +586,20 @@ namespace ABBridgesRevit
                     {
                         t.SetFailureHandlingOptions(t.GetFailureHandlingOptions().SetFailuresPreprocessor(new Q()));
                         t.Start();
-                        double w = n == 4 ? 20 : 16;
+                        int n = Vents(kind);
+                        double w = n == 4 ? 20 : n > 0 || kind == "Outrigger" ? 16 : kind.StartsWith("Barrier") ? 1.2 : 3;
+                        double gap = n > 0 ? 4 : kind == "Outrigger" ? 4.5 : kind.StartsWith("Barrier") ? 1.8 : 0.8;
                         Put(d, s, w, 0, 0, new (string, double)[0]);
                         FamilyInstance b = Put(d, s, w, 0.05 * w, 0, new (string, double)[0]);
-                        foreach (ElementId id in AdaptiveComponentInstanceUtils.GetInstancePlacementPointElementRefIds(b)) ElementTransformUtils.MoveElement(d, id, new XYZ(0, 0, -AbFB.F(4)));
-                        try { v.Scale = 50; } catch { }
+                        foreach (ElementId id in AdaptiveComponentInstanceUtils.GetInstancePlacementPointElementRefIds(b)) ElementTransformUtils.MoveElement(d, id, new XYZ(0, 0, -AbFB.F(gap)));
+                        try { v.Scale = w < 10 ? 10 : 50; } catch { }
                         foreach (Category c in d.Settings.Categories) if (c.CategoryType != CategoryType.Model) try { v.SetCategoryHidden(c.Id, true); } catch { }
                         t.Commit();
                     }
                     Directory.CreateDirectory(dir);
                     var io = new ImageExportOptions
                     {
-                        ExportRange = ExportRange.SetOfViews, FilePath = Path.Combine(dir, NameOf(n)), ZoomType = ZoomFitType.FitToPage, PixelSize = 1600,
+                        ExportRange = ExportRange.SetOfViews, FilePath = Path.Combine(dir, NameOf(kind)), ZoomType = ZoomFitType.FitToPage, PixelSize = 1600,
                         HLRandWFViewsFileType = ImageFileType.PNG, ShadowViewsFileType = ImageFileType.PNG, ImageResolution = ImageResolution.DPI_150
                     };
                     io.SetViewsAndSheets(new List<ElementId> { v.Id });

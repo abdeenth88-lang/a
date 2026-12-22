@@ -79,7 +79,7 @@ namespace ABBridgesRevit
 
             _table = new Panel { Location = new Point(20, 88), Size = new Size(560, 10), BackColor = Color.White };
             Controls.Add(_table);
-            _lAdd = new LinkLabel { Text = "+ Add family", LinkColor = Navy, ActiveLinkColor = Navy, AutoSize = true, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f) };
+            _lAdd = new LinkLabel { Text = "+ Add family", LinkColor = DarkMode.Dark ? Color.FromArgb(240, 140, 30) : Navy, ActiveLinkColor = Color.FromArgb(240, 140, 30), AutoSize = true, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 9.5f) };
             _lAdd.LinkBehavior = LinkBehavior.HoverUnderline;
             _lAdd.LinkClicked += (s, e) => { AddRow(null); Relayout(); };
             Controls.Add(_lAdd);
@@ -87,7 +87,7 @@ namespace ABBridgesRevit
             _bottom = new Panel { Size = new Size(600, 92), BackColor = Color.White };
             _bottom.Controls.Add(new Label
             {
-                Text = "Family 1 = all stations, Family 2 = corbel stations, Family 3 = outrigger stations, more families = all stations.\n" +
+                Text = "The AB families are ready: press × on what this bridge does not have. The Type (Deck / Corbel / Outrigger) is set by the name.\n" +
                        "Formula parameters are not ticked by default - open Parameters to add or remove any parameter.",
                 Location = new Point(20, 4), Size = new Size(560, 36), ForeColor = Color.FromArgb(107, 114, 128)
             });
@@ -106,6 +106,7 @@ namespace ABBridgesRevit
             int n = Math.Max(3, LastFamilies.Count);
             for (int i = 0; i < n; i++) AddRow(i < LastFamilies.Count ? LastFamilies[i] : null);
             Relayout();
+            Load += (s, e) => { try { DarkMode.Apply(this); } catch { } };
         }
 
         private static Label HeadLbl(string t, int x) =>
@@ -131,7 +132,7 @@ namespace ABBridgesRevit
             r.No = new Label { Location = new Point(8, 9), AutoSize = true, ForeColor = Navy, Font = ABBridgesRevit.Ui.F("Segoe UI Semibold", 10f) };
             r.Cb = new ComboBox { Location = new Point(36, 5), Size = new Size(280, 25), DropDownStyle = ComboBoxStyle.DropDown, IntegralHeight = false, MaxDropDownItems = 14 };
             FillCombo(r.Cb, "");
-            r.Pts = new Label { Location = new Point(332, 9), Size = new Size(80, 20), ForeColor = Color.FromArgb(55, 65, 81) };
+            r.Pts = new Label { Location = new Point(332, 9), Size = new Size(80, 20), ForeColor = Navy };
             r.Params = new ABBridgesRevit.AbButton { Location = new Point(428, 4), Size = new Size(96, 27), Text = "—", FlatStyle = FlatStyle.Flat, ForeColor = Navy, BackColor = Color.White, Cursor = Cursors.Hand, Enabled = false };
             r.Params.FlatAppearance.BorderColor = Color.FromArgb(190, 196, 205);
             r.Del = new ABBridgesRevit.AbButton { Location = new Point(530, 5), Size = new Size(26, 26), Text = "✕", FlatStyle = FlatStyle.Flat, ForeColor = Color.FromArgb(150, 150, 160), BackColor = Color.Transparent, Cursor = Cursors.Hand };

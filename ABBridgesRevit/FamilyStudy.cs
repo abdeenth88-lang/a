@@ -26,6 +26,12 @@ namespace ABBridgesRevit
             Document doc = data.Application.ActiveUIDocument?.Document;
             if (doc == null || doc.IsFamilyDocument) { TaskDialog.Show("AB Bridges", "Open the project first."); return Result.Cancelled; }
             string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "claude", "FamilyStudy");
+            var ask = new TaskDialog("AB Bridges") { MainInstruction = "Which families should be studied?", CommonButtons = TaskDialogCommonButtons.Cancel };
+            ask.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, "3D families", "Bearings, piers, pile caps, piles ... of the project");
+            ask.AddCommandLink(TaskDialogCommandLinkId.CommandLink2, "Details", "The families of the open drafting view, or the detail families by name");
+            TaskDialogResult what = ask.Show();
+            if (what == TaskDialogResult.CommandLink1) return Model(doc, Path.Combine(dir, "3D"));
+            if (what != TaskDialogResult.CommandLink2) return Result.Cancelled;
             Directory.CreateDirectory(dir);
             var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var log = new StringBuilder();
@@ -65,6 +71,44 @@ namespace ABBridgesRevit
             }
             File.WriteAllText(Path.Combine(dir, "_index.txt"), log.ToString());
             TaskDialog.Show("AB Bridges", "Study written to " + dir + "\n\n" + log);
+            return Result.Succeeded;
+        }
+
+        // every 3D family of the project (not the deck profiles) and the copies placed, with their values
+        private static Result Model(Document doc, string dir)
+        {
+            Directory.CreateDirectory(dir);
+            var log = new StringBuilder();
+            var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var used = new StringBuilder();
+            foreach (var g in new FilteredElementCollector(doc).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>()
+                         .Where(x => x.Category?.CategoryType == CategoryType.Model && x.SuperComponent == null && x.Category.BuiltInCategory != BuiltInCategory.OST_DetailComponents)
+                         .GroupBy(x => x.Symbol.FamilyName + " : " + x.Symbol.Name).OrderBy(x => x.Key))
+            {
+                used.AppendLine(g.Key + "   x" + g.Count() + "   " + g.First().Category.Name);
+                foreach (FamilyInstance fi in g.Take(3))
+                {
+                    used.Append("    #" + fi.Id + (fi.Location is LocationPoint lp ? " at " + P(lp.Point) + Rot(lp) : "") + " |");
+                    foreach (Parameter p in fi.Parameters)
+                    {
+                        if (p.Definition is InternalDefinition d && d.BuiltInParameter != BuiltInParameter.INVALID) continue;
+                        used.Append(" " + p.Definition.Name + "=" + (p.StorageType == StorageType.Integer ? p.AsInteger().ToString(CI) : p.AsValueString() ?? p.AsString()));
+                    }
+                    used.AppendLine();
+                }
+            }
+            File.WriteAllText(Path.Combine(dir, "_used.txt"), used.ToString());
+            string[] skip = { "Box-", "Voided", "AB ", "AB-", "PAR-" };
+            var fams = new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>()
+                .Where(f => f.IsEditable && !f.IsInPlace && f.FamilyCategory?.CategoryType == CategoryType.Model && f.FamilyCategory.BuiltInCategory != BuiltInCategory.OST_DetailComponents
+                            && !skip.Any(k => f.Name.StartsWith(k, StringComparison.OrdinalIgnoreCase))).OrderBy(f => f.Name).ToList();
+            foreach (Family f in fams)
+            {
+                log.AppendLine("[" + f.FamilyCategory.Name + "]");
+                try { Dump(doc, f, dir, 0, done, log); } catch (Exception ex) { log.AppendLine(f.Name + ": " + ex.Message); }
+            }
+            File.WriteAllText(Path.Combine(dir, "_index.txt"), log.ToString());
+            TaskDialog.Show("AB Bridges", fams.Count + " families written to " + dir);
             return Result.Succeeded;
         }
 

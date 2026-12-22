@@ -72,6 +72,11 @@ namespace ABBridgesRevit
                     ToolTip = "Reads every imported table again from its Excel file and range, and redraws it in place.",
                     LargeImage = Icon("icon_UE.png", 32), Image = Icon("icon_UE.png", 16)
                 });
+                excel.AddItem(new PushButtonData("AB_ReadParams", "Read\nParameters", asm, typeof(ReadFamilyParamsCommand).FullName)
+                {
+                    ToolTip = "Writes the families and their parameters into the sheet Parameters of the bridge Excel. Opens with the AB families ready (box 1 vent, corbel, outrigger, asphalt, barriers): remove what the bridge does not have, press Read & Write, then Create Deck.",
+                    LargeImage = Icon("icon_RF.png", 32), Image = Icon("icon_RF.png", 16)
+                });
                 tendon.AddItem(new PushButtonData("AB_TendonExcel", "Tendon\nExcel", asm, typeof(TendonExcelCommand).FullName)
                 {
                     ToolTip = "Step 1: choose the bridge Excel, the number of paths and of splits per path. Makes the sheet Tendon Profile again (Anchor1, empty rows, Anchor2 and the data); you type every X and Y.",
@@ -181,6 +186,8 @@ namespace ABBridgesRevit
             if (doc == null) { message = "Open a project first."; return Result.Failed; }
             if (doc.IsFamilyDocument) { TaskDialog.Show("AB Bridges", "Open the project that has the families loaded (not a family file)."); return Result.Cancelled; }
 
+            AbDefaults.Load(doc);
+            if (ParamsForm.LastFamilies.All(string.IsNullOrEmpty)) ParamsForm.LastFamilies = AbDefaults.Families(doc);
             var fams = new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>()
                 .Where(f => f.IsEditable && !f.IsInPlace)
                 .Select(f => new FamItem { Name = f.Name, Adaptive = IsAdaptive(f), Family = f })
@@ -191,6 +198,7 @@ namespace ABBridgesRevit
             using (var form = new ParamsForm(fams, item => item?.Family is Family fam ? FamilyReader.Read(doc, fam) : null))
             {
                 if (form.ShowDialog() != DialogResult.OK) return Result.Cancelled;
+                CreateForm.LastExcel = form.ExcelPath;                 // Create Deck opens with the same Excel
 
                 // Family 1 -> first family group of the sheet, Family 2 -> second ... (extra families add new groups)
                 var fills = new List<GroupFill>();

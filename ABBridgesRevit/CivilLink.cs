@@ -659,6 +659,8 @@ namespace ABBridgesRevit
         {
             string job = "J" + DateTime.Now.ToString("yyyyMMddHHmmssfff");
             string famFile = Path.Combine(Civil.Dir, job + ".fam");
+            AbDefaults.Load(doc);
+            if (rec.Families.All(string.IsNullOrEmpty)) rec.Families = AbDefaults.Families(doc);     // a new bridge: the AB families are ready
             LinkFamilies.WriteNames(famFile, doc);
 
             var req = new Dictionary<string, string> { ["name"] = rec.Name, ["folder"] = rec.Folder, ["famfile"] = famFile, ["fams"] = string.Join("|", rec.Families), ["openx"] = rec.OpenExcel ? "1" : "0", ["bp"] = string.IsNullOrWhiteSpace(rec.BasePoint) ? ProjectBp(doc) : rec.BasePoint, ["dark"] = DarkMode.Dark ? "1" : "0",

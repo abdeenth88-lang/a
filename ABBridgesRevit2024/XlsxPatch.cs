@@ -119,7 +119,7 @@ namespace ABBridgesRevit
 
                         // Type above the family name: Deck = every station; Corbel / Outrigger = only their stations
                         // (the other rows turn grey and blank - Revit takes only those stations)
-                        string kind = kinds.TryGetValue(gf.Family.Name, out string kk) ? kk : "Deck";
+                        string kind = kinds.TryGetValue(gf.Family.Name, out string kk) ? kk : AbDefaults.Kind(gf.Family.Name);
                         sheet.SetText(g - 1, at, kind);
                         sheet.CopyStyle(g + 1, at, g - 1, at);
                         sheet.AddList(Sheet.Ref(g - 1, at), "\"Deck,Corbel,Outrigger\"");

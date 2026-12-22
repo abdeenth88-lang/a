@@ -949,7 +949,7 @@ namespace ABBridgesRevit
             // the shown model lines of the profile; reference lines (hidden) are never part of the shape
             var segs = Segments(inst, hiddenToo).Where(g => !IsRefLine(g.style)).ToList();
             if (segs.Count == 0 && !hiddenToo) segs = Segments(inst, true).Where(g => !IsRefLine(g.style)).ToList();
-            bool named = segs.Any(g => IsSolid(g.style) || IsVoid(g.style));
+            bool named = segs.Any(g => IsSolid(g.style));       // only a void shown (Solid off): by shape, below
 
             // every point onto the vertical plane of the section (through L and R)
             {

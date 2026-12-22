@@ -42,7 +42,7 @@ namespace ABBridges
             var card = new GroupBox { Text = "Families of the Revit project  ->  sheet Parameters of the same Excel", Dock = DockStyle.Fill, Font = Theme.Bold, ForeColor = Theme.Navy, BackColor = Color.White, Padding = new Padding(10) };
             var hint = new Label
             {
-                Text = "Family 1 = first family group of the sheet, Family 2 = second ... Choose the family of every group (deck, barrier, pier cap, pile ...)." +
+                Text = "The AB families are ready (box 1 vent, corbel, outrigger, asphalt, barriers): press × on what this bridge does not have, or choose another one." +
                        "  \"Parameters\" chooses which of its parameters go to the Excel (formulas are never written).",
                 Dock = DockStyle.Top, Height = 40, Font = Theme.Body, ForeColor = Color.DimGray
             };

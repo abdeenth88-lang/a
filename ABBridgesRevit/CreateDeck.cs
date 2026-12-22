@@ -49,6 +49,7 @@ namespace ABBridgesRevit
             Document doc = uiapp.ActiveUIDocument?.Document;
             if (doc == null) { message = "Open a project first."; return Result.Failed; }
             if (doc.IsFamilyDocument && !BridgeChooser.Ask(doc)) return Result.Cancelled;
+            AbDefaults.Load(doc);                                     // the AB families of the Excel are there without Insert > Load Family
             var families = new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>()
                 .Where(f => f.IsEditable && !f.IsInPlace).ToList();
 

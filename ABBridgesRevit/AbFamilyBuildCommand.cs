@@ -23,7 +23,7 @@ namespace ABBridgesRevit
             string det = Path.Combine(root, "Details");
             Document doc = data.Application.ActiveUIDocument?.Document;
             var ask = new TaskDialog("AB Bridges") { MainInstruction = "Which AB families should be built?", MainContent = "They are made from the families of the open project and saved to Desktop\\claude\\Families. The project is not changed.", CommonButtons = TaskDialogCommonButtons.Cancel };
-            ask.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, "Super structure", "AB-Box-1Vent, 2Vent, 3Vent and 4Vent");
+            ask.AddCommandLink(TaskDialogCommandLinkId.CommandLink1, "Super structure", "AB-Box-1Vent to 4Vent, AB-Corbel, AB-Outrigger, AB-Asphalt, AB-Barrier-Left and Right");
             ask.AddCommandLink(TaskDialogCommandLinkId.CommandLink2, "Details", "The families of the view \"" + AbFamilyCopy.ViewName + "\" and the abutment");
             TaskDialogResult what = ask.Show();
             if (what == TaskDialogResult.CommandLink1) return Super(app, doc, root);
@@ -59,15 +59,15 @@ namespace ABBridgesRevit
 
         private static Result Super(Autodesk.Revit.ApplicationServices.Application app, Document doc, string root)
         {
-            if (doc == null || doc.IsFamilyDocument || AbBoxFamily.Original(doc, 1) == null)
+            if (doc == null || doc.IsFamilyDocument || AbBoxFamily.Original(doc, "Box-1Vent") == null)
             {
-                TaskDialog.Show("AB Bridges", "Open the project that has the family \"Box-1Vent\" first: the AB boxes are made from it.");
+                TaskDialog.Show("AB Bridges", "Open the project that has the family \"Box-1Vent\" first: the AB families are made from it.");
                 return Result.Cancelled;
             }
             string dir = Path.Combine(root, "Super"), tpl = DeckBuilder.FindTemplate(app);
             var log = new StringBuilder();
             int ok = 0;
-            for (int n = 1; n <= 4; n++)
+            foreach (string n in AbBoxFamily.Kinds)
             {
                 try
                 {
@@ -81,7 +81,7 @@ namespace ABBridgesRevit
                 log.AppendLine();
             }
             File.WriteAllText(Path.Combine(root, "_build log super.txt"), log.ToString());
-            TaskDialog.Show("AB Bridges", $"{ok} of 4 box families saved (Revit {app.VersionNumber} files) to {dir}.\n\nLog: {root}\\_build log super.txt");
+            TaskDialog.Show("AB Bridges", $"{ok} of {AbBoxFamily.Kinds.Length} super structure families saved (Revit {app.VersionNumber} files) to {dir}.\n\nLog: {root}\\_build log super.txt");
             return Result.Succeeded;
         }
     }
