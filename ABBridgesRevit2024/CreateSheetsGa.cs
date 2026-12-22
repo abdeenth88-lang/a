@@ -712,12 +712,18 @@ namespace ABBridgesRevit
         {
             try
             {
-                // the crop region element: the one that shows in the view only while the crop is visible
+                // the crop region element: a "Viewers" element of the view's name, next to the view's id
                 v.CropBoxVisible = true; doc.Regenerate();
-                var on = new FilteredElementCollector(doc, v.Id).OfCategory(BuiltInCategory.OST_CropBoundary).ToElementIds().ToList();
-                v.CropBoxVisible = false; doc.Regenerate();
-                var off = new HashSet<ElementId>(new FilteredElementCollector(doc, v.Id).OfCategory(BuiltInCategory.OST_CropBoundary).ToElementIds());
-                ElementId crop = on.FirstOrDefault(i => !off.Contains(i)) ?? on.FirstOrDefault();
+                ElementId crop = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_Viewers).WhereElementIsNotElementType()
+                    .Where(e => e.Name == v.Name && e.Id != v.Id).OrderBy(e => Math.Abs(e.Id.Value - v.Id.Value)).Select(e => e.Id).FirstOrDefault();
+                if (crop == null)
+                {
+                    // else: what shows in the view only while the crop is visible
+                    var on = new FilteredElementCollector(doc, v.Id).ToElementIds().ToList();
+                    v.CropBoxVisible = false; doc.Regenerate();
+                    var off = new HashSet<ElementId>(new FilteredElementCollector(doc, v.Id).ToElementIds());
+                    crop = on.FirstOrDefault(i => !off.Contains(i));
+                }
                 if (crop == null) { log.AppendLine(v.Name + ": the crop region was not found - the view is not turned."); return; }
                 ElementTransformUtils.RotateElement(doc, crop, Line.CreateBound(c, c + XYZ.BasisZ), a);
                 v.CropBoxVisible = false;
@@ -924,14 +930,14 @@ namespace ABBridgesRevit
                 foreach (ProfileRow a in axes)
                 {
                     double r = paper(5);
-                    XYZ c = Q(a.Sta, top) + new XYZ(0, paper(34) + r, 0);
+                    XYZ c = Q(a.Sta, top) + new XYZ(0, paper(44) + r, 0);
                     Ln(Q(a.Sta, Soffit(a)), c - new XYZ(0, r, 0));
                     try { doc.Create.NewDetailCurve(v, Arc.Create(c, r, 0, 2 * Math.PI - 1e-6, XYZ.BasisX, XYZ.BasisY)); } catch { }
                     Tx(c + new XYZ(0, paper(1.5), 0), a.Remark);
                 }
             if (g.Spans && axes.Count > 1)
             {
-                double yS = Ft(top - zRef) + paper(16), yT = Ft(top - zRef) + paper(26);
+                double yS = Ft(top - zRef) + paper(14), yT = Ft(top - zRef) + paper(30);
                 double total = 0;
                 for (int i = 0; i + 1 < axes.Count; i++)
                 {

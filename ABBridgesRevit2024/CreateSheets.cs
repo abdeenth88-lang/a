@@ -376,6 +376,18 @@ namespace ABBridgesRevit
         // Create / Update: only the page shown; the window stays open
         private void Go(bool update)
         {
+            try { GoNow(update); }
+            catch (Exception ex)
+            {
+                Cursor = Cursors.Default; _bGo.Enabled = _bUpd.Enabled = true;
+                _lastLog = ex.ToString();
+                _msg.ForeColor = Color.Firebrick;
+                _msg.Text = "✗ " + ex.Message + "   (click for the details)";
+            }
+        }
+
+        private void GoNow(bool update)
+        {
             if (_bx == null) { MessageBox.Show(this, "Choose a bridge that has an Excel.", "AB Bridges"); return; }
             if (_cbTb.SelectedItem == null) { MessageBox.Show(this, "There is no title block in the project: load one first.", "AB Bridges"); return; }
             int pg = _page;
@@ -406,7 +418,7 @@ namespace ABBridgesRevit
             _lastLog = log.Trim();
             string first = _lastLog.Split('\n')[0].Trim();
             bool more = _lastLog.Contains("\n");
-            _msg.ForeColor = first.StartsWith("Error", StringComparison.Ordinal) ? Color.Firebrick : Color.FromArgb(22, 128, 61);
+            _msg.ForeColor = first.StartsWith("Error", StringComparison.Ordinal) ? DarkMode.Cur.Bad : DarkMode.Cur.Ok;
             _msg.Text = (first.StartsWith("Error", StringComparison.Ordinal) ? "✗ " : "✓ ") + first + (more ? "   (click for the details)" : "");
         }
     }
