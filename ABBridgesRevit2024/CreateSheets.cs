@@ -907,6 +907,7 @@ namespace ABBridgesRevit
             if (doc == null || doc.IsFamilyDocument) { message = "Open the bridge project first."; return Result.Failed; }
             try
             {
+                try { AbFamilyLoader.EnsureLoaded(doc); } catch { }
                 Dictionary<string, string> map = AbStore.Load(doc);
                 List<string> tbs = new FilteredElementCollector(doc).OfCategory(BuiltInCategory.OST_TitleBlocks).OfClass(typeof(FamilySymbol))
                     .Cast<FamilySymbol>().Select(s => s.FamilyName + " : " + s.Name).OrderBy(n => n).ToList();

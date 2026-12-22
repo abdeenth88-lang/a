@@ -38,7 +38,7 @@ $i = 0
 foreach ($it in $items) {
     $cb = New-Object System.Windows.Forms.CheckBox
     $cb.Text = $it.N; $cb.AutoSize = $true
-    $cb.Location = New-Object System.Drawing.Point((16 + 140 * $i), 66)
+    $cb.Location = New-Object System.Drawing.Point((16 + 122 * $i), 66)
     $cb.Checked = (Test-Path $it.P) -and (Test-Path (Join-Path $root $it.F))
     $cb.Enabled = (Test-Path (Join-Path $root $it.F))
     $boxes += $cb

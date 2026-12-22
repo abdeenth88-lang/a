@@ -35,6 +35,17 @@ namespace ABBridgesRevit
                         ToolTip = "AB Bridges for Revit 2024 - created by " + Brand.Author + " (" + Brand.Email + "). Settings: Dark / Light for every AB Bridges window.",
                         LargeImage = Icon("AB_logo_256.png", 32), Image = Icon("AB_logo_256.png", 16)
                     });
+                about.AddItem(new PushButtonData("AB_StudyFamilies", "Study\nFamilies", asm, typeof(StudyFamiliesCommand).FullName)
+                {
+                    ToolTip = "Writes a report of the detail / abutment families (parameters, planes, dimensions, lines) to Desktop\\claude\\FamilyStudy.",
+                    LargeImage = Icon("AB_logo_256.png", 32), Image = Icon("AB_logo_256.png", 16)
+                });
+                about.AddItem(new PushButtonData("AB_BuildFamilies", "Build\nFamilies", asm, typeof(BuildFamiliesCommand).FullName)
+                {
+                    ToolTip = "Builds the AB detail families (pile, pile cap, bearing, pier, abutment) by code and saves them to Desktop\\claude\\Families\\Details.",
+                    LargeImage = Icon("AB_logo_256.png", 32), Image = Icon("AB_logo_256.png", 16),
+                    AvailabilityClassName = typeof(AlwaysAvailable).FullName
+                });
                 RibbonPanel civil = app.GetRibbonPanels(Tab).FirstOrDefault(p => p.Name == "Civil Link") ?? app.CreateRibbonPanel(Tab, "Civil Link");
                 civil.AddItem(new PushButtonData("AB_CivilSetup", "Civil 3D\nSetup", asm, typeof(CivilSetupCommand).FullName)
                 {

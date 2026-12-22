@@ -398,13 +398,13 @@ namespace ABBridgesRevit
             dProf.Controls.Add(new Label { Text = "Axes", Location = new Point(0, y2 + 24), AutoSize = true, ForeColor = Color.DimGray });
             axRow.Location = new Point(140, y2); dProf.Controls.Add(axRow); y2 += 140;
             Head(dProf, "Piers", ref y2);
-            _gaBear = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|BEAR", "PAR-Bearing-Annotation : PAR-Bearing Elevation-Annotation")); Field(dProf, "Bearing", _gaBear, ref y2);
-            _gaPier = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|PIER", "Pier SideView : Pier SideView")); Field(dProf, "Pier", _gaPier, ref y2);
-            _gaCap = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|CAP", "PAR-PileCap Detail : PAR-Pile Conc.-Annotation")); Field(dProf, "Pile cap", _gaCap, ref y2);
+            _gaBear = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|BEAR", "AB-Bearing Elevation : AB-Bearing Elevation", "PAR-Bearing-Annotation : PAR-Bearing Elevation-Annotation")); Field(dProf, "Bearing", _gaBear, ref y2);
+            _gaPier = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|PIER", "AB-Pier SideView : AB-Pier SideView", "Pier SideView : Pier SideView")); Field(dProf, "Pier", _gaPier, ref y2);
+            _gaCap = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|CAP", "AB-PileCap Detail : AB-PileCap", "PAR-PileCap Detail : PAR-Pile Conc.-Annotation")); Field(dProf, "Pile cap", _gaCap, ref y2);
             Head(dProf, "Abutments", ref y2);
-            _gaABear = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|ABEAR", "PAR-Bearing-Annotation : PAR-Bearing Elevation-Annotation")); Field(dProf, "Bearing", _gaABear, ref y2);
-            _gaAbut = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|ABUT", "Abutment Detail : Abutment Detail")); Field(dProf, "Abutment", _gaAbut, ref y2);
-            _gaAPile = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|APILE", "PAR-Pile-Annotation : PAR-Pile Conc.-Annotation")); Field(dProf, "Piles", _gaAPile, ref y2);
+            _gaABear = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|ABEAR", "AB-Bearing Elevation : AB-Bearing Elevation", "PAR-Bearing-Annotation : PAR-Bearing Elevation-Annotation")); Field(dProf, "Bearing", _gaABear, ref y2);
+            _gaAbut = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|ABUT", "AB-Abutment Detail : AB-Abutment Detail", "Abutment Detail : Abutment Detail")); Field(dProf, "Abutment", _gaAbut, ref y2);
+            _gaAPile = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|APILE", "AB-Pile Detail : AB-Pile", "PAR-Pile-Annotation : PAR-Pile Conc.-Annotation")); Field(dProf, "Piles", _gaAPile, ref y2);
             var per = new LinkButton("Per axis…", 0, 0, 120);
             per.Click += (s, e) => EditPerAxis();
             Field(dProf, "Other per axis", per, ref y2, 120);
@@ -1123,7 +1123,12 @@ namespace ABBridgesRevit
                     if (g.UseFamilies && abut)
                     {
                         string abs = !string.IsNullOrEmpty(over?.BearingSym) ? over.BearingSym : g.AbBearingSym;
-                        var pile = Families(doc, v, a, Q, sof, capTop, bearing ? abs : "", g.AbutSym, g.AbPileSym, log, abutment: true);
+                        // the AB abutment: its nib 5 cm out of the deck end, the backwall on the outer side (mirrored at the end)
+                        bool atStart = axes.IndexOf(a) < axes.Count / 2.0;
+                        double outward = atStart ? -1 : 1;
+                        double deckEnd = atStart ? all.First().Sta : all.Last().Sta;
+                        var pile = Families(doc, v, a, Q, sof, capTop, bearing ? abs : "", g.AbutSym, g.AbPileSym, log, abutment: true,
+                                            nibSta: deckEnd + outward * 0.05, mirror: outward * sgn > 0);
                         if (pile != null) PileNote(doc, v, pile, Q, a.Sta, (axes.IndexOf(a) < axes.Count / 2.0 ? -1 : 1) * (int)sgn, paper, tt, log);
                     }
                     else if (g.UseFamilies)
@@ -1303,7 +1308,8 @@ namespace ABBridgesRevit
 
         // the detail families under an axis: each placed by its insertion point at its top centre - the bearing under
         // the soffit, the pier under the bearing (its "Height" / "H" / "Length" set to reach the pile cap), the pile cap
-        private static FamilyInstance Families(Document doc, View v, ProfileRow a, Func<double, double, XYZ> Q, double soffit, double capTop, string bs, string ps, string cs, StringBuilder log, bool abutment = false)
+        private static FamilyInstance Families(Document doc, View v, ProfileRow a, Func<double, double, XYZ> Q, double soffit, double capTop, string bs, string ps, string cs, StringBuilder log, bool abutment = false,
+                                               double nibSta = double.NaN, bool mirror = false)
         {
             FamilySymbol Sym(string n)
             {
@@ -1364,15 +1370,31 @@ namespace ABBridgesRevit
             if (abutment)
             {
                 // the abutment under the bearing at its own size, the piles under the abutment at their own length
+                double xPile = Q(a.Sta, 0).X;
                 if (p0 != null)
                 {
-                    FamilyInstance fa = doc.Create.NewFamilyInstance(new XYZ(Q(a.Sta, 0).X, y, 0), p0, v);
-                    TopAt(fa, y);
-                    BoundingBoxXYZ ab = BBox(fa);
-                    if (ab != null) y = ab.Min.Y;
+                    XYZ at = new XYZ(Q(a.Sta, 0).X, y, 0);
+                    FamilyInstance fa = doc.Create.NewFamilyInstance(at, p0, v);
+                    Parameter hp = fa.LookupParameter("Height_Profile");
+                    if (hp != null && !double.IsNaN(nibSta))
+                    {
+                        // AB-Abutment Detail: its origin (the top of the nib) at the deck end, the bearing on its seat
+                        double Pv(string n, double d) { Parameter q = fa.LookupParameter(n); return q != null && q.StorageType == StorageType.Double ? q.AsDouble() : Ft(d); }
+                        XYZ o = new XYZ(Q(nibSta, 0).X, y + hp.AsDouble(), 0);
+                        ElementTransformUtils.MoveElement(doc, fa.Id, o - at);
+                        if (mirror) ElementTransformUtils.MirrorElements(doc, new List<ElementId> { fa.Id }, Plane.CreateByNormalAndOrigin(XYZ.BasisX, o), false);
+                        xPile = o.X + (mirror ? -1 : 1) * (Pv("Width", 2.85) / 2 - Pv("W1", 0.65));
+                        y -= Pv("Depth", 1.5);
+                    }
+                    else
+                    {
+                        TopAt(fa, y);
+                        BoundingBoxXYZ ab = BBox(fa);
+                        if (ab != null) y = ab.Min.Y;
+                    }
                 }
                 if (c == null) return null;
-                FamilyInstance fpl = doc.Create.NewFamilyInstance(new XYZ(Q(a.Sta, 0).X, y, 0), c, v);
+                FamilyInstance fpl = doc.Create.NewFamilyInstance(new XYZ(xPile, y, 0), c, v);
                 TopAt(fpl, y);
                 return fpl;
             }
