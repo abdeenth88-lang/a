@@ -29,9 +29,36 @@ namespace ABBridgesRevit
             Directory.CreateDirectory(dir);
             var done = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var log = new StringBuilder();
-            foreach (Family f in new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>()
+            // in a drafting view: the families placed in it (and a list of the placed copies); else the families by name
+            View av = data.Application.ActiveUIDocument.ActiveView;
+            List<Family> fams;
+            if (av is ViewDrafting)
+            {
+                var inst = new FilteredElementCollector(doc, av.Id).OfClass(typeof(FamilyInstance)).Cast<FamilyInstance>().ToList();
+                var vs = new StringBuilder("VIEW " + av.Name + "  (" + inst.Count + " family copies)\n");
+                foreach (FamilyInstance fi in inst.OrderBy(x => x.Symbol.FamilyName))
+                {
+                    string loc = fi.Location is LocationPoint lp ? "at " + P(lp.Point) + Rot(lp) : "";
+                    vs.Append("  #" + fi.Id + " " + fi.Symbol.FamilyName + " : " + fi.Symbol.Name + " " + loc + " mirrored=" + fi.Mirrored + " |");
+                    foreach (Parameter ip in fi.Parameters)
+                    {
+                        if (ip.Definition == null || ip.IsReadOnly && ip.StorageType != StorageType.Double) continue;
+                        if (ip.Definition is InternalDefinition idf && idf.BuiltInParameter != BuiltInParameter.INVALID) continue;
+                        string v = ip.StorageType == StorageType.Double ? ip.AsValueString() : ip.StorageType == StorageType.Integer ? ip.AsInteger().ToString(CI) : ip.AsString();
+                        vs.Append(" " + ip.Definition.Name + "=" + v);
+                    }
+                    vs.AppendLine();
+                }
+                foreach (Element e in new FilteredElementCollector(doc, av.Id).WhereElementIsNotElementType().ToElements().Where(e => !(e is FamilyInstance)))
+                    vs.AppendLine("  other: " + e.GetType().Name + " " + e.Category?.Name + " \"" + e.Name + "\"");
+                File.WriteAllText(Path.Combine(dir, "_view " + Safe(av.Name) + ".txt"), vs.ToString());
+                fams = inst.Select(x => x.Symbol.Family).GroupBy(x => x.Id).Select(g => g.First()).Where(f => f.IsEditable && !f.IsInPlace).OrderBy(f => f.Name).ToList();
+            }
+            else
+                fams = new FilteredElementCollector(doc).OfClass(typeof(Family)).Cast<Family>()
                          .Where(f => f.IsEditable && !f.IsInPlace && Keys.Any(k => f.Name.IndexOf(k, StringComparison.OrdinalIgnoreCase) >= 0))
-                         .OrderBy(f => f.Name))
+                         .OrderBy(f => f.Name).ToList();
+            foreach (Family f in fams)
             {
                 try { Dump(doc, f, dir, 0, done, log); }
                 catch (Exception ex) { log.AppendLine(f.Name + ": " + ex.Message); }
@@ -44,6 +71,7 @@ namespace ABBridgesRevit
         private static double M(double ft) => UnitUtils.ConvertFromInternalUnits(ft, UnitTypeId.Meters);
         private static string P(XYZ p) => p == null ? "-" : string.Format(CI, "({0:0.####}, {1:0.####}, {2:0.####})", M(p.X), M(p.Y), M(p.Z));
         private static string V(XYZ p) => p == null ? "-" : string.Format(CI, "<{0:0.###}, {1:0.###}, {2:0.###}>", p.X, p.Y, p.Z);
+        private static string Rot(LocationPoint lp) { try { return string.Format(CI, " rot={0:0.##}°", lp.Rotation * 180 / Math.PI); } catch { return ""; } }
         private static string Safe(string s) { foreach (char c in Path.GetInvalidFileNameChars()) s = s.Replace(c, '_'); return s; }
 
         private static void Dump(Document host, Family fam, string dir, int depth, HashSet<string> done, StringBuilder log)
@@ -122,6 +150,31 @@ namespace ABBridgesRevit
                     }
                 }
 
+                sb.AppendLine();
+                sb.AppendLine("FILLED REGION TYPES");
+                foreach (FilledRegionType t in new FilteredElementCollector(fd).OfClass(typeof(FilledRegionType)).Cast<FilledRegionType>())
+                {
+                    string fp = "";
+                    try { fp = (fd.GetElement(t.ForegroundPatternId) as FillPatternElement)?.Name ?? "-"; } catch { }
+                    string c = "";
+                    try { Color col = t.ForegroundPatternColor; c = col.Red + "," + col.Green + "," + col.Blue; } catch { }
+                    sb.AppendLine("  #" + t.Id + " \"" + t.Name + "\" pattern=" + fp + " color=" + c + " masking=" + t.IsMasking + " lineWeight=" + t.LineWeight);
+                }
+                sb.AppendLine("LINE STYLES (subcategories of Lines / Detail Items)");
+                foreach (BuiltInCategory bic in new[] { BuiltInCategory.OST_Lines, BuiltInCategory.OST_DetailComponents })
+                {
+                    Category cat = null;
+                    try { cat = fd.Settings.Categories.get_Item(bic); } catch { }
+                    if (cat == null) continue;
+                    foreach (Category sc in cat.SubCategories)
+                    {
+                        string lw = "", col = "", pat = "";
+                        try { lw = (sc.GetLineWeight(GraphicsStyleType.Projection) ?? 0).ToString(CI); } catch { }
+                        try { col = sc.LineColor.Red + "," + sc.LineColor.Green + "," + sc.LineColor.Blue; } catch { }
+                        try { pat = fd.GetElement(sc.GetLinePatternId(GraphicsStyleType.Projection))?.Name ?? "solid"; } catch { }
+                        sb.AppendLine("  " + cat.Name + "/" + sc.Name + " weight=" + lw + " color=" + col + " pattern=" + pat);
+                    }
+                }
                 File.WriteAllText(Path.Combine(dir, Safe(fam.Name) + ".txt"), sb.ToString());
                 log.AppendLine(new string(' ', depth * 2) + fam.Name);
 
@@ -163,16 +216,32 @@ namespace ABBridgesRevit
                         return head + " \"" + rp.Name + "\" " + P(rp.BubbleEnd) + " -> " + P(rp.FreeEnd) + " n" + V(rp.Normal) + " isRef=" + isRef + Owner(fd, e);
                     case Dimension dm:
                         var refs = new List<string>();
-                        foreach (Reference r in dm.References)
+                        try
                         {
-                            Element re = fd.GetElement(r);
-                            refs.Add("#" + r.ElementId + (re is ReferencePlane rpl ? "\"" + rpl.Name + "\"" : re != null ? "(" + re.GetType().Name + ")" : ""));
+                            foreach (Reference r in dm.References)
+                            {
+                                Element re = fd.GetElement(r);
+                                refs.Add("#" + r.ElementId + (re is ReferencePlane rpl ? "\"" + rpl.Name + "\"" : re != null ? "(" + re.GetType().Name + ")" : ""));
+                            }
                         }
-                        string val = "";
-                        try { val = dm.NumberOfSegments > 1 ? "segs=" + dm.NumberOfSegments + " eq=" + dm.AreSegmentsEqual : "value=" + (dm.Value.HasValue ? M(dm.Value.Value).ToString("0.####", CI) : "-"); } catch { }
-                        string lab = "";
+                        catch { }
+                        string val = "", lab = "", lk = "";
+                        int ns = 0;
+                        try { ns = dm.NumberOfSegments; } catch { }
+                        if (ns > 1)
+                        {
+                            try { val = "segs=" + ns + " eq=" + dm.AreSegmentsEqual; } catch { val = "segs=" + ns; }
+                            try { val += " [" + string.Join(" ", dm.Segments.Cast<DimensionSegment>().Select(g => (g.Value.HasValue ? M(g.Value.Value).ToString("0.####", CI) : "-") + (g.IsLocked ? "L" : ""))) + "]"; } catch { }
+                        }
+                        else
+                        {
+                            try { val = "value=" + (dm.Value.HasValue ? M(dm.Value.Value).ToString("0.####", CI) : "-"); } catch { }
+                            try { lk = " locked=" + dm.IsLocked; } catch { }
+                        }
                         try { lab = dm.FamilyLabel != null ? " LABEL=" + dm.FamilyLabel.Definition.Name : ""; } catch { }
-                        return head + " " + val + lab + " locked=" + dm.IsLocked + " refs=[" + string.Join(", ", refs) + "]" + Owner(fd, e);
+                        string dl = "";
+                        try { dl = dm.Curve is Line dln ? " dir" + V(dln.Direction) : ""; } catch { }
+                        return head + " " + val + lab + lk + dl + " refs=[" + string.Join(", ", refs) + "]" + Owner(fd, e);
                     case CurveByPoints cbp:
                         return head + " " + Crv(cbp.GeometryCurve) + " isRefLine=" + cbp.IsReferenceLine;
                     case CurveElement ce:
@@ -189,7 +258,7 @@ namespace ABBridgesRevit
                         }
                         return sbf.ToString();
                     case FamilyInstance fi:
-                        string loc = fi.Location is LocationPoint lp ? "at " + P(lp.Point) + string.Format(CI, " rot={0:0.##}°", lp.Rotation * 180 / Math.PI)
+                        string loc = fi.Location is LocationPoint lp ? "at " + P(lp.Point) + Rot(lp)
                                    : fi.Location is LocationCurve lc ? "on " + Crv(lc.Curve) : "";
                         return head + " " + fi.Symbol?.FamilyName + " : " + fi.Symbol?.Name + " " + loc + " mirrored=" + fi.Mirrored + Owner(fd, e);
                     case ReferencePoint pt:
@@ -210,6 +279,16 @@ namespace ABBridgesRevit
                         return head + Sub(e) + " solid=" + rv.IsSolid + Profile(rv.Sketch.Profile);
                     case GenericForm gf:
                         return head + Sub(e) + " solid=" + gf.IsSolid + Box(e);
+                    case BaseArray ba:
+                        string al = "";
+                        try { al = ba.Label != null ? " LABEL=" + ba.Label.Definition.Name : ""; } catch { }
+                        string mem = "";
+                        try { mem = " members=" + (ba is LinearArray la ? la.NumMembers.ToString(CI) : ""); } catch { }
+                        string orig = "";
+                        try { orig = " copies=[" + string.Join(",", ba.GetCopiedMemberIds().Select(x => "#" + x)) + "] originals=[" + string.Join(",", ba.GetOriginalMemberIds().Select(x => "#" + x)) + "]"; } catch { }
+                        return head + al + mem + orig;
+                    case Group gr:
+                        return head + " \"" + gr.Name + "\" members=[" + string.Join(",", gr.GetMemberIds().Select(x => "#" + x)) + "]" + Box(e) + Owner(fd, e);
                     case TextElement te:
                         return head + " \"" + te.Text + "\"" + Owner(fd, e);
                     case Sketch _:

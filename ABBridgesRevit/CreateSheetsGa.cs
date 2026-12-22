@@ -398,13 +398,13 @@ namespace ABBridgesRevit
             dProf.Controls.Add(new Label { Text = "Axes", Location = new Point(0, y2 + 24), AutoSize = true, ForeColor = Color.DimGray });
             axRow.Location = new Point(140, y2); dProf.Controls.Add(axRow); y2 += 140;
             Head(dProf, "Piers", ref y2);
-            _gaBear = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|BEAR", "AB-Bearing Elevation : AB-Bearing Elevation", "PAR-Bearing-Annotation : PAR-Bearing Elevation-Annotation")); Field(dProf, "Bearing", _gaBear, ref y2);
+            _gaBear = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|BEAR", "AB-Bearing-Annotation : AB-Bearing Elevation-Annotation", "PAR-Bearing-Annotation : PAR-Bearing Elevation-Annotation")); Field(dProf, "Bearing", _gaBear, ref y2);
             _gaPier = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|PIER", "AB-Pier SideView : AB-Pier SideView", "Pier SideView : Pier SideView")); Field(dProf, "Pier", _gaPier, ref y2);
-            _gaCap = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|CAP", "AB-PileCap Detail : AB-PileCap", "PAR-PileCap Detail : PAR-Pile Conc.-Annotation")); Field(dProf, "Pile cap", _gaCap, ref y2);
+            _gaCap = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|CAP", "AB-PileCap Detail : AB-Pile Conc.-Annotation", "PAR-PileCap Detail : PAR-Pile Conc.-Annotation")); Field(dProf, "Pile cap", _gaCap, ref y2);
             Head(dProf, "Abutments", ref y2);
-            _gaABear = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|ABEAR", "AB-Bearing Elevation : AB-Bearing Elevation", "PAR-Bearing-Annotation : PAR-Bearing Elevation-Annotation")); Field(dProf, "Bearing", _gaABear, ref y2);
+            _gaABear = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|ABEAR", "AB-Bearing-Annotation : AB-Bearing Elevation-Annotation", "PAR-Bearing-Annotation : PAR-Bearing Elevation-Annotation")); Field(dProf, "Bearing", _gaABear, ref y2);
             _gaAbut = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|ABUT", "AB-Abutment Detail : AB-Abutment Detail", "Abutment Detail : Abutment Detail")); Field(dProf, "Abutment", _gaAbut, ref y2);
-            _gaAPile = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|APILE", "AB-Pile Detail : AB-Pile", "PAR-Pile-Annotation : PAR-Pile Conc.-Annotation")); Field(dProf, "Piles", _gaAPile, ref y2);
+            _gaAPile = Combo(0, 0, 320, none.Concat(_detailSyms), Pref("GA|APILE", "AB-Pile-Annotation : AB-Pile Conc.-Annotation", "PAR-Pile-Annotation : PAR-Pile Conc.-Annotation")); Field(dProf, "Piles", _gaAPile, ref y2);
             var per = new LinkButton("Per axis…", 0, 0, 120);
             per.Click += (s, e) => EditPerAxis();
             Field(dProf, "Other per axis", per, ref y2, 120);
@@ -1322,11 +1322,36 @@ namespace ABBridgesRevit
             // each family is moved so its top sits where it must (whatever its insertion point): the bearing on the
             // soffit, the pier under the bearing ("L" set down to the pile cap), the pile cap at its level
             BoundingBoxXYZ BBox(Element e) { doc.Regenerate(); return e.get_BoundingBox(v); }
-            void TopAt(Element e, double yTop)
+            // the top and bottom faces of a family: its horizontal lines (a centre line runs past the faces, so the box
+            // of the family is not used when there are any)
+            (double lo, double hi)? Faces(Element e)
             {
                 BoundingBoxXYZ bb = BBox(e);
-                if (bb == null) return;
-                double dy = yTop - bb.Max.Y;
+                double lo = double.MaxValue, hi = double.MinValue;
+                void Walk(GeometryElement ge)
+                {
+                    if (ge == null) return;
+                    foreach (GeometryObject go in ge)
+                    {
+                        if (go is GeometryInstance gi) Walk(gi.GetInstanceGeometry());
+                        else if (go is Line ln) Add(ln);
+                        else if (go is Solid so) foreach (Edge ed in so.Edges) if (ed.AsCurve() is Line el) Add(el);
+                    }
+                }
+                void Add(Line ln)
+                {
+                    if (!ln.IsBound || Math.Abs(ln.Direction.Y) > 1e-6 || ln.Length < Ft(0.05)) return;
+                    double yy = ln.GetEndPoint(0).Y; lo = Math.Min(lo, yy); hi = Math.Max(hi, yy);
+                }
+                try { Walk(e.get_Geometry(new Options { View = v })); } catch { }
+                if (hi - lo > Ft(0.01)) return (lo, hi);
+                return bb == null ? ((double, double)?)null : (bb.Min.Y, bb.Max.Y);
+            }
+            void TopAt(Element e, double yTop)
+            {
+                var fc = Faces(e);
+                if (fc == null) return;
+                double dy = yTop - fc.Value.hi;
                 if (Math.Abs(dy) > 1e-6) ElementTransformUtils.MoveElement(doc, e.Id, new XYZ(0, dy, 0));
             }
             // the length of the pier: set in a sub-transaction and checked - a length the family cannot take is
@@ -1364,8 +1389,8 @@ namespace ABBridgesRevit
             {
                 FamilyInstance fb = doc.Create.NewFamilyInstance(Q(a.Sta, soffit), b, v);
                 TopAt(fb, y);
-                BoundingBoxXYZ bb = BBox(fb);
-                if (bb != null) y = bb.Min.Y;
+                var faces = Faces(fb);
+                if (faces != null) y = faces.Value.lo;
             }
             if (abutment)
             {

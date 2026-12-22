@@ -42,7 +42,7 @@ namespace ABBridgesRevit
                 });
                 about.AddItem(new PushButtonData("AB_BuildFamilies", "Build\nFamilies", asm, typeof(BuildFamiliesCommand).FullName)
                 {
-                    ToolTip = "Builds the AB detail families (pile, pile cap, bearing, pier, abutment) by code and saves them to Desktop\\claude\\Families\\Details.",
+                    ToolTip = "Makes the AB copies of the families placed in the view Parsons Details and saves them to Desktop\\claude\\Families\\Details.",
                     LargeImage = Icon("AB_logo_256.png", 32), Image = Icon("AB_logo_256.png", 16),
                     AvailabilityClassName = typeof(AlwaysAvailable).FullName
                 });

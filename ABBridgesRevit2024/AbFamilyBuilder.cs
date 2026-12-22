@@ -25,7 +25,7 @@ namespace ABBridgesRevit
 
     internal static class AbFamilyBuilder
     {
-        public static readonly List<AbFam> All = new List<AbFam> { Pile(), PileCap(), Bearing(), Pier(), Abutment() };
+        public static readonly List<AbFam> All = new List<AbFam> { Abutment() };
 
         public static string FindTemplate(Application app)
         {
@@ -84,100 +84,6 @@ namespace ABBridgesRevit
             }
             finally { try { d.Close(false); } catch { } }
         }
-
-        // ------------------------------------------------------------------ AB-Pile Detail (top centre)
-        private static AbFam Pile() => new AbFam
-        {
-            Name = "AB-Pile Detail", Type = "AB-Pile",
-            Draw = b =>
-            {
-                var D = b.Len("D", 1.0); var L = b.Len("L", 1.0);
-                var xl = b.PX(-0.5); var xr = b.PX(0.5); var yb = b.PY(-1.0);
-                b.EQ(xl, b.CX, xr); b.DX(xl, xr, D); b.DY(b.CY, yb, L);
-                b.Reg(b.Concrete, (xl, b.CY), (xr, b.CY), (xr, yb), (xl, yb));
-            },
-            Flex = { ("D", 1.5), ("L", 4.0) }
-        };
-
-        // ------------------------------------------------------------------ AB-PileCap Detail (top centre)
-        private static AbFam PileCap() => new AbFam
-        {
-            Name = "AB-PileCap Detail", Type = "AB-PileCap",
-            Draw = b =>
-            {
-                var W = b.Len("Width", 4.8); b.Len("Length", 4.8); var H = b.Len("Height", 2.0);
-                b.Int("N", 2); var PD = b.Len("Piles_Diameter", 1.2); b.Int("Piles_Number", 2); var PL = b.Len("Piles_Length", 1.0);
-                var xl = b.PX(-2.4); var xr = b.PX(2.4); var yb = b.PY(-2.0); var yb2 = b.PY(-2.1);
-                var xl2 = b.PX(-2.5); var xr2 = b.PX(2.5);
-                var p1a = b.PX(-2.1); var p1b = b.PX(-0.9); var p2a = b.PX(0.9); var p2b = b.PX(2.1);
-                var ypt = b.PY(-1.85); var ypb = b.PY(-2.85);
-                b.EQ(xl, b.CX, xr); b.DX(xl, xr, W); b.DY(b.CY, yb, H); b.DY(yb, yb2, lk: true);
-                b.DX(xl2, xl, lk: true); b.DX(xr, xr2, lk: true);
-                b.DX(xl, p1a, lk: true); b.DX(p1a, p1b, PD); b.DX(p2b, xr, lk: true); b.DX(p2a, p2b, PD);
-                b.DY(ypt, yb, lk: true); b.DY(ypt, ypb, PL);
-                b.Reg(b.Concrete, (p1a, ypt), (p1b, ypt), (p1b, ypb), (p1a, ypb));
-                b.Reg(b.Concrete, (p2a, ypt), (p2b, ypt), (p2b, ypb), (p2a, ypb));
-                b.Reg(b.Lean, (xl2, yb), (xr2, yb), (xr2, yb2), (xl2, yb2));
-                b.Reg(b.Concrete, (xl, b.CY), (xr, b.CY), (xr, yb), (xl, yb));
-            },
-            Flex = { ("Width", 6.0), ("Height", 2.5), ("Piles_Diameter", 1.0), ("Piles_Length", 3.0) }
-        };
-
-        // ------------------------------------------------------------------ AB-Bearing Elevation (bottom centre)
-        private static AbFam Bearing() => new AbFam
-        {
-            Name = "AB-Bearing Elevation", Type = "AB-Bearing Elevation",
-            Draw = b =>
-            {
-                var W = b.Len("Width", 0.7); var bw = b.Len("bw", 0.025); var tw = b.Len("tw", 0.025);
-                var xl = b.PX(-0.35); var xr = b.PX(0.35);
-                var xlb = b.PX(-0.375); var xrb = b.PX(0.375); var xlt = b.PX(-0.375); var xrt = b.PX(0.375);
-                var xl5 = b.PX(-0.3); var xr5 = b.PX(0.3); var xl10 = b.PX(-0.25); var xr10 = b.PX(0.25);
-                var y1 = b.PY(0.025); var y2 = b.PY(0.075); var y3 = b.PY(0.275); var y4 = b.PY(0.325); var y5 = b.PY(0.35);
-                b.EQ(xl, b.CX, xr); b.DX(xl, xr, W);
-                b.DX(xlb, xl, bw); b.DX(xr, xrb, bw); b.DX(xlt, xl, tw); b.DX(xr, xrt, tw);
-                b.DX(xl, xl5, lk: true); b.DX(xr5, xr, lk: true); b.DX(xl5, xl10, lk: true); b.DX(xr10, xr5, lk: true);
-                b.DY(b.CY, y1, bw); b.DY(y1, y2, lk: true); b.DY(y2, y3, lk: true); b.DY(y3, y4, lk: true); b.DY(y4, y5, tw);
-                b.Reg(b.Steel, (xlb, b.CY), (xrb, b.CY), (xrb, y1), (xlb, y1));
-                b.Reg(b.Light, (xl5, y1), (xr5, y1), (xr5, y2), (xl5, y2));
-                b.Reg(b.Light, (xl10, y2), (xr10, y2), (xr10, y3), (xl10, y3));
-                b.Reg(b.Light, (xl5, y3), (xr5, y3), (xr5, y4), (xl5, y4));
-                b.Reg(b.Steel, (xlt, y4), (xrt, y4), (xrt, y5), (xlt, y5));
-            },
-            Flex = { ("Width", 0.9), ("bw", 0.04), ("tw", 0.04) }
-        };
-
-        // ------------------------------------------------------------------ AB-Pier SideView (top centre)
-        private static AbFam Pier() => new AbFam
-        {
-            Name = "AB-Pier SideView", Type = "AB-Pier SideView",
-            Draw = b =>
-            {
-                var Dm = b.Len("Diameter", 2.5); var L = b.Len("L", 7.0); var L2 = b.Len("L2", 1.0);
-                var L1 = b.Len("L1", 5.75); b.FM.SetFormula(L1, "if(L > 1.5 m, L - 0.25 m - L2, 0.25 m)");
-                var N = b.Int("N", 6, GroupTypeId.General); try { b.FM.SetFormula(N, "(((Diameter - 0.1 m) / 2 m) - 0.35) / 0.15"); } catch { }
-                var mono = b.YesNo("Mono", true); var brg = b.YesNo("Bearing", true);
-                var xl = b.PX(-1.25); var xr = b.PX(1.25); var xl1 = b.PX(-1.15); var xr1 = b.PX(1.15);
-                var yT = b.PY(-0.1); var yL = b.PY(-7.0); var yK = b.PY(-6.85);
-                b.EQ(xl, b.CX, xr); b.DX(xl, xr, Dm); b.DX(xl, xl1, lk: true); b.DX(xr1, xr, lk: true);
-                b.DY(b.CY, yT, lk: true); b.DY(b.CY, yL, L); b.DY(yK, yL, lk: true);
-                b.Reg(b.Concrete, (xl, yT), (xr, yT), (xr, yK), (xl, yK));
-                b.Reg(b.Dark, (xl, yK), (xr, yK), (xr, yL), (xl, yL));
-                b.Vis(b.Reg(b.Concrete, (xl, b.CY), (xr, b.CY), (xr, yT), (xl, yT)), mono);
-                b.Vis(b.Reg(b.Concrete, (xl1, b.CY), (xr1, b.CY), (xr1, yT), (xl1, yT)), brg);
-                // the round column: thin shade lines near both edges, closer to the edge
-                foreach (double off in new[] { 0.05, 0.11, 0.18, 0.26 })
-                {
-                    var a1 = b.PX(-1.25 + off); var a2 = b.PX(-1.25 + off + 0.012);
-                    b.DX(xl, a1, lk: true); b.DX(a1, a2, lk: true);
-                    b.Reg(b.Shade, (a1, yT), (a2, yT), (a2, yK), (a1, yK));
-                    var c2 = b.PX(1.25 - off); var c1 = b.PX(1.25 - off - 0.012);
-                    b.DX(c2, xr, lk: true); b.DX(c1, c2, lk: true);
-                    b.Reg(b.Shade, (c1, yT), (c2, yT), (c2, yK), (c1, yK));
-                }
-            },
-            Flex = { ("L", 3.0), ("L", 20.0), ("Diameter", 1.8) }
-        };
 
         // ------------------------------------------------------------------ AB-Abutment Detail
         // origin: the top of the backwall at its inner face (the nib, deck side); the deck is on +x, the approach slab
@@ -447,11 +353,14 @@ namespace ABBridgesRevit
         public AbQuiet(StringBuilder log) { this.log = log; }
         public FailureProcessingResult PreprocessFailures(FailuresAccessor a)
         {
+            bool error = false;
             foreach (FailureMessageAccessor f in a.GetFailureMessages())
             {
-                log.AppendLine("  " + f.GetSeverity() + ": " + f.GetDescriptionText());
-                if (f.GetSeverity() == FailureSeverity.Warning) a.DeleteWarning(f);
+                if (f.GetSeverity() == FailureSeverity.Warning) { a.DeleteWarning(f); continue; }
+                error = true;
+                log.AppendLine("    " + f.GetSeverity() + ": " + f.GetDescriptionText());
             }
+            if (error) return FailureProcessingResult.ProceedWithRollBack;      // no question on the screen: undone and logged
             return FailureProcessingResult.Continue;
         }
     }
