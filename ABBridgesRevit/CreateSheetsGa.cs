@@ -1229,12 +1229,32 @@ namespace ABBridgesRevit
                 double dy = yTop - bb.Max.Y;
                 if (Math.Abs(dy) > 1e-6) ElementTransformUtils.MoveElement(doc, e.Id, new XYZ(0, dy, 0));
             }
+            // the length of the pier: set in a sub-transaction and checked - a length the family cannot take is
+            // given up (the family keeps its own) instead of stopping the whole page
             void SetH(Element e, double h)
             {
                 foreach (string n in new[] { "L", "Height", "H", "Length", "Pier Height", "Pier_Height" })
                 {
                     Parameter p = e.LookupParameter(n);
-                    if (p != null && !p.IsReadOnly && p.StorageType == StorageType.Double) { try { p.Set(Ft(h)); return; } catch { } }
+                    if (p == null || p.IsReadOnly || p.StorageType != StorageType.Double) continue;
+                    double old = p.AsDouble();
+                    using (var st = new SubTransaction(doc))
+                    {
+                        st.Start();
+                        bool ok = false;
+                        try
+                        {
+                            p.Set(Ft(h));
+                            doc.Regenerate();
+                            BoundingBoxXYZ bb = e.get_BoundingBox(v);
+                            ok = bb != null && bb.Max.Y - bb.Min.Y > Ft(0.05);
+                        }
+                        catch { ok = false; }
+                        if (ok) { st.Commit(); return; }
+                        st.RollBack();
+                    }
+                    log.AppendLine($"{a.Remark}: the pier family did not take {n} = {h:0.000} m - its own length ({M(old):0.000} m) is kept.");
+                    return;
                 }
                 log.AppendLine($"{a.Remark}: the pier family has no L / Height parameter - its own height is kept.");
             }
